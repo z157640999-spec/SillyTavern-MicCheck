@@ -1,0 +1,851 @@
+/**
+ * 线上大模型 API 对手棋手客户端 (Online LLM Opponent Chess Brain)
+ * 职责：专职扮演敌方主教练与战队在 BP 棋盘上与玩家对弈，支持：
+ * 1. 任意 OpenAI 兼容线上接口（DeepSeek / Gemini / OpenAI / Claude 反代 / OpenRouter 等）
+ * 2. SillyTavern 原生当前连接接口 (SillyTavern.getContext().generateRaw)
+ * 3. 本地高策略兜底棋手（供未填 Key 时离线体验测试或网络超时救急）
+ */
+
+import { ROLES, ROLE_LABELS_CN, getCurrentTurn, getOtherSide, getTeamForSide, getPublicDraftPicks, isChampionSelectable } from './bp_board_state.js';
+import { swapBenchWithStarter } from './roster_manager.js';
+import { getStageSignatures, getStageWorldbook } from './stage_team_profile.js';
+
+const OPPONENT_DEADLINE_MS = 45_000;
+const TIER_ORDER = { 'T0+': 0, T0: 1, T1: 2, T2: 3, T3: 4 };
+
+// One budget for the whole operation (including response bodies and any invalid-response retry).
+// The race also discards late results from SillyTavern's generateRaw, which exposes no AbortSignal.
+async function withOpponentDeadline(signal, run) {
+  signal?.throwIfAborted();
+  const request = new AbortController();
+  const abortFromCaller = () => request.abort(signal.reason);
+  signal?.addEventListener('abort', abortFromCaller, { once: true });
+  let onAbort;
+  const interrupted = new Promise((_, reject) => {
+    onAbort = () => reject(request.signal.reason);
+    request.signal.addEventListener('abort', onAbort, { once: true });
+  });
+  const timer = setTimeout(() => request.abort(new DOMException('对手请求超过 45 秒，请重试或改用本地模拟。', 'TimeoutError')), OPPONENT_DEADLINE_MS);
+  try {
+    const result = await Promise.race([interrupted, Promise.resolve().then(() => {
+      request.signal.throwIfAborted();
+      return run(request.signal);
+    })]);
+    request.signal.throwIfAborted();
+    return result;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abortFromCaller);
+    request.signal.removeEventListener('abort', onAbort);
+  }
+}
+
+function localThinkDelay(signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, 650);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export function normalizeChatCompletionsUrl(baseUrl) {
+  const trimmed = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) throw new Error('请先在设置中填写线上大模型 API 地址 (Base URL)');
+  if (trimmed.endsWith('/chat/completions')) return trimmed;
+  if (trimmed.endsWith('/v1')) return `${trimmed}/chat/completions`;
+  return `${trimmed}/v1/chat/completions`;
+}
+
+export function normalizeModelsUrl(baseUrl) {
+  const trimmed = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) throw new Error('请先填写 API Base URL');
+  if (trimmed.endsWith('/chat/completions')) return trimmed.replace(/\/chat\/completions$/, '/models');
+  if (trimmed.endsWith('/v1')) return `${trimmed}/models`;
+  return `${trimmed}/v1/models`;
+}
+
+function validateEndpointUrl(rawUrl, urlBuilder) {
+  let url;
+  try {
+    url = new URL(urlBuilder(rawUrl));
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error();
+  } catch {
+    throw new Error('请填写不含内嵌凭据的 HTTP(S) API 地址。');
+  }
+  return url;
+}
+
+/**
+ * 拉取线上接口可用模型列表
+ */
+export async function fetchOnlineModels(apiConfig, { signal } = {}) {
+  return withOpponentDeadline(signal, async (requestSignal) => {
+    const url = validateEndpointUrl(apiConfig.baseUrl, normalizeModelsUrl);
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiConfig.apiKey) headers.Authorization = `Bearer ${apiConfig.apiKey.trim()}`;
+
+    const resp = await fetch(url, { method: 'GET', headers, signal: requestSignal, redirect: 'error' });
+    requestSignal.throwIfAborted();
+    if (!resp.ok) {
+      throw new Error(`拉取模型失败 (HTTP ${resp.status})`);
+    }
+    const data = await resp.json();
+    return Array.isArray(data?.data) ? data.data.map((m) => m.id) : [];
+  });
+}
+
+/**
+ * 真实探测 /chat/completions 连通性与目标模型可用性
+ */
+export async function testOnlineConnection(apiConfig, { signal } = {}) {
+  return withOpponentDeadline(signal, async (requestSignal) => {
+    const url = validateEndpointUrl(apiConfig.baseUrl, normalizeChatCompletionsUrl);
+    const model = String(apiConfig.model || '').trim();
+    if (!model) throw new Error('请先填写要测试的模型名称');
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiConfig.apiKey) headers.Authorization = `Bearer ${apiConfig.apiKey.trim()}`;
+
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        max_tokens: 1,
+        temperature: 0,
+        messages: [{ role: 'user', content: 'ping' }],
+      }),
+      signal: requestSignal,
+      redirect: 'error',
+    });
+    requestSignal.throwIfAborted();
+    if (!resp.ok) throw new Error(`对话接口连通失败 (HTTP ${resp.status})`);
+    const json = await resp.json().catch(() => null);
+    requestSignal.throwIfAborted();
+    const message = json?.choices?.[0]?.message;
+    if (!message || typeof message !== 'object' || message.role !== 'assistant' || !Object.hasOwn(message, 'content')) {
+      throw new Error('响应不是有效的 Chat Completions 格式。');
+    }
+    return { ok: true, model };
+  });
+}
+
+/**
+ * 调用线上大模型获取原始回复文本
+ */
+async function callOnlineLLM(apiConfig, systemPrompt, userPrompt, signal) {
+  signal.throwIfAborted();
+  if (apiConfig.mode === 'sillytavern') {
+    const tavern = globalThis.window?.SillyTavern ?? globalThis.SillyTavern;
+    const stCtx = tavern?.getContext?.();
+    if (typeof stCtx?.generateRaw !== 'function') {
+      throw new Error('未检测到 SillyTavern generateRaw 接口；请使用 SillyTavern 1.13.2 或更高版本，或切换为独立线上 API 模式。');
+    }
+    // Official 1.13.2 exposed the object-only signature in getContext(); earlier releases did not expose it.
+    return stCtx.generateRaw({ prompt: userPrompt, systemPrompt });
+  }
+
+  const url = validateEndpointUrl(apiConfig.baseUrl, normalizeChatCompletionsUrl);
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiConfig.apiKey) headers.Authorization = `Bearer ${apiConfig.apiKey.trim()}`;
+
+  const body = {
+    model: apiConfig.model || 'gpt-4o-mini',
+    temperature: Number(apiConfig.temperature ?? 0.6),
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+  };
+
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal,
+    redirect: 'error',
+  });
+
+  signal.throwIfAborted();
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    signal.throwIfAborted();
+    throw new Error(`线上 API 请求失败 (HTTP ${resp.status}): ${errText.slice(0, 180)}`);
+  }
+
+  const json = await resp.json();
+  signal.throwIfAborted();
+  return json?.choices?.[0]?.message?.content || '';
+}
+
+/**
+ * 从大模型输出中鲁棒提取 JSON（自动剥离 DeepSeek/Gemini 的 <think> 思考块与 Markdown 代码块）
+ */
+function extractJsonObject(rawText) {
+  const stripped = String(rawText || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```json/gi, '')
+    .replace(/```/g, '')
+    .trim();
+
+  const firstBrace = stripped.indexOf('{');
+  const lastBrace = stripped.lastIndexOf('}');
+  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+    throw new Error(`模型未返回有效 JSON 对象: ${stripped.slice(0, 120)}`);
+  }
+  return JSON.parse(stripped.slice(firstBrace, lastBrace + 1));
+}
+
+/**
+ * 将模型可能输出的中文名/称号/外号容错映射回标准英文 Champion ID
+ */
+export function resolveChampionIdentifier(rawToken, stagePool) {
+  if (typeof rawToken !== 'string') return null;
+  // The prompt shows ID(中文名:T0+) and ID:中文名. Exact ID still goes to the board's legality check.
+  const clean = rawToken.trim().replace(/(?:\s*[（(][^()（）\r\n]*[)）])+\s*$|[:：][^\r\n]*$/u, '').trim();
+  if (!clean) return null;
+  if (Object.hasOwn(stagePool.byId, clean)) return clean;
+
+  const lower = clean.toLowerCase().replace(/[\s'’._-]/g, '');
+  for (const c of stagePool.available) {
+    if (c.id.toLowerCase() === lower) return c.id;
+    if (c.name_cn === clean || c.epithet_cn === clean) return c.id;
+    if (c.aliases?.includes(clean)) return c.id;
+  }
+  return null;
+}
+
+/**
+ * 本地智能策略评估器（当选择离线测试模式或作为兜底备选时使用）
+ */
+export function computeSmartFallbackMove(state, actingSide = getCurrentTurn(state)?.side) {
+  const turn = getCurrentTurn(state);
+  if (!turn || turn.side !== actingSide) throw new Error('当前不是该方回合');
+  const needed = turn.slots.length;
+  const aiTeam = getTeamForSide(state, actingSide);
+  const userTeam = getTeamForSide(state, getOtherSide(actingSide));
+
+  const userSigs = new Set(
+    Object.values(userTeam.players || {}).flatMap((p) => getStageSignatures(state.stagePool, p.signatures))
+  );
+  const aiSigs = new Set(
+    Object.values(aiTeam.players || {}).flatMap((p) => getStageSignatures(state.stagePool, p.signatures))
+  );
+
+  // 检查 AI 已经拿了哪些大概分路，避免连选两个纯ADC
+  const aiLockedChamps = state.slots[actingSide]
+    .map((s) => s.lockedChampId)
+    .filter(Boolean)
+    .map((cid) => state.stagePool.byId[cid]);
+  const coveredPrimaryRoles = new Set(aiLockedChamps.map((c) => c.roles[0]));
+  const enemyLockedChamps = getPublicDraftPicks(state, getOtherSide(actingSide)).map((cid) => state.stagePool.byId[cid]).filter(Boolean);
+  const enemyCoveredRoles = new Set(enemyLockedChamps.map((c) => c.roles[0]));
+  const enemyMissingRoles = ROLES.filter((r) => !enemyCoveredRoles.has(r));
+  const enemyMissingSigs = new Set(enemyMissingRoles.flatMap((r) => getStageSignatures(state.stagePool, userTeam.players?.[r]?.signatures)));
+
+  const TIER_SCORE = { 'T0+': 100, T0: 85, T1: 68, T2: 50, T3: 30 };
+  const candidates = state.stagePool.available
+    .filter((c) => isChampionSelectable(state, c.id))
+    .map((c) => {
+      let score = TIER_SCORE[c.best_tier] || 30;
+      if (turn.type === 'BAN') {
+        if (enemyMissingSigs.has(c.id)) score += 36; // 二轮/提前封禁敌方缺口位置绝活
+        else if (userSigs.has(c.id)) score += 26;
+        if (aiSigs.has(c.id)) score -= 12; // 尽量避免自 Ban 绝活
+        if (c.is_nuclear_threat && actingSide === 'RED' && turn.phase === 'BAN_1') score += 25;
+      } else {
+        if (aiSigs.has(c.id)) score += 26;
+        if (enemyMissingSigs.has(c.id) && !coveredPrimaryRoles.has(c.roles[0])) score += 16; // 以抢代 Ban 加权
+        if (c.roles.length >= 2 && turn.phase === 'PICK_1') score += 12; // 一轮偏好多路摇摆
+        if (coveredPrimaryRoles.has(c.roles[0])) score -= 35; // 避免位置严重重叠
+      }
+      score += Math.random() * 6;
+      return { id: c.id, name: c.name_cn, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const chosen = [];
+  const tempRoles = new Set(coveredPrimaryRoles);
+  for (const cand of candidates) {
+    if (chosen.length >= needed) break;
+    const primaryRole = state.stagePool.byId[cand.id].roles[0];
+    if (turn.type === 'PICK' && tempRoles.has(primaryRole) && candidates.length > needed + 3) {
+      continue;
+    }
+    chosen.push(cand.id);
+    if (turn.type === 'PICK') tempRoles.add(primaryRole);
+  }
+  while (chosen.length < needed && candidates[chosen.length]) {
+    const next = candidates.find((x) => !chosen.includes(x.id));
+    if (next) chosen.push(next.id);
+    else break;
+  }
+
+  return {
+    championIds: chosen,
+    coachReasoning: `${aiTeam.coach_name} 基于版本优先级与双方绝活池做出稳健${turn.type === 'BAN' ? '封锁' : '选人'}决策。`,
+  };
+}
+
+/**
+ * 请求线上大模型扮演敌方主教练走当前一步棋
+ */
+export async function requestOpponentMove(state, apiConfig, options = {}) {
+  return requestAICoachMove(state, state.aiSide, apiConfig, options);
+}
+
+export async function requestAICoachMove(state, actingSide, apiConfig, { signal } = {}) {
+  return withOpponentDeadline(signal, (requestSignal) => requestMove(state, actingSide, apiConfig, requestSignal));
+}
+
+async function requestMove(state, actingSide, apiConfig, signal) {
+  const turn = getCurrentTurn(state);
+  if (!turn || turn.side !== actingSide) throw new Error('当前不是该方回合');
+
+  if (apiConfig.mode === 'local_smart') {
+    await localThinkDelay(signal);
+    signal.throwIfAborted();
+    return computeSmartFallbackMove(state, actingSide);
+  }
+
+  const stage = state.stagePool.stage;
+  const otherSide = getOtherSide(actingSide);
+  const aiTeam = getTeamForSide(state, actingSide);
+  const userTeam = getTeamForSide(state, otherSide);
+  const needed = turn.slots.length;
+
+  // 组装高优合法英雄速查表（防止模型盲猜已禁已选或未上线英雄）
+  const selectable = state.stagePool.available.filter((c) => isChampionSelectable(state, c.id));
+  const tierHighlights = {};
+  for (const r of ROLES) {
+    const rList = selectable
+      .filter((c) => c.role_tiers?.[r])
+      .sort((a, b) => (TIER_ORDER[a.role_tiers[r]] ?? 9) - (TIER_ORDER[b.role_tiers[r]] ?? 9))
+      .map((c) => `${c.id}(${c.name_cn}:${c.role_tiers[r]})`);
+    tierHighlights[r] = rList;
+  }
+
+  const allValidIdsCompact = selectable.map((c) => `${c.id}:${c.name_cn}`).join(', ');
+
+  const boardHistoryText =
+    state.history.length === 0
+      ? '（棋局刚刚开始，当前为第 1 手）'
+      : state.history
+          .map((h, i) => {
+            const names = h.championIds
+              .map((cid) => `${cid}(${state.stagePool.byId[cid]?.name_cn}·${state.stagePool.byId[cid]?.active_form})`)
+              .join(' + ');
+            return `${i + 1}. [${h.label}] -> ${names}`;
+          })
+          .join('\n');
+
+  const aiLocked = getPublicDraftPicks(state, actingSide);
+  const userLocked = getPublicDraftPicks(state, otherSide);
+  const blueBans = (state.bans?.BLUE || []).filter(Boolean);
+  const redBans = (state.bans?.RED || []).filter(Boolean);
+  const formatChampTag = (cid) => {
+    const c = state.stagePool.byId[cid];
+    return c ? `${cid}(${c.name_cn}${c.best_tier ? `·${c.best_tier}` : ''})` : cid;
+  };
+
+  // 推算双方尚未亮出的可能缺口分路
+  const inferMissingRoles = (lockedIds) => {
+    const covered = new Set();
+    for (const cid of lockedIds) {
+      const c = state.stagePool.byId[cid];
+      if (!c) continue;
+      const openRole = c.roles.find((r) => !covered.has(r)) || c.roles[0];
+      if (openRole) covered.add(openRole);
+    }
+    return ROLES.filter((r) => !covered.has(r));
+  };
+  const aiMissingRoles = inferMissingRoles(aiLocked);
+  const enemyMissingRoles = inferMissingRoles(userLocked);
+
+  // 为双方五人招牌英雄标注版本 T 度与当前棋盘存活态（可选 / 已Ban / 已选）
+  const banSet = new Set([...blueBans, ...redBans]);
+  const pickSet = new Set([...aiLocked, ...userLocked]);
+  const annotateSig = (cid) => {
+    const c = state.stagePool.byId[cid];
+    if (!c) return cid;
+    const status = banSet.has(cid) ? '已Ban' : pickSet.has(cid) ? '已选' : '可选';
+    return `${cid}(${c.name_cn}·${c.best_tier || 'T2'}·${status})`;
+  };
+  const formatTeamRoster = (team) => ROLES.map((r) => {
+    const p = team.players?.[r] || {};
+    const sigs = getStageSignatures(state.stagePool, p.signatures).map(annotateSig).join(', ') || '无当期招牌';
+    return `- ${ROLE_LABELS_CN[r]} ${p.ign || r} (OVR:${p.ovr ?? 85})：[${sigs}]`;
+  }).join('\n');
+
+  // 提炼「敌方高危未封招牌」与「敌我重叠抢点（以抢代 Ban 候选）」
+  const selectableSet = new Set(selectable.map((c) => c.id));
+  const aiSigIds = new Set(ROLES.flatMap((r) => getStageSignatures(state.stagePool, aiTeam.players?.[r]?.signatures)));
+  const enemySigIds = new Set(ROLES.flatMap((r) => getStageSignatures(state.stagePool, userTeam.players?.[r]?.signatures)));
+  const enemyHighThreat = [...enemySigIds]
+    .filter((id) => selectableSet.has(id) && ['T0+', 'T0', 'T1'].includes(state.stagePool.byId[id]?.best_tier))
+    .sort((a, b) => (TIER_ORDER[state.stagePool.byId[a]?.best_tier] ?? 9) - (TIER_ORDER[state.stagePool.byId[b]?.best_tier] ?? 9))
+    .map(formatChampTag);
+  const contestedOverlap = [...aiSigIds]
+    .filter((id) => enemySigIds.has(id) && selectableSet.has(id))
+    .sort((a, b) => (TIER_ORDER[state.stagePool.byId[a]?.best_tier] ?? 9) - (TIER_ORDER[state.stagePool.byId[b]?.best_tier] ?? 9))
+    .map(formatChampTag);
+
+  // 未来 3 手顺位预告（预判引擎）
+  const upcomingTurns = (state.turns || []).slice(state.turnCursor, state.turnCursor + 4).map((t, idx) => {
+    const who = t.side === actingSide ? '我方' : '敌方';
+    const sideLabel = t.side === 'BLUE' ? '蓝方' : '红方';
+    const prefix = idx === 0 ? '当前' : idx === 1 ? '下一手' : `第+${idx}手`;
+    return `${prefix}：[${t.label}] ${who}(${sideLabel}) ${t.type === 'BAN' ? '禁用' : '选用'} ${t.slots.length} 个`;
+  }).join(' → ');
+
+  // 系列赛比分与选边背景块（仅含公开事实，绝不泄露敌方私有思考）
+  const sc = state.seriesContext;
+  let seriesBlock = `- 本局阵营：我方为【${actingSide === 'BLUE' ? '蓝色方（先禁先选、B1 一抢优势）' : '红色方（二轮先禁先选、R5 尾楼 Counter 优势）'}】，敌方为【${otherSide === 'BLUE' ? '蓝色方' : '红色方'}】`;
+  if (sc) {
+    const myScore = sc.scoreBySide?.[actingSide] ?? 0;
+    const enemyScore = sc.scoreBySide?.[otherSide] ?? 0;
+    const pressure = myScore === sc.winsRequired - 1 && enemyScore === sc.winsRequired - 1
+      ? '🔥 决胜局生死战（赢则夺胜，输则淘汰）'
+      : myScore === sc.winsRequired - 1
+        ? '我方赛点局（再赢 1 局拿下系列赛）'
+        : enemyScore === sc.winsRequired - 1
+          ? '⚠️ 敌方赛点局（我方背水一战，必须变阵破局）'
+          : '系列赛进行中';
+    const sideOrigin = sc.sideSelectorSide
+      ? `${sc.sideSelectorSide === actingSide ? '我方' : '敌方'}(${sc.sideSelectorTag})通过「${sc.sideSelectReason === 'COIN_TOSS' ? '赛前抛硬币' : '上局败者选边权'}」主动选择了【${sc.sideSelectorSide === 'BLUE' ? '蓝色方' : '红色方'}】`
+      : '常规红蓝落位';
+    const prevGamesText = sc.previousGames?.length
+      ? sc.previousGames.map((g) => `  · 第${g.gameNumber}局：蓝方 ${g.blueTag}${g.bluePicks?.length ? `(${g.bluePicks.join('/')})` : ''} vs 红方 ${g.redTag}${g.redPicks?.length ? `(${g.redPicks.join('/')})` : ''} → ${g.winnerTag} 胜`).join('\n')
+      : '';
+    seriesBlock = `- 系列赛制：${sc.format}${sc.roundLabel ? ` · ${sc.roundLabel}` : ''}｜当前第 ${sc.currentGame} 局｜大比分：**我方 ${aiTeam.team_tag} ${myScore} : ${enemyScore} ${userTeam.team_tag} 敌方**（${pressure}）
+- 双方选边事实：${sideOrigin}；本局我方在【${actingSide === 'BLUE' ? '蓝色方' : '红色方'}】，敌方在【${otherSide === 'BLUE' ? '蓝色方' : '红色方'}】${prevGamesText ? `\n- 前序小局回顾：\n${prevGamesText}` : ''}`;
+  }
+
+  const systemPrompt = `你是《英雄联盟》S6–S9 职业赛场顶级主教练 AI 棋手。
+你现在正站在赛场舞台上，全权负责【${actingSide === 'BLUE' ? '蓝色方' : '红色方'} · ${aiTeam.team_name}（主教练：${aiTeam.coach_name}）】的实时赛场 BP 对弈。
+
+请严格按以下职业教练四步法推演本手 ${turn.type === 'BAN' ? '禁用(BAN)' : '选用(PICK)'}：
+1. 【读比分与选边博弈】：结合当前系列赛比分/赛点压力与双方选边意图——蓝色方善用 B1 一抢版本大核并迫使红方自费 Ban 位；红色方善用 R1+R2 连选拆解体系、二轮先 Ban 先选精准锁喉，并尽量保留 R5 尾楼 Counter 位给上中核心。
+2. 【版本强度 × 双方世界书与英雄池】：仔细阅读双方世界书风格与五人英雄池存活表，优先评估当期 T0+/T0 英雄与双方招牌的交集。
+3. 【预判对手下一步（提前封禁 / 以抢代 Ban）】：盯着下方【未来顺位预告】与【敌方缺口分路】——
+   - 若本手为 BAN：预判对手下一轮最可能抢的体系核或未亮位置的绝活，提前按死；
+   - 若本手为 PICK：评估是否「以抢代 Ban」（抢断敌方高危招牌或双边重叠摇摆核），避免对面下一手连选成型，并保证己方已锁阵容 [${aiLocked.join(', ')}] 加上本次新选后五路搭配合理（不重复无法摇摆的纯 AD/纯辅）。
+4. 【防串台与合法性铁律】：只能从【当前可选合法英雄池】中挑选恰好 ${needed} 个不重复的标准英文英雄 ID，严禁选择已禁选、未上线或官方禁用英雄。
+
+必须仅输出合法 JSON，不要输出任何额外文字：
+{
+  "championIds": [${needed === 2 ? '"HeroId1", "HeroId2"' : '"HeroId1"'}],
+  "coachReasoning": "用50~90字简明犀利地写出你作为${aiTeam.coach_name}基于比分、选边、敌方英雄池与下回合预判（如提前封禁/以抢代Ban/留R5康特）做出的真实战术算计"
+}`;
+
+  const buildUserPrompt = (retryError = '') => `【一、时间线版本、系列赛比分与双方选边】
+- 赛事阶段：${stage.stage_name} | 比赛补丁：Patch ${stage.patch} | 规则：${stage.draft_rule === '6ban' ? 'S6经典6-Ban(无二轮Ban!)' : '两阶段10-Ban(二轮红先禁先选)'}
+- 版本核心生态：${stage.landmark_notes}
+${seriesBlock}
+
+【二、双方完整世界书档案与选手英雄池（双方全可见 · 含版本强度与存活态）】
+▶ 我方（${actingSide === 'BLUE' ? '蓝色方' : '红色方'} · ${aiTeam.team_name}｜主教练：${aiTeam.coach_name}）世界书：
+${getStageWorldbook(state.stagePool, aiTeam.worldbook_entry)}
+- 己方五人招牌速查：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${aiTeam.players[r].ign}(OVR:${aiTeam.players[r].ovr}): [${getStageSignatures(state.stagePool, aiTeam.players[r].signatures).join(', ')}]`).join(' | ')}
+我方五人英雄池（含版本 T 度与存活态）：
+${formatTeamRoster(aiTeam)}
+
+▶ 敌方（${otherSide === 'BLUE' ? '蓝色方' : '红色方'} · ${userTeam.team_name}｜主教练：${userTeam.coach_name}）世界书：
+${getStageWorldbook(state.stagePool, userTeam.worldbook_entry)}
+- 敌方五人招牌速查：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${userTeam.players[r].ign}(OVR:${userTeam.players[r].ovr}): [${getStageSignatures(state.stagePool, userTeam.players[r].signatures).join(', ')}]`).join(' | ')}
+敌方五人英雄池（含版本 T 度与存活态）：
+${formatTeamRoster(userTeam)}
+
+▶ 局势焦点交集提示：
+- 敌方高危未封绝活（T0+/T0/T1）：[${enemyHighThreat.join(', ') || '暂无'}]
+- 双方重叠抢点（适合以抢代 Ban）：[${contestedOverlap.join(', ') || '暂无'}]
+
+【三、当前 BP 局势总览（双方 Ban 位 + 已锁阵容 + 缺口位置）】
+- 蓝色方已 Ban：[${blueBans.map(formatChampTag).join(', ') || '暂无'}]
+- 红色方已 Ban：[${redBans.map(formatChampTag).join(', ') || '暂无'}]
+- 我方已锁阵容：[${aiLocked.map(formatChampTag).join(', ') || '暂无'}]｜预计仍缺分路：[${aiMissingRoles.map((r) => ROLE_LABELS_CN[r]).join('、') || '已满'}]
+- 敌方已锁阵容：[${userLocked.map(formatChampTag).join(', ') || '暂无'}]｜预计仍缺分路：[${enemyMissingRoles.map((r) => ROLE_LABELS_CN[r]).join('、') || '已满'}]
+- 逐步公开棋谱：
+${boardHistoryText}
+
+【四、当前阶段各位置高优先级 T 表英雄（仅列当前仍可选）】
+- 上单: ${tierHighlights.Top.join(', ')}
+- 打野: ${tierHighlights.Jungle.join(', ')}
+- 中单: ${tierHighlights.Mid.join(', ')}
+- 下路: ${tierHighlights.ADC.join(', ')}
+- 辅助: ${tierHighlights.Support.join(', ')}
+
+【全部当前仍可选的合法英雄 ID 字典】
+${allValidIdsCompact}
+
+【五、当前轮到你落子与未来顺位预告（预判对手下一步）】
+- 顺位链：${upcomingTurns}
+- 本手任务：${turn.label} | 动作：${turn.type} | 必须返回英雄数量：${needed} 个
+${retryError ? `\n⚠️ 上一次返回无效（原因：${retryError}），请立即修正并只返回合法未使用的英文英雄 ID！` : ''}`;
+
+  let lastErr = '';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const raw = await callOnlineLLM(apiConfig, systemPrompt, buildUserPrompt(lastErr), signal);
+    signal.throwIfAborted();
+    try {
+      const parsed = extractJsonObject(raw);
+      const rawIds = Array.isArray(parsed.championIds) ? parsed.championIds : [];
+      const resolved = rawIds.map((x) => resolveChampionIdentifier(x, state.stagePool)).filter(Boolean);
+
+      if (resolved.length !== needed) {
+        throw new Error(`需要 ${needed} 个有效英雄，解析得到 [${resolved.join(', ')}]`);
+      }
+      if (new Set(resolved).size !== needed) {
+        throw new Error(`返回了重复英雄 [${resolved.join(', ')}]`);
+      }
+      for (const cid of resolved) {
+        if (!isChampionSelectable(state, cid)) {
+          throw new Error(`英雄 ${cid} 已被禁选或本版本不可用`);
+        }
+      }
+
+      return {
+        championIds: resolved,
+        coachReasoning: String(parsed.coachReasoning || `${aiTeam.coach_name} 审时度势完成落子。`),
+      };
+    } catch (err) {
+      lastErr = err.message;
+    }
+  }
+
+  throw new Error(`线上模型连续两次返回不合规落子（${lastErr}）`);
+}
+
+/**
+ * 10名英雄全部锁完后，由线上大模型（或启发式匹配）完成敌方五人的最终分路交换落位（揭晓摇摆位！）
+ */
+export async function requestOpponentFinalSwap(state, apiConfig, options = {}) {
+  return requestFinalSwapForSide(state, state.aiSide, apiConfig, options);
+}
+
+export async function requestFinalSwapForSide(state, actingSide, apiConfig, { signal } = {}) {
+  signal?.throwIfAborted();
+  const otherSide = getOtherSide(actingSide);
+  const aiTeam = getTeamForSide(state, actingSide);
+  if (state.phase !== 'SWAP' || !aiTeam) throw new Error('当前不是该方的分路落位阶段');
+  const userTeam = getTeamForSide(state, otherSide);
+  const lockedIds = getPublicDraftPicks(state, actingSide);
+  if (lockedIds.length !== ROLES.length || new Set(lockedIds).size !== ROLES.length) throw new Error('分路落位要求已锁定五名不同英雄');
+  // Reordered slots and assigned roles are private until both sides reveal. Original picks are public.
+  const userLineupDesc = getPublicDraftPicks(state, otherSide)
+    .map((id) => `${id}(${state.stagePool.byId[id]?.name_cn})`).join(', ');
+
+  // 本地二分图最大权匹配兜底函数（保证100%是5个已锁英雄的一一分配）
+  const solveBestLocalAssignment = () => {
+    const signaturesByRole = Object.fromEntries(ROLES.map((role) => [role, getStageSignatures(state.stagePool, aiTeam.players?.[role]?.signatures)]));
+    const perms = [];
+    const permute = (arr, m = []) => {
+      if (arr.length === 0) perms.push(m);
+      else {
+        for (let i = 0; i < arr.length; i++) {
+          const curr = arr.slice();
+          const next = curr.splice(i, 1);
+          permute(curr.slice(), m.concat(next));
+        }
+      }
+    };
+    permute(lockedIds);
+
+    let bestMap = null;
+    let bestScore = -1e9;
+    for (const p of perms) {
+      let score = 0;
+      ROLES.forEach((role, idx) => {
+        const cid = p[idx];
+        const champ = state.stagePool.byId[cid];
+        const roleIdx = champ.roles.indexOf(role);
+        if (roleIdx === 0) score += 40;
+        else if (roleIdx > 0) score += 25;
+        else score -= 50;
+        if (signaturesByRole[role].includes(cid)) score += 35;
+      });
+      if (score > bestScore) {
+        bestScore = score;
+        bestMap = Object.fromEntries(ROLES.map((r, i) => [r, p[i]]));
+      }
+    }
+    return {
+      roleMap: bestMap,
+      swapExplanation: `${aiTeam.coach_name} 完成最后 20 秒英雄分路交换落位。`,
+    };
+  };
+
+  if (apiConfig.mode === 'local_smart') {
+    return solveBestLocalAssignment();
+  }
+
+  try {
+    const sys = `你是【${aiTeam.team_name}】主教练 ${aiTeam.coach_name}。现在双方10名英雄已全部锁定，进入最后20秒【英雄分路交换落位阶段】。
+请将你方已锁定的这5名英雄 [${lockedIds.join(', ')}] 一一分配给你的五名选手（Top/Jungle/Mid/ADC/Support），完成最终对位！只输出 JSON：
+{
+  "roleMap": { "Top": "...", "Jungle": "...", "Mid": "...", "ADC": "...", "Support": "..." },
+  "swapExplanation": "一句话说明你最终的分路安排（尤其是有没有哪手摇摆英雄换到了意想不到的位置来康特对手）"
+}`;
+    const sc = state.seriesContext;
+    const swapScoreLine = sc ? `系列赛：${sc.format} 第${sc.currentGame}局｜大比分 我方 ${sc.scoreBySide?.[actingSide] ?? 0} : ${sc.scoreBySide?.[otherSide] ?? 0} 敌方\n` : '';
+    const blueBansSwap = (state.bans?.BLUE || []).filter(Boolean).map((id) => state.stagePool.byId[id]?.name_cn || id).join('、') || '无';
+    const redBansSwap = (state.bans?.RED || []).filter(Boolean).map((id) => state.stagePool.byId[id]?.name_cn || id).join('、') || '无';
+    const usr = `${swapScoreLine}本局阵营：我方【${actingSide === 'BLUE' ? '蓝色方' : '红色方'}】 vs 敌方【${otherSide === 'BLUE' ? '蓝色方' : '红色方'}】｜蓝Ban:[${blueBansSwap}]｜红Ban:[${redBansSwap}]
+你方已锁5英雄：[${lockedIds.map((id) => `${id}(${state.stagePool.byId[id]?.name_cn})`).join(', ')}]
+你方五名选手：${ROLES.map((r) => `${r}:${aiTeam.players[r].ign}(招牌:${getStageSignatures(state.stagePool, aiTeam.players[r].signatures).join('/')})`).join(' | ')}
+你方世界书：${getStageWorldbook(state.stagePool, aiTeam.worldbook_entry)}
+敌方(${userTeam.team_name})当前阵容：${userLineupDesc}
+敌方五名选手：${ROLES.map((r) => `${r}:${userTeam.players[r].ign}(招牌:${getStageSignatures(state.stagePool, userTeam.players[r].signatures).join('/')})`).join(' | ')}
+敌方世界书：${getStageWorldbook(state.stagePool, userTeam.worldbook_entry)}`;
+
+    const raw = await withOpponentDeadline(signal, (requestSignal) => callOnlineLLM(apiConfig, sys, usr, requestSignal));
+    signal?.throwIfAborted();
+    const parsed = extractJsonObject(raw);
+    const roleMap = {};
+    for (const r of ROLES) {
+      roleMap[r] = resolveChampionIdentifier(parsed?.roleMap?.[r], state.stagePool);
+    }
+    if (new Set(Object.values(roleMap)).size === 5 && Object.values(roleMap).every((id) => lockedIds.includes(id))) {
+      return {
+        roleMap,
+        swapExplanation: String(parsed.swapExplanation || ''),
+      };
+    }
+  } catch {
+    // 网络、超时或无效落位仍走本地兜底；调用者主动取消则绝不提交兜底或迟到结果。
+    signal?.throwIfAborted();
+  }
+
+  signal?.throwIfAborted();
+  return solveBestLocalAssignment();
+}
+
+
+/**
+ * 本地启发式教练选边策略：结合版本 T0+ 一抢密度、己方上中对线 Counter 能力与上一局胜负动态决定选蓝方还是红方
+ */
+export function computeSmartSideChoice({ stagePool, ownTeam, opponentTeam, series = null } = {}) {
+  const coach = ownTeam?.coach_name || ownTeam?.team_tag || 'AI 教练';
+  const lastGame = Array.isArray(series?.games) && series.games.length ? series.games[series.games.length - 1] : null;
+  const selectorKey = series?.sideSelector;
+
+  // 若上一局在蓝色方落败且获得败者选边权，优先切到红色方抢 R5 Counter 位破局
+  if (lastGame && selectorKey && lastGame.loserKey === selectorKey && lastGame.blueKey === selectorKey) {
+    return {
+      side: 'RED',
+      reasoning: `${coach}：上一局在蓝色方先手受制，本局改选红色方锁定 R5 尾楼 Counter 位与二轮先 Ban 权。`,
+    };
+  }
+  // 若上一局在红色方落败，改选蓝色方抢版本一抢大核
+  if (lastGame && selectorKey && lastGame.loserKey === selectorKey && lastGame.redKey === selectorKey) {
+    return {
+      side: 'BLUE',
+      reasoning: `${coach}：上一局在红色方被压制抢点，本局改选蓝色方掌控 B1 版本 T0+ 一抢主动权。`,
+    };
+  }
+
+  const soloDiff = ((ownTeam?.players?.Top?.ovr || 85) + (ownTeam?.players?.Mid?.ovr || 85))
+    - ((opponentTeam?.players?.Top?.ovr || 85) + (opponentTeam?.players?.Mid?.ovr || 85));
+  const t0PlusCount = (stagePool?.available || []).filter((c) => c.best_tier === 'T0+').length;
+
+  // 上中个人能力明显占优且版本非极端单核必抢时，倾向红色方拿 R5 单带/中路 Counter
+  if (soloDiff >= 4 && t0PlusCount <= 4) {
+    return {
+      side: 'RED',
+      reasoning: `${coach}：己方上中对线实力占优（OVR +${soloDiff}），选择红色方保留 R5 尾楼 Counter 位打出对位压制。`,
+    };
+  }
+
+  return {
+    side: 'BLUE',
+    reasoning: `${coach}：当前 Patch ${stagePool?.stage?.patch || ''} 版本高优一抢价值突出，选择蓝色方抢占 B1 先手权。`,
+  };
+}
+
+/**
+ * 由 AI 教练（线上 API / 酒馆连接 / 本地策略）做出 BO 系列赛红蓝方选边决策
+ */
+export async function requestAICoachSideChoice({ stagePool, ownTeam, opponentTeam, series = null, apiConfig = { mode: 'local_smart' }, signal } = {}) {
+  signal?.throwIfAborted();
+  if (!apiConfig || apiConfig.mode === 'local_smart' || apiConfig.mode === 'session_bridge') {
+    return computeSmartSideChoice({ stagePool, ownTeam, opponentTeam, series });
+  }
+
+  const stage = stagePool?.stage || {};
+  const coach = ownTeam?.coach_name || ownTeam?.team_tag || '主教练';
+  const lastGame = Array.isArray(series?.games) && series.games.length ? series.games[series.games.length - 1] : null;
+  const systemPrompt = `你是《英雄联盟》S6–S9 职业赛场主教练 ${coach}（执教 ${ownTeam?.team_name || ''}）。
+现在你方获得了本小局的优先选边权，需要在蓝色方（BLUE：先禁先选、B1一抢版本大核）与红色方（RED：二轮先Ban、R5尾楼Counter）之间做出专业抉择。
+必须仅输出合法 JSON，不要输出其他文字：
+{"side":"BLUE" 或 "RED","reasoning":"30~60字简明说明选边战术理由"}`;
+
+  const userPrompt = `【赛事与版本】${stage.stage_name || ''} | Patch ${stage.patch || ''} | ${series?.format || 'BO3'} 第 ${series?.currentGame || 1} 局
+【当前总比分】${series?.teams?.A?.team_tag || 'A'} ${series?.score?.A ?? 0} : ${series?.score?.B ?? 0} ${series?.teams?.B?.team_tag || 'B'}
+${lastGame ? `【上一局】蓝方 ${lastGame.blueTag}${lastGame.bluePicks?.length ? `(${lastGame.bluePicks.join('/')})` : ''} vs 红方 ${lastGame.redTag}${lastGame.redPicks?.length ? `(${lastGame.redPicks.join('/')})` : ''} -> ${lastGame.winnerTag} 胜` : '【选边来源】赛前抛硬币获胜'}
+【我方世界书与阵容】${ownTeam?.team_name || ''}（主教练：${ownTeam?.coach_name || ''}）
+${getStageWorldbook(stagePool, ownTeam?.worldbook_entry || '')}
+- 五人：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${ownTeam?.players?.[r]?.ign || r}(OVR ${ownTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}
+【敌方世界书与阵容】${opponentTeam?.team_name || ''}（主教练：${opponentTeam?.coach_name || ''}）
+${getStageWorldbook(stagePool, opponentTeam?.worldbook_entry || '')}
+- 五人：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${opponentTeam?.players?.[r]?.ign || r}(OVR ${opponentTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}`;
+
+  try {
+    const raw = await withOpponentDeadline(signal, (deadlineSignal) => callOnlineLLM(apiConfig, systemPrompt, userPrompt, deadlineSignal));
+    signal?.throwIfAborted();
+    const parsed = extractJsonObject(raw);
+    const side = String(parsed?.side || '').trim().toUpperCase();
+    if (side === 'BLUE' || side === 'RED') {
+      return {
+        side,
+        reasoning: String(parsed.reasoning || `${coach} 决定选择${side === 'BLUE' ? '蓝色方' : '红色方'}。`),
+      };
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  }
+
+  return computeSmartSideChoice({ stagePool, ownTeam, opponentTeam, series });
+}
+
+
+/**
+ * 列出某支队伍在当前日期下所有合法可上场的替补（同时满足同位置互换与拳头 2-Import Rule）
+ */
+export function listEligibleBenchSubs(team, currentDate = '') {
+  const bench = Array.isArray(team?.bench) ? team.bench : [];
+  const eligible = [];
+  for (let idx = 0; idx < bench.length; idx++) {
+    const sub = bench[idx];
+    if (!sub?.ign || !ROLES.includes(sub.role)) continue;
+    try {
+      swapBenchWithStarter(team, idx, sub.role, currentDate);
+      const starter = team.players?.[sub.role];
+      eligible.push({
+        benchIndex: idx,
+        ign: sub.ign,
+        role: sub.role,
+        ovr: Number(sub.ovr || 85),
+        residency: sub.residency || team.region || 'LPL',
+        signatures: Array.isArray(sub.signatures) ? sub.signatures : [],
+        starterIgn: starter?.ign || '',
+        starterOvr: Number(starter?.ovr || 85),
+      });
+    } catch {
+      // 不符合同位置或违反 2-Import Rule 的替补直接排除
+    }
+  }
+  return eligible;
+}
+
+/**
+ * 本地启发式败后换人策略：在合法替补中评估是否换上高 OVR 或新鲜英雄池替补破局
+ */
+export function computeSmartPostLossSubstitution({ team, currentDate = '', series = null } = {}) {
+  const eligible = listEligibleBenchSubs(team, currentDate);
+  if (!eligible.length) return { substitute: false, benchIndex: null, reasoning: '' };
+  eligible.sort((a, b) => (b.ovr - b.starterOvr) - (a.ovr - a.starterOvr) || b.ovr - a.ovr);
+  const best = eligible[0];
+  const scoreDiff = best.ovr - best.starterOvr;
+  // 若替补实力接近或高于首发（差值 >= -5），输掉上一局后果断启用替补轮换变阵
+  if (scoreDiff >= -5) {
+    return {
+      substitute: true,
+      benchIndex: best.benchIndex,
+      role: best.role,
+      incomingIgn: best.ign,
+      outgoingIgn: best.starterIgn,
+      reasoning: `上一局落败后启用替补 ${best.ign}（${ROLE_LABELS_CN[best.role]} · OVR ${best.ovr}）顶替 ${best.starterIgn} 登场变阵。`,
+    };
+  }
+  return { substitute: false, benchIndex: null, reasoning: '' };
+}
+
+/**
+ * 局间败方 AI 教练综合决策：同时决定【下一局选边（BLUE/RED）】以及【若替补席有合法替补，是否换替补上场】
+ */
+export async function requestAICoachPostLossDecision({
+  stagePool,
+  ownTeam,
+  opponentTeam,
+  series = null,
+  currentDate = '',
+  apiConfig = { mode: 'local_smart' },
+  signal,
+} = {}) {
+  signal?.throwIfAborted();
+  const eligibleSubs = listEligibleBenchSubs(ownTeam, currentDate);
+  if (!eligibleSubs.length) {
+    const sideOnly = await requestAICoachSideChoice({ stagePool, ownTeam, opponentTeam, series, apiConfig, signal });
+    return { ...sideOnly, subBenchIndex: null };
+  }
+
+  if (!apiConfig || apiConfig.mode === 'local_smart' || apiConfig.mode === 'session_bridge') {
+    const sideChoice = computeSmartSideChoice({ stagePool, ownTeam, opponentTeam, series });
+    const subChoice = computeSmartPostLossSubstitution({ team: ownTeam, currentDate, series });
+    return {
+      side: sideChoice.side,
+      subBenchIndex: subChoice.substitute ? subChoice.benchIndex : null,
+      reasoning: subChoice.substitute ? `${sideChoice.reasoning} ${subChoice.reasoning}` : sideChoice.reasoning,
+    };
+  }
+
+  const stage = stagePool?.stage || {};
+  const coach = ownTeam?.coach_name || ownTeam?.team_tag || '主教练';
+  const lastGame = Array.isArray(series?.games) && series.games.length ? series.games[series.games.length - 1] : null;
+  const subListText = eligibleSubs.map((s) =>
+    `  - 编号 ${s.benchIndex}：${s.ign}（${ROLE_LABELS_CN[s.role]} · OVR ${s.ovr} · 招牌:[${getStageSignatures(stagePool, s.signatures).join(', ') || '无'}]）可同位置顶替当前首发 ${s.starterIgn}(OVR ${s.starterOvr})`
+  ).join('\n');
+
+  const systemPrompt = `你是《英雄联盟》S6–S9 职业赛场主教练 ${coach}（执教 ${ownTeam?.team_name || ''}）。
+上一局你方落败，现在进入局间调整：你同时拥有【第 ${series?.currentGame || 2} 局优先选边权（BLUE/RED）】以及【是否启用替补席轮换上场】的决定权！
+如果认为需要变阵破局，可以从下方【合法可用替补列表】中挑选一名替补的编号（subBenchIndex），否则填 null 保持原首发。
+必须仅输出合法 JSON，不要输出其他文字：
+{"side":"BLUE" 或 "RED","subBenchIndex": null 或 合法替补编号整数,"reasoning":"40~80字说明选边理由与是否换人变阵的战术考量"}`;
+
+  const userPrompt = `【赛事与比分】${stage.stage_name || ''} | Patch ${stage.patch || ''} | ${series?.format || 'BO3'} 第 ${series?.currentGame || 2} 局
+- 总比分：${series?.teams?.A?.team_tag || 'A'} ${series?.score?.A ?? 0} : ${series?.score?.B ?? 0} ${series?.teams?.B?.team_tag || 'B'}
+${lastGame ? `- 上一局回顾：蓝方 ${lastGame.blueTag}${lastGame.bluePicks?.length ? `(${lastGame.bluePicks.join('/')})` : ''} vs 红方 ${lastGame.redTag}${lastGame.redPicks?.length ? `(${lastGame.redPicks.join('/')})` : ''} → ${lastGame.winnerTag} 胜` : ''}
+【我方世界书与当前首发】${ownTeam?.team_name || ''}
+${getStageWorldbook(stagePool, ownTeam?.worldbook_entry || '')}
+- 当前首发：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${ownTeam?.players?.[r]?.ign || r}(OVR ${ownTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}
+【我方合法可用替补（已通过同位置与拳头 2-Import Rule 校验）】
+${subListText}
+【敌方世界书与阵容】${opponentTeam?.team_name || ''}
+${getStageWorldbook(stagePool, opponentTeam?.worldbook_entry || '')}
+- 敌方首发：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${opponentTeam?.players?.[r]?.ign || r}(OVR ${opponentTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}`;
+
+  const validIndices = new Set(eligibleSubs.map((s) => s.benchIndex));
+  try {
+    const raw = await withOpponentDeadline(signal, (deadlineSignal) => callOnlineLLM(apiConfig, systemPrompt, userPrompt, deadlineSignal));
+    signal?.throwIfAborted();
+    const parsed = extractJsonObject(raw);
+    const side = String(parsed?.side || '').trim().toUpperCase();
+    if (side === 'BLUE' || side === 'RED') {
+      const rawIdx = parsed?.subBenchIndex;
+      const parsedIdx = typeof rawIdx === 'number'
+        ? rawIdx
+        : (typeof rawIdx === 'string' && /^\d+$/.test(rawIdx.trim()) ? Number(rawIdx.trim()) : NaN);
+      const subBenchIndex = Number.isInteger(parsedIdx) && validIndices.has(parsedIdx) ? parsedIdx : null;
+      return {
+        side,
+        subBenchIndex,
+        reasoning: String(parsed.reasoning || `${coach} 选择${side === 'BLUE' ? '蓝色方' : '红色方'}${subBenchIndex !== null ? '并启用替补轮换' : ''}。`),
+      };
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+  }
+
+  const sideFallback = computeSmartSideChoice({ stagePool, ownTeam, opponentTeam, series });
+  const subFallback = computeSmartPostLossSubstitution({ team: ownTeam, currentDate, series });
+  return {
+    side: sideFallback.side,
+    subBenchIndex: subFallback.substitute ? subFallback.benchIndex : null,
+    reasoning: subFallback.substitute ? `${sideFallback.reasoning} ${subFallback.reasoning}` : sideFallback.reasoning,
+  };
+}

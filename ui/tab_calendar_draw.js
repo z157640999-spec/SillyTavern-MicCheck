@@ -1,0 +1,1157 @@
+import { ROLES } from '../engine/bp_board_state.js';
+import { TRANSFER_WINDOWS, getTransferWindowForDate, resolveEffectiveTeam } from '../engine/roster_manager.js';
+import { getPossibleScoresForFormat } from '../engine/series_manager.js';
+import { renderTeamLogo } from './team_logo.js';
+import { getCurrentAnthem } from './bp_sound.js';
+import { isPresetAvailable } from '../engine/worldbook_presets.js';
+import {
+  buildLplSeasonPointsStandings, classifyLCKPlayoffBracket, classifyLPLPlayoffBracket,
+  classifyLPLWorldsQualification, classifyMSIKnockoutAndPool1, classifyWorldsPools,
+  createSeededRng, drawPlayInKnockoutPairs, drawWorldsKnockoutBracket,
+  drawWorldsMainGroups, drawWorldsPlayInGroups, historicalMatchFeeders, isCareerLockedMatch,
+  matchPairKey, resolveScheduledMatch, resultForMatch, scheduledMatchKey, teamTagKey,
+} from '../engine/tournament_draw_scripts.js';
+
+export { resolveScheduledMatch };
+const originalPair = (match) => ({ blue: match.blue, red: match.red });
+const findTeam = (pair, name) => [pair.blue, pair.red].find((side) => side && teamTagKey(side) === teamTagKey(name));
+
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const groups = ['A', 'B', 'C', 'D'];
+const phaseLabels = { SPRING_REG: '春季常规赛', SPRING_PO: '春季季后赛', MSI: 'MSI', SUMMER_REG: '夏季常规赛／洲际赛', SUMMER_PO: '夏季季后赛／冒泡赛', WORLDS: '全球总决赛' };
+const bracketLabels = { round1: '首轮', quarterfinal: '四分之一决赛', round2: '第二轮', semifinal: '半决赛', wildcard: '外卡赛', seedingMatch: '第五／第六名排位赛', thirdPlaceMatch: '季军赛', grandFinal: '决赛', final: '最终轮', semifinal1: '半决赛一', semifinal2: '半决赛二' };
+const roles = { Top: '上路', Jungle: '打野', Mid: '中路', ADC: '下路', Support: '辅助' };
+const split = (text) => String(text ?? '').trim().split(/[\s,，]+/).filter(Boolean);
+const tag = (value) => typeof value === 'string' ? value : value?.teamId;
+const textarea = (name, label, value, placeholder = '') => `<label>${esc(label)}<textarea class="mc-textarea" rows="2" data-cal-field="${name}" placeholder="${esc(placeholder)}">${esc(value)}</textarea></label>`;
+const action = (name, label) => `<button type="button" class="mc-tool-btn" data-cal-action="${name}">${esc(label)}</button>`;
+const matchButton = (blue, red) => blue && red && blue.toLowerCase() !== red.toLowerCase()
+  ? `<button type="button" class="mc-tool-btn" data-cal-blue="${esc(blue)}" data-cal-red="${esc(red)}">载入对阵席</button>` : '';
+const unique = (values, message = '战队 ID 不可重复') => {
+  if (new Set(values.map((value) => value.toLowerCase())).size !== values.length) throw new Error(message);
+  return values;
+};
+
+function teamEntries(text) {
+  const tokens = split(text);
+  const result = tokens.map((token) => {
+    const [region, teamId, extra] = token.split(/[:：]/);
+    if (!region || !teamId || extra !== undefined) throw new Error('队伍格式应为 赛区:战队，例如 LPL:EDG');
+    return { region: region.toUpperCase(), teamId };
+  });
+  unique(result.map(tag));
+  return result;
+}
+const showEntries = (teams) => (teams || []).map((team) => typeof team === 'string' ? team : `${team.region}:${team.teamId}`).join(' ');
+
+function placeEntries(text) {
+  const entries = split(text).map((token) => {
+    const [name, place, extra] = token.split(/[:：]/);
+    if (!name || !/^[1-8]$/.test(place ?? '') || extra !== undefined) throw new Error('名次格式应为 战队:名次（1–8），例如 EDG:1');
+    return [name, Number(place)];
+  });
+  unique(entries.map(([name]) => name));
+  if (entries.filter(([, place]) => place === 1).length > 1) throw new Error('每个赛季阶段只能有一支冠军队');
+  return Object.fromEntries(entries);
+}
+const showPlaces = (places) => Object.entries(places || {}).map(([team, place]) => `${team}:${place}`).join(' ');
+
+function bracketMatches(object) {
+  return Object.entries(object || {}).flatMap(([key, value]) => {
+    if (key === 'upperHalf' || key === 'lowerHalf') return bracketMatches(value);
+    if (!value?.matchId) return [];
+    return [{ ...value, label: bracketLabels[key] || value.matchId }];
+  });
+}
+
+function resolveBracketMap(matches, winners = {}, resolveEntry = null) {
+  const resolved = new Map();
+  for (const match of matches) {
+    const winnerOf = (id) => resolved.get(id)?.winner;
+    const loserOf = (id) => resolved.get(id)?.loser;
+    const blue = tag(match.highSeed || match.seed1) || winnerOf(match.fromWinners?.[0]) || loserOf(match.fromLosers?.[0]);
+    const red = tag(match.lowSeed || match.seed2) || winnerOf(match.lowSeedFrom || match.fromWinners?.[1]) || loserOf(match.fromLosers?.[1]);
+    const entry = resolveEntry?.(match, { blue, red }, resolved) || { blue, red, selected: winners[match.matchId] };
+    const winner = matchPairKey(entry) ? findTeam(entry, entry.selected) : null;
+    resolved.set(match.matchId, { ...entry, match, winner, loser: winner ? (winner === entry.blue ? entry.red : entry.blue) : null });
+  }
+  return resolved;
+}
+
+function renderMatches(matches, winners = {}, chooseWinners = false, projected = null) {
+  const resolved = resolveBracketMap(matches, winners, (match, pair) => {
+    const entry = projected?.get(match.matchId);
+    return entry ? { ...entry, selected: winners[match.matchId] } : { ...pair, selected: winners[match.matchId] };
+  });
+  return `<div class="mc-hub-list">${[...resolved.values()].map(({ match, blue, red, winner }) => {
+    const score = seriesStartingScore(match.startingScore, { blue, red });
+    const lead = score ? ` · ${score[blue] || 0}:${score[red] || 0} 开局` : '';
+    const options = esc(JSON.stringify({ roundLabel: match.label, format: match.format || 'BO5', startingScore: score }));
+    const pairAttrs = `data-cal-sync-match="${esc(match.matchId)}" data-cal-sync-blue="${esc(blue)}" data-cal-sync-red="${esc(red)}" data-cal-series="${options}"`;
+    const valid = matchPairKey({ blue, red });
+    const syncBtn = valid ? `<button type="button" class="mc-tool-btn" ${pairAttrs}>📌 同步替换日历</button>` : '';
+    const load = valid ? `<button type="button" class="mc-tool-btn" data-cal-blue="${esc(blue)}" data-cal-red="${esc(red)}" data-cal-series="${options}">载入对阵席</button>` : '';
+    return `<div class="mc-hub-card"><strong>${esc(match.label || match.matchId)} · ${esc(match.format || 'BO5')}${esc(lead)}</strong><p>${esc(blue || '待定')} vs ${esc(red || '待定')}</p>
+      ${load} ${syncBtn} ${chooseWinners && valid ? `<label>晋级：<select class="mc-select" data-cal-winner="${esc(match.matchId)}" data-cal-winner-blue="${esc(blue)}" data-cal-winner-red="${esc(red)}"><option value="">待定</option>${[blue, red].map((name) => `<option value="${esc(name)}"${winner === name ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+
+export function seriesStartingScore(score, pair) {
+  if (!score || !matchPairKey(pair)) return null;
+  const forTag = (team) => Object.entries(score).find(([tag]) => teamTagKey(tag) === teamTagKey(team))?.[1];
+  const blue = forTag(pair.blue), red = forTag(pair.red);
+  if (![blue, red].every((v) => v === 0 || v === 1)) return null;
+  return blue || red ? { [pair.blue]: blue, [pair.red]: red } : null;
+}
+
+function readSeriesOptions(element) {
+  try { return JSON.parse(element.dataset.calSeries || 'null'); } catch { return null; }
+}
+
+function renderGroups(groupsByKey) {
+  return `<div class="mc-hub-grid">${Object.entries(groupsByKey).map(([group, teams]) => `<div class="mc-hub-card">
+    <strong>${esc(group)} 组</strong><p>${teams.map((team) => `${esc(team.teamId)} (${esc(team.region)})`).join(' · ')}</p>
+    ${teams.flatMap((first, index) => teams.slice(index + 1).map((second) => `<p>${esc(first.teamId)} vs ${esc(second.teamId)} ${matchButton(first.teamId, second.teamId)}</p>`)).join('')}</div>`).join('')}</div>`;
+}
+
+function groupTopTwo(text, drawnGroups = null) {
+  const lines = String(text ?? '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const result = lines.map((line) => {
+    const [group, a, b, ...extra] = split(line.replace(/^[A-D][：:]/i, (prefix) => `${prefix[0]} `));
+    if (!groups.includes(group?.toUpperCase()) || !a || !b || extra.length) throw new Error('每行填 组别 头名 次名，例如 A SKT G2');
+    const name = group.toUpperCase();
+    if (drawnGroups && ![a, b].every((teamId) => drawnGroups[name].some((team) => team.teamId === teamId))) {
+      throw new Error(`${name} 组只能填写该组刚抽出的战队`);
+    }
+    return { group: name, first: { teamId: a }, second: { teamId: b } };
+  });
+  if (result.length !== 4 || new Set(result.map((row) => row.group)).size !== 4) throw new Error('需要 A/B/C/D 四个不同小组的头名、次名');
+  unique(result.flatMap((row) => [row.first.teamId, row.second.teamId]));
+  return result;
+}
+
+function parseSeeds(text) {
+  const result = {};
+  for (const line of String(text ?? '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+    const [key, value, extra] = line.split(/[=＝]/).map((s) => s.trim());
+    if (!['LCK', 'LPL', 'EU', 'NA', 'LMS', 'VCS', 'IWC', 'GAM_DIRECT', 'PLAYIN_POOL2', 'PLAYIN_POOL3'].includes(key) || !value || extra || Object.hasOwn(result, key)) {
+      throw new Error('每个赛区或池单列一行，例如 LPL=EDG RNG IM；外卡池使用 赛区:战队');
+    }
+    result[key] = key === 'GAM_DIRECT' ? value : /^(IWC|PLAYIN_)/.test(key) ? teamEntries(value) : split(value);
+  }
+  unique(Object.values(result).flatMap((value) => Array.isArray(value) ? value.map(tag) : [value]));
+  return result;
+}
+const showSeeds = (seeds) => Object.entries(seeds || {}).map(([key, value]) => `${key}=${Array.isArray(value) ? showEntries(value) : value}`).join('\n');
+
+const WEEKDAYS_CN = ['一', '二', '三', '四', '五', '六', '日'];
+const STAGE_WINDOWS = {
+  SPRING_REG: { defaultMonth: 2, defaultDay: 18, months: [1, 2, 3], color: 'reg', label: '春季常规赛' },
+  SPRING_PO:  { defaultMonth: 4, defaultDay: 20, months: [4], color: 'po', label: '春季季后赛' },
+  MSI:        { defaultMonth: 5, defaultDay: 14, months: [5], color: 'msi', label: 'MSI 季中赛' },
+  SUMMER_REG: { defaultMonth: 7, defaultDay: 8,  months: [6, 7], color: 'reg', label: '夏季常规赛' },
+  SUMMER_PO:  { defaultMonth: 8, defaultDay: 25, months: [8, 9], color: 'po', label: '夏季季后赛' },
+  WORLDS:     { defaultMonth: 10, defaultDay: 20, months: [10, 11, 12], color: 'worlds', label: '全球总决赛' },
+};
+const MILESTONE_DATES = {
+  '2016-04-23': 'LPL 春决 · RNG 3:1 EDG',
+  '2016-05-15': '上海 MSI 决赛 · SKT 夺冠',
+  '2016-08-26': 'LPL 夏决 · EDG 3:0 RNG',
+  '2016-10-29': 'S6 全球总决赛 · 洛杉矶斯台普斯决赛',
+  '2017-04-29': 'LPL 春决 · WE 3:0 RNG',
+  '2017-05-21': '巴西 MSI 决赛 · SKT 卫冕',
+  '2017-07-09': '高雄亚洲对抗赛 · LPL 夺冠',
+  '2017-09-01': 'LPL 夏决 · EDG 让二追三 RNG',
+  '2017-11-04': 'S7 全球总决赛 · 北京鸟巢决赛',
+  '2018-04-28': 'LPL 春决 · RNG 3:1 EDG',
+  '2018-05-20': '巴黎 MSI 决赛 · RNG 3:1 KZ 夺冠',
+  '2018-07-08': '大连亚洲对抗赛 · LPL 卫冕',
+  '2018-09-14': 'LPL 夏决 · RNG 3:2 iG',
+  '2018-11-03': 'S8 全球总决赛 · 仁川 iG 登峰造极',
+  '2019-04-21': 'LPL 春决 · iG 3:0 JDG',
+  '2019-05-19': '台北 MSI 决赛 · G2 3:0 TL',
+  '2019-07-07': '首尔亚洲对抗赛',
+  '2019-09-06': 'LPL 夏决 · FPX 3:1 RNG',
+  '2019-11-10': 'S9 全球总决赛 · 巴黎 FPX 涅槃夺冠',
+};
+const pad2 = (n) => String(n).padStart(2, '0');
+const dateKey = (y, m, d) => `${y}-${pad2(m)}-${pad2(d)}`;
+const seasonYear = (season) => 2010 + Number(String(season || 'S7').slice(1));
+const yearSeason = (year) => `S${year - 2010}`;
+function phaseForMonth(month) {
+  if (month <= 3) return 'SPRING_REG';
+  if (month === 4) return 'SPRING_PO';
+  if (month === 5) return 'MSI';
+  if (month <= 7) return 'SUMMER_REG';
+  if (month <= 9) return 'SUMMER_PO';
+  return 'WORLDS';
+}
+function buildMonthGrid(year, month) {
+  const firstDow = (new Date(year, month - 1, 1).getDay() + 6) % 7; // Monday = 0
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const prevMonthDate = new Date(year, month - 1, 0);
+  const prevYear = prevMonthDate.getFullYear();
+  const prevMonth = prevMonthDate.getMonth() + 1;
+  const prevDays = prevMonthDate.getDate();
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const cells = [];
+  for (let i = firstDow - 1; i >= 0; i--) {
+    cells.push({ year: prevYear, month: prevMonth, day: prevDays - i, outside: true });
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push({ year, month, day: d, outside: false });
+  }
+  let nextDay = 1;
+  while (cells.length < 42) {
+    cells.push({ year: nextYear, month: nextMonth, day: nextDay++, outside: true });
+  }
+  return cells;
+}
+
+export class CalendarTab {
+  constructor({ timelineStages, worldbookPresets, history = null, lplSchedule = null }) {
+    this.timelineStages = timelineStages;
+    this.worldbookPresets = worldbookPresets;
+    this.history = history;
+    this.lplSchedule = Array.isArray(lplSchedule) ? lplSchedule : null;
+    this.loadingSchedule = false;
+    this.drafts = new Map();
+    this.seasonState = new Map();
+    this.manualSkipMatchId = null;
+    this.viewYear = null;
+    this.viewMonth = null;
+    this.selectedDate = null;
+    this.lastStageId = null;
+    this.subTab = 'calendar'; // 'calendar' | 'points' | 'draw'
+  }
+
+  hydrateState({ seasonPlaces = {}, bracketWinners = {} } = {}) {
+    if (seasonPlaces && typeof seasonPlaces === 'object') {
+      for (const [season, splits] of Object.entries(seasonPlaces)) {
+        if (!splits || typeof splits !== 'object') continue;
+        this.seasonState.set(season, {
+          ...(splits.spring ? { spring: { ...splits.spring } } : {}),
+          ...(splits.summer ? { summer: { ...splits.summer } } : {}),
+        });
+      }
+    }
+    if (bracketWinners && typeof bracketWinners === 'object') {
+      for (const [stageId, winners] of Object.entries(bracketWinners)) {
+        if (!winners || typeof winners !== 'object') continue;
+        const draft = this.getDraft({ id: stageId });
+        // Old winner-only entries lack the opponent and cannot attest to a result.
+        for (const [slot, entry] of Object.entries(winners)) {
+          if (resultForMatch(entry, entry)) draft.manualWinners[slot] = entry;
+        }
+      }
+    }
+  }
+
+  exportState() {
+    const seasonPlaces = {};
+    for (const [season, splits] of this.seasonState.entries()) {
+      if (splits && (splits.spring || splits.summer)) {
+        seasonPlaces[season] = {
+          ...(splits.spring ? { spring: { ...splits.spring } } : {}),
+          ...(splits.summer ? { summer: { ...splits.summer } } : {}),
+        };
+      }
+    }
+    const bracketWinners = {};
+    for (const [stageId, draft] of this.drafts.entries()) {
+      if (Object.keys(draft.manualWinners || {}).length) bracketWinners[stageId] = { ...draft.manualWinners };
+    }
+    return { seasonPlaces, bracketWinners };
+  }
+
+  getMatchesByDate() {
+    const map = new Map();
+    for (const match of this.lplSchedule || []) {
+      if (!map.has(match.date)) map.set(match.date, []);
+      map.get(match.date).push(match);
+    }
+    return map;
+  }
+
+  syncCalendarToStage(stage) {
+    if (this.lastStageId === stage.id && this.viewYear && this.viewMonth) return;
+    const stageMatch = (this.lplSchedule || []).find((m) => m.stageId === stage.id);
+    if (stageMatch) {
+      const [y, m] = stageMatch.date.split('-').map(Number);
+      this.viewYear = y;
+      this.viewMonth = m;
+      this.selectedDate = stageMatch.date;
+      this.lastStageId = stage.id;
+      return;
+    }
+    const year = seasonYear(stage.season);
+    const win = STAGE_WINDOWS[stage.id.slice(3)] || STAGE_WINDOWS.WORLDS;
+    this.viewYear = year;
+    this.viewMonth = win.defaultMonth;
+    this.selectedDate = dateKey(year, win.defaultMonth, win.defaultDay);
+    this.lastStageId = stage.id;
+  }
+
+  renderSystemCalendar(stage, teamOverrides = {}, syncedDate = null, drawOverrides = {}, matchResults = {}, careerMode = null) {
+    if (syncedDate && /^\d{4}-\d{2}-\d{2}$/.test(syncedDate)) {
+      if (this.selectedDate !== syncedDate) {
+        const [sy, sm] = syncedDate.split('-').map(Number);
+        this.viewYear = sy;
+        this.viewMonth = sm;
+        this.selectedDate = syncedDate;
+      }
+      this.lastStageId = stage.id;
+    } else {
+      this.syncCalendarToStage(stage);
+    }
+    const year = this.viewYear;
+    const month = this.viewMonth;
+    const phase = stage.id.slice(3);
+    const seasons = [...new Set(this.timelineStages.map((item) => item.season))];
+    const cells = buildMonthGrid(year, month);
+    const monthPhase = phaseForMonth(month);
+    const monthStageId = `${yearSeason(year)}_${monthPhase}`;
+    const monthStage = this.timelineStages.find((s) => s.id === monthStageId);
+    const selectedMilestone = MILESTONE_DATES[this.selectedDate] || '';
+    const [selY, selM, selD] = (this.selectedDate || dateKey(year, month, 1)).split('-').map(Number);
+    const selWeekday = WEEKDAYS_CN[(new Date(selY, selM - 1, selD).getDay() + 6) % 7];
+    const careerLockedMin = careerMode?.enabled && syncedDate ? syncedDate : null;
+    const minY = careerLockedMin ? Number(careerLockedMin.slice(0, 4)) : 2016;
+    const minM = careerLockedMin ? Number(careerLockedMin.slice(5, 7)) : 1;
+    const canPrev = year > minY || (year === minY && month > minM);
+    const canNext = year < 2019 || (year === 2019 && month < 12);
+
+    this.lastDrawOverrides = drawOverrides || {};
+    this.lastMatchResults = matchResults || {};
+    const resolveMatch = (m) => resolveScheduledMatch(m, drawOverrides, careerMode, matchResults?.[m.id]);
+    const matchesByDate = new Map();
+    for (const [dKey, list] of this.getMatchesByDate().entries()) {
+      matchesByDate.set(dKey, list.map(resolveMatch));
+    }
+    const gridHtml = cells.map((cell) => {
+      const key = dateKey(cell.year, cell.month, cell.day);
+      const inRange = cell.year >= 2016 && cell.year <= 2019;
+      const dayMatches = matchesByDate.get(key) || [];
+      const cellPhase = phaseForMonth(cell.month);
+      const cellStageId = dayMatches[0]?.stageId || (inRange ? `${yearSeason(cell.year)}_${cellPhase}` : '');
+      const cellStage = cellStageId ? this.timelineStages.find((s) => s.id === cellStageId) : null;
+      const win = STAGE_WINDOWS[cellPhase];
+      const isSelected = key === this.selectedDate;
+      const milestone = MILESTONE_DATES[key];
+      const transferWin = getTransferWindowForDate(key);
+      const hasMatch = dayMatches.length > 0;
+      const isActiveStage = cellStageId === stage.id && !cell.outside;
+      const classes = [
+        'mc-syscal-day',
+        cell.outside ? 'is-outside' : '',
+        isActiveStage ? `is-stage-${win?.color || 'reg'}` : '',
+        transferWin ? 'is-transfer' : '',
+        hasMatch ? 'is-has-match' : '',
+        isSelected ? 'is-selected' : '',
+        milestone ? 'is-milestone' : '',
+      ].filter(Boolean).join(' ');
+      const matchHint = dayMatches.map((m) => `${m.blue} vs ${m.red}（${m.round}）`).join(' / ');
+      const transferHint = transferWin ? `🔄 ${transferWin.label}（${transferWin.start} ~ ${transferWin.end}，开放跨队转会交易）` : '';
+      const titleParts = [
+        `${cell.year}年${cell.month}月${cell.day}日`,
+        transferHint,
+        matchHint ? `LPL 赛程：${matchHint}` : '',
+        milestone || '',
+        !matchHint && !milestone && !transferHint && cellStage ? `${cellStage.stage_name} (Patch ${cellStage.patch})` : '',
+      ].filter(Boolean);
+      const hasWorlds = dayMatches.some((m) => m.category === 'WORLDS');
+      const hasRegional = dayMatches.some((m) => m.category === 'LPL_REGIONAL');
+      const hasMsi = dayMatches.some((m) => m.category === 'MSI');
+      const hasPo = dayMatches.some((m) => m.category === 'LPL_PO');
+      const dotHtml = hasWorlds
+        ? '<i class="mc-syscal-dot is-worlds-dot"></i>'
+        : hasRegional
+          ? '<i class="mc-syscal-dot is-regional-dot"></i>'
+          : hasMsi
+            ? '<i class="mc-syscal-dot is-msi-dot"></i>'
+            : hasPo
+              ? '<i class="mc-syscal-dot is-po-dot"></i>'
+              : hasMatch
+                ? '<i class="mc-syscal-dot is-match-dot"></i>'
+                : transferWin
+                  ? '<i class="mc-syscal-dot is-transfer-dot"></i>'
+                  : (milestone ? '<i class="mc-syscal-dot"></i>' : '');
+      const blockedByCareer = Boolean(careerLockedMin && key < careerLockedMin);
+      return `<button type="button" class="${classes}" data-cal-day="${key}" data-cal-day-stage="${esc(cellStageId)}" ${inRange && !blockedByCareer ? '' : 'disabled'} title="${esc(titleParts.join(' · '))}" aria-pressed="${isSelected}"><span>${cell.day}</span>${dotHtml}</button>`;
+    }).join('');
+
+    const selectedMatches = matchesByDate.get(this.selectedDate) || [];
+    const selectedTransfer = getTransferWindowForDate(this.selectedDate);
+    const seasonTransferWindows = TRANSFER_WINDOWS.filter((w) => w.start.startsWith(String(year)));
+    const seasonMatches = (this.lplSchedule || [])
+      .filter((m) => m.date.startsWith(String(year)))
+      .map(resolveMatch);
+    const monthPrefix = `${year}-${pad2(month)}-`;
+    const monthMatches = seasonMatches.filter((m) => m.date.startsWith(monthPrefix));
+    const transferBannerHtml = selectedTransfer
+      ? `<div class="mc-transfer-banner is-open"><div><strong>🟢 官方转会期开放中：${esc(selectedTransfer.label)}</strong><small>${esc(selectedTransfer.start)} 至 ${esc(selectedTransfer.end)}（开放跨队同位置/替补交易）</small></div><button type="button" class="mc-tool-btn is-pick-ready" data-cal-go-teams>🔄 前往交易</button></div>`
+      : '';
+
+    const renderMatchCard = (m) => {
+      const mStage = this.timelineStages.find((s) => s.id === m.stageId) || stage;
+      const resolveRoster = (tag) => {
+        const base = this.worldbookPresets.find((p) => p.team_tag.toLowerCase() === String(tag).toLowerCase() && isPresetAvailable(p, mStage, m.date));
+        if (!base) return { line: '', modified: false };
+        const eff = resolveEffectiveTeam(base, teamOverrides);
+        return {
+          line: ROLES.map((r) => eff.players[r]?.ign || r).join(' · '),
+          modified: Boolean(teamOverrides?.[base.preset_id]),
+        };
+      };
+      const blueR = resolveRoster(m.blue);
+      const redR = resolveRoster(m.red);
+      const catTag = m.category === 'WORLDS' ? '🏆 世界赛' : m.category === 'LPL_REGIONAL' ? '🔥 冒泡赛' : m.category === 'MSI' ? '🟣 MSI' : m.category === 'LPL_PO' ? '🟠 季后赛' : '🔵 常规赛';
+      const settled = resultForMatch(m, matchResults?.[m.id]);
+      const locked = Boolean(matchResults?.[m.id]?.locked || isCareerLockedMatch(m, careerMode, settled));
+      const canPlay = matchPairKey(m) && !m.pending;
+      const isRealHistorical = Boolean(findTeam(m, m.historicalResult?.winner)) && (!m.replacedByDraw || matchPairKey(m) === matchPairKey({ blue: m.origBlue, red: m.origRed }));
+      const scores = getPossibleScoresForFormat(m.format);
+      const score = seriesStartingScore(m.startingScore, m);
+      const lead = score ? ` · ${score[m.blue] || 0}:${score[m.red] || 0} 开局` : '';
+      const manualPanel = canPlay && !settled && !locked && this.manualSkipMatchId === m.id
+        ? `<div class="mc-manual-skip-box" data-cal-manual-box="${esc(m.id)}">
+            <small>请选择获胜战队与比分：</small>
+            <div class="mc-manual-skip-row">
+              <select class="mc-select" data-cal-manual-score="${esc(m.id)}">${scores.map((sc) => `<option value="${sc}">${sc}</option>`).join('')}</select>
+              <button type="button" class="mc-tool-btn is-pick-ready" data-cal-skip-manual-win="${esc(m.id)}" data-cal-skip-winner="${esc(m.blue)}">🟦 ${esc(m.blue)} 胜</button>
+              <button type="button" class="mc-tool-btn is-pick-ready" data-cal-skip-manual-win="${esc(m.id)}" data-cal-skip-winner="${esc(m.red)}">🟥 ${esc(m.red)} 胜</button>
+            </div>
+          </div>`
+        : '';
+      const actionStrip = `<div class="mc-syscal-card-actions">
+        ${settled
+          ? `<span class="mc-syscal-settled-badge">${settled.locked ? '🔒 历史锁定' : '✅ 已结算'}：<b>${esc(settled.winner)}</b> 胜${settled.score ? ` (${esc(settled.score)})` : ''} · ${settled.source === 'HISTORICAL_LOCKED' ? '生涯前真实历史' : settled.source === 'HISTORICAL_SKIP' ? '按历史跳过' : settled.source === 'PLAYED' ? '对局完成' : '手动结算'}</span>${settled.locked && careerMode?.enabled ? '' : `<button type="button" class="mc-tool-btn" data-cal-reset-result="${esc(m.id)}">↺ 重置赛果</button>`}`
+          : !canPlay ? '<small>等待上游赛果确定对阵</small>' : locked ? '<small>🔒 生涯前历史</small>' : `${isRealHistorical ? `<button type="button" class="mc-tool-btn" data-cal-skip-hist="${esc(m.id)}">⏭ 跳过（按历史：${esc(m.historicalResult.winner)} ${esc(m.historicalResult.score)}）</button>` : ''}<button type="button" class="mc-tool-btn" data-cal-skip-manual-toggle="${esc(m.id)}">⏭ 跳过（手动选胜负）</button>`}
+        ${m.replacedByDraw && !locked && !this.derivedDrawKeys?.has(m.overrideKey) ? `<button type="button" class="mc-tool-btn mc-syscal-reset-btn" data-cal-reset-override="${esc(m.overrideKey)}">↩ 恢复历史对阵</button>` : ''}
+      </div>${manualPanel}`;
+      return `<div class="mc-syscal-card-wrap"><button type="button" class="mc-syscal-match-card" data-cal-open-match="${esc(m.id)}" ${canPlay && !locked ? '' : 'disabled'}>
+        <div class="mc-syscal-match-meta"><span>${catTag} · ${esc(m.time)} · ${esc(m.format)}${esc(lead)} · ${esc(m.round)}${m.replacedByDraw && !m.pending ? ` <em class="mc-syscal-badge-draw" title="原历史对阵：${esc(m.origBlue)} vs ${esc(m.origRed)}">🎲 抽签已替换</em>` : ''}</span><small>${esc(m.venue || '')}</small></div>
+        <div class="mc-syscal-match-vs"><b class="mc-team-inline">${m.blue ? renderTeamLogo(m.blue, { size: 24 }) : ''}🟦 ${esc(m.blue || '待定')}${blueR.modified ? ' <em>🔄已调阵</em>' : ''}</b> <span>VS</span> <b class="mc-team-inline">${m.red ? renderTeamLogo(m.red, { size: 24 }) : ''}🟥 ${esc(m.red || '待定')}${redR.modified ? ' <em>🔄已调阵</em>' : ''}</b></div>
+        ${blueR.line || redR.line ? `<div class="mc-syscal-match-rosters"><div>🟦 ${esc(blueR.line)}</div><div>🟥 ${esc(redR.line)}</div></div>` : ''}
+        ${canPlay && !locked ? `<span class="mc-syscal-match-cta">📺 查看赛前首发指令 → 抛硬币选边开打 ${esc(m.format)}</span>` : ''}
+      </button>${actionStrip}</div>`;
+    };
+
+    const seasonBtns = seasons.map((season) => `<button type="button" class="mc-cal-pill ${season === stage.season ? 'is-active' : ''}" data-cal-stage="${esc(this.timelineStages.find((item) => item.season === season && item.id.endsWith(phase))?.id)}" aria-pressed="${season === stage.season}">${esc(season)}</button>`).join('');
+    const phaseBtns = this.timelineStages.filter((item) => item.season === stage.season).map((item) => `<button type="button" class="mc-syscal-chip ${item.id === stage.id ? 'is-active' : ''}" data-cal-stage="${esc(item.id)}" aria-pressed="${item.id === stage.id}">${esc(phaseLabels[item.id.slice(3)] || item.stage_name)}</button>`).join('');
+
+    const quickJumpDrawer = `<details class="mc-cal-drawer">
+      <summary>🧭 快速定位 ${year} 年重点赛程、转会窗与赛段（${seasonMatches.length} 场）</summary>
+      <div class="mc-cal-drawer-body">
+        <div class="mc-cal-drawer-section">
+          <small class="mc-cal-drawer-label">赛段直达</small>
+          <div class="mc-syscal-quick-dates">${phaseBtns}</div>
+        </div>
+        ${seasonTransferWindows.length ? `<div class="mc-cal-drawer-section">
+          <small class="mc-cal-drawer-label">${year} 官方转会窗</small>
+          <div class="mc-syscal-quick-dates">${seasonTransferWindows.map((w) => `<button type="button" class="mc-syscal-chip is-transfer-chip" data-cal-day="${esc(w.start)}" data-cal-day-stage="${esc(w.stageId)}">🟢 ${esc(w.label.replace(/（.*）/, ''))} (${esc(w.start.slice(5))}~${esc(w.end.slice(5))})</button>`).join('')}</div>
+        </div>` : ''}
+        ${seasonMatches.length ? `<div class="mc-cal-drawer-section">
+          <small class="mc-cal-drawer-label">全年焦点赛程</small>
+          <div class="mc-syscal-quick-dates">${seasonMatches.map((m) => `<button type="button" class="mc-syscal-chip ${m.date === this.selectedDate ? 'is-active' : ''}" data-cal-day="${esc(m.date)}" data-cal-day-stage="${esc(m.stageId)}" title="${esc(`${m.date} ${m.round}`)}">${m.category === 'WORLDS' ? '🏆' : m.category === 'LPL_REGIONAL' ? '🔥' : m.category === 'MSI' ? '🟣' : m.category === 'LPL_PO' ? '🟠' : '🔵'} ${esc(m.date.slice(5))} ${esc(m.blue)} vs ${esc(m.red)}</button>`).join('')}</div>
+        </div>` : ''}
+      </div>
+    </details>`;
+
+    const emptyEventState = `<div class="mc-cal-empty-card">
+      <div class="mc-cal-empty-icon">📅</div>
+      <strong>${selM}月${selD}日 暂无焦点正赛</strong>
+      <p>${selectedTransfer ? '当日正处于官方转会窗口，可前往战队板块执行跨队交易。' : '点击左侧带圆点标记的日期查看当日赛程与赛前指令。'}</p>
+      ${monthMatches.length ? `<div class="mc-cal-month-picks"><small>本月焦点赛程</small><div class="mc-syscal-quick-dates">${monthMatches.map((m) => `<button type="button" class="mc-syscal-chip" data-cal-day="${esc(m.date)}" data-cal-day-stage="${esc(m.stageId)}">${esc(m.date.slice(5))} ${esc(m.blue)} vs ${esc(m.red)}</button>`).join('')}</div></div>` : ''}
+    </div>`;
+
+    return `<div class="mc-cal-split">
+      <div class="mc-syscal">
+        <div class="mc-syscal-top">
+          <div class="mc-syscal-month-wrap">
+            <div class="mc-syscal-month-title">${year}年${month}月</div>
+            <div class="mc-syscal-sub-meta">${esc(monthStage ? `${monthStage.season} · ${phaseLabels[monthPhase] || monthStage.stage_name} · Patch ${stage.patch}` : `Patch ${stage.patch}`)}</div>
+          </div>
+          <div class="mc-syscal-top-right">
+            <div class="mc-syscal-season-bar">${seasonBtns}</div>
+            <div class="mc-syscal-nav-btns">
+              <button type="button" class="mc-syscal-icon-btn" data-cal-month-nav="prev" ${canPrev ? '' : 'disabled'} title="上个月" aria-label="上个月">‹</button>
+              <button type="button" class="mc-syscal-icon-btn" data-cal-month-nav="next" ${canNext ? '' : 'disabled'} title="下个月" aria-label="下个月">›</button>
+            </div>
+          </div>
+        </div>
+        <div class="mc-syscal-weekdays">${WEEKDAYS_CN.map((w) => `<span>${w}</span>`).join('')}</div>
+        <div class="mc-syscal-grid">${gridHtml}</div>
+        <div class="mc-syscal-legend"><span><i class="mc-syscal-legend-dot is-match"></i>常规赛</span><span><i class="mc-syscal-legend-dot is-po"></i>季后赛</span><span><i class="mc-syscal-legend-dot is-regional"></i>冒泡赛</span><span><i class="mc-syscal-legend-dot is-msi"></i>MSI</span><span><i class="mc-syscal-legend-dot is-worlds"></i>世界赛</span><span><i class="mc-syscal-legend-dot is-transfer"></i>转会期</span></div>
+      </div>
+
+      <aside class="mc-cal-events-pane" aria-label="当日日期事件">
+        <div class="mc-cal-event-hero">
+          <div class="mc-cal-event-date">
+            <span class="mc-cal-day-num">${selM}月${selD}日</span>
+            <span class="mc-cal-day-sub">${selY} · 星期${selWeekday}</span>
+          </div>
+          <span class="mc-cal-stage-pill">${esc(stage.stage_name)} · Patch ${esc(stage.patch)}</span>
+        </div>
+        ${selectedMilestone ? `<div class="mc-cal-milestone-pill">🏅 历史里程碑：${esc(selectedMilestone)}</div>` : ''}
+        ${(() => {
+          const playing = selectedMatches.length ? getCurrentAnthem() : null;
+          if (!playing) return '';
+          return `<div class="mc-anthem-bar"><span class="mc-anthem-info">🎵 <strong>比赛日主题曲</strong> · ${esc(playing.id)}《${esc(playing.title)}》<small>${esc(playing.artist)}</small></span><span class="mc-anthem-btns"><button type="button" class="mc-tool-btn" data-cal-anthem-next>🔀 换一首</button><button type="button" class="mc-tool-btn" data-cal-anthem-stop>⏹ 停播</button></span></div>`;
+        })()}
+        ${careerMode?.enabled ? `<div class="mc-transfer-banner is-open"><small>🧭 <strong>生涯模式生效中</strong>（主角：${esc(careerMode.protagonistIgn || '')} · 起点：${esc(careerMode.startedAtDate || '')}）：时间轴单向前进，不可跳过关键赛点。</small></div>` : ''}
+        ${transferBannerHtml}
+        <div class="mc-cal-event-body">
+          ${selectedMatches.length ? `<div class="mc-syscal-match-list">${selectedMatches.map(renderMatchCard).join('')}</div>` : emptyEventState}
+        </div>
+        ${quickJumpDrawer}
+      </aside>
+    </div>`;
+  }
+
+  getDraft(stage) {
+    if (!this.drafts.has(stage.id)) this.drafts.set(stage.id, { fields: {}, winners: {}, manualWinners: {} });
+    return this.drafts.get(stage.id);
+  }
+
+  // Rebuild derived slots and ranks from the active draw and pair-bound results.
+  // Historical scores can seed untouched branches, but are never calendar settlements.
+  reconcileSchedule(config) {
+    if (!this.lplSchedule) return;
+    const results = config.matchResults ||= {};
+    const previous = config.calendarDrawOverrides ||= {};
+    const overrides = { ...previous };
+    for (const key of config.calendarDerivedDrawKeys || []) delete overrides[key];
+    const derived = [];
+    const boards = config.calendarBracketBoards || {};
+    for (const [stageId, board] of Object.entries(boards)) {
+      if (!board || typeof board !== 'object') continue;
+      const draft = this.getDraft({ id: stageId });
+      if (stageId.endsWith('_PO') && draft.fields.league !== 'LCK') draft.bracket = board;
+      else if (stageId.endsWith('_WORLDS')) draft.quarters = board;
+      else if (stageId.endsWith('_MSI')) {
+        draft.fields.msi ??= board.enteredMsi;
+        draft.fields.msiChoice ??= board.msiChoice;
+      }
+    }
+    const career = config.careerMode;
+    this.projectedPlaces = new Map();
+    for (const draft of this.drafts.values()) draft.projectedEntries = new Map();
+    const put = (key, pair) => {
+      overrides[key] = matchPairKey(pair) ? pair : { ...pair, pending: true };
+      derived.push(key);
+    };
+    const locked = (raw) => isCareerLockedMatch(raw, career, results[raw?.id]);
+    const effective = (raw) => resolveScheduledMatch(raw, overrides, career, results[raw?.id]);
+    const projected = (raw, pair) => {
+      const result = resultForMatch(pair, results[raw.id]);
+      const historical = matchPairKey(pair) === matchPairKey(raw) ? raw.historicalResult?.winner : null;
+      const winner = findTeam(pair, result?.winner || historical);
+      return { ...pair, result, winner, loser: winner ? (winner === pair.blue ? pair.red : pair.blue) : null,
+        changed: matchPairKey(pair) !== matchPairKey(raw) || Boolean(result && teamTagKey(winner) !== teamTagKey(historical)) };
+    };
+    const byStage = new Map();
+    for (const raw of this.lplSchedule) {
+      if (!scheduledMatchKey(raw)) continue;
+      const stageId = raw.bracketRef.stageId;
+      if (!byStage.has(stageId)) byStage.set(stageId, []);
+      byStage.get(stageId).push(raw);
+    }
+    const run = (stageId, rows, board, transform, suppress = false) => {
+      rows = rows.slice().sort((a, b) => a.date.localeCompare(b.date));
+      const draft = this.getDraft({ id: stageId });
+      const manual = draft.manualWinners;
+      const rawSlots = new Map(rows.map((r) => [r.bracketRef.matchId, r]));
+      const entries = new Map();
+      const model = resolveBracketMap(bracketMatches(board), {}, (match, pair, prior) => {
+        const raw = rawSlots.get(match.matchId);
+        const key = `${stageId}:${match.matchId}`;
+        if (raw) {
+          const feederChanged = [match.lowSeedFrom, ...(match.fromWinners || []), ...(match.fromLosers || [])].some((id) => prior.get(id)?.changed);
+          if (!locked(raw) && (!overrides[key] || feederChanged)) put(key, { ...pair, ...(match.startingScore ? { startingScore: match.startingScore } : {}) });
+          const outcome = projected(raw, effective(raw));
+          entries.set(match.matchId, outcome);
+          return { ...outcome, selected: outcome.winner };
+        }
+        const selected = resultForMatch(pair, manual[match.matchId]);
+        if (manual[match.matchId] && !selected) delete manual[match.matchId];
+        return { ...pair, selected: selected?.winner, changed: Boolean(selected) };
+      });
+      const earlier = [];
+      const advanced = new Map();
+      for (const raw of rows) {
+        const slot = raw.bracketRef.matchId;
+        const key = scheduledMatchKey(raw);
+        if (!locked(raw) && !entries.has(slot)) {
+          const pair = transform?.(raw);
+          if (pair && !overrides[key]) put(key, pair);
+          const feeders = Object.entries(historicalMatchFeeders(raw, earlier));
+          const states = feeders.map(([side, id]) => [side, advanced.get(id)]);
+          if (suppress || (!pair && states.some(([, state]) => state.changed || state.result))) {
+            const next = originalPair(raw);
+            for (const [side, state] of states) next[side] = state.winner || '';
+            // A known branch changing always outranks a saved dependent override.
+            if (suppress || states.some(([, state]) => state.changed)) {
+              delete overrides[key];
+              put(key, suppress ? { blue: '', red: '' } : next);
+            } else if (!overrides[key]) put(key, next);
+          }
+        }
+        const outcome = entries.get(slot) || projected(raw, effective(raw));
+        entries.set(slot, outcome);
+        advanced.set(raw.id, outcome);
+        earlier.push(raw);
+      }
+      for (const [slot, entry] of model) {
+        if (!entries.has(slot)) entries.set(slot, entry);
+      }
+      for (const [slot, entry] of entries) {
+        const winner = entry.result?.winner || (model.has(slot) && !rawSlots.has(slot) ? entry.winner : null);
+        if (winner) draft.winners[slot] = winner;
+        else delete draft.winners[slot];
+      }
+      draft.projectedEntries ||= new Map();
+      for (const [slot, entry] of entries) draft.projectedEntries.set(slot, entry);
+      return entries;
+    };
+    for (const season of new Set([...byStage.keys(), ...Object.keys(boards)].map((id) => id.split('_')[0]))) {
+      const springStage = `${season}_SPRING_PO`, summerStage = `${season}_SUMMER_PO`;
+      const msiStage = `${season}_MSI`, worldsStage = `${season}_WORLDS`;
+      const spring = (byStage.get(springStage) || []).filter((r) => r.bracketRef.matchId.startsWith('PO_'));
+      const summer = byStage.get(summerStage) || [];
+      const splitLocked = career?.enabled ? career.lockedHistoricalSplits?.[season] : null;
+      const baseline = this.baseSeasonPlaces(season, this.history || {}, splitLocked);
+      const places = {};
+      for (const [split, stageId, rows] of [['spring', springStage, spring], ['summer', summerStage, summer.filter((r) => r.bracketRef.matchId.startsWith('PO_'))]]) {
+        const board = !splitLocked?.[split] ? boards[stageId] : null;
+        const entries = run(stageId, rows, board);
+        const ranks = { ...baseline[split] };
+        const assign = (slots, positions) => {
+          const affected = slots.map((slot) => entries.get(slot)).filter((entry) => entry && (entry.result || entry.changed || board));
+          if (!affected.length) return;
+          const tags = affected.flatMap((e) => [positions[0] && e.winner, positions[1] && e.loser]).map(teamTagKey).filter(Boolean);
+          for (const [team, rank] of Object.entries(ranks)) if (positions.includes(rank) || tags.includes(teamTagKey(team))) delete ranks[team];
+          for (const e of affected) {
+            if (e.winner && positions[0] != null) ranks[e.winner] = positions[0];
+            if (e.loser && positions[1] != null) ranks[e.loser] = positions[1];
+          }
+        };
+        if (!splitLocked?.[split]) {
+          if (board) {
+            assign(['PO_R1_UPPER', 'PO_R1_LOWER'], [null, 7]);
+            assign(['PO_QF_UPPER', 'PO_QF_LOWER'], [null, 5]);
+          }
+          assign(['PO_5TH'], [5, 6]);
+          assign(['PO_3RD'], [3, 4]);
+          assign(['PO_FINAL'], [1, 2]);
+        }
+        // A schedule can be provided before the rankings asset has loaded.
+        const raw = rows.find((m) => m.bracketRef.matchId === 'PO_FINAL');
+        if (!Object.keys(baseline[split]).length && raw && !entries.get('PO_FINAL')?.changed && !entries.get('PO_FINAL')?.result) {
+          const fallback = projected(raw, raw);
+          if (fallback.winner && fallback.loser) { ranks[fallback.winner] = 1; ranks[fallback.loser] = 2; }
+        }
+        places[split] = ranks;
+      }
+      this.projectedPlaces.set(season, places);
+      const changedRanks = ['spring', 'summer'].some((split) => Object.keys(baseline[split]).length > 2
+        && JSON.stringify(Object.entries(baseline[split]).sort()) !== JSON.stringify(Object.entries(places[split]).sort()));
+      const customRanks = !splitLocked?.spring && this.seasonState.get(season)?.spring || !splitLocked?.summer && this.seasonState.get(season)?.summer;
+      const summerDraft = this.getDraft({ id: summerStage });
+      summerDraft.qualification = null;
+      try { summerDraft.qualification = classifyLPLWorldsQualification(season, places.spring, places.summer); } catch { /* no complete ranks */ }
+      const regional = summer.filter((r) => r.bracketRef.matchId.startsWith('REG_'));
+      const qualificationActive = changedRanks || Boolean(customRanks) || Boolean(boards[springStage] || boards[summerStage]);
+      const qualificationReady = summerDraft.qualification && this.getSpringChampion(season);
+      run(summerStage, regional, qualificationActive && qualificationReady ? summerDraft.qualification.gauntletBracket : null,
+        null, qualificationActive && !qualificationReady);
+
+      const originalChampion = spring.find((m) => m.bracketRef.matchId === 'PO_FINAL')?.historicalResult?.winner;
+      const champion = this.getSpringChampion(season);
+      const substitute = (name) => teamTagKey(name) === teamTagKey(originalChampion) ? champion || '' : name;
+      const replaceMsiTeam = originalChampion && teamTagKey(champion) !== teamTagKey(originalChampion);
+      const msiBoard = boards[msiStage];
+      // The spring champion owns the LPL seat even when a custom MSI ranking was entered.
+      const updatedMsi = msiBoard && Object.fromEntries(Object.entries(msiBoard).map(([slot, match]) => {
+        if (!match?.matchId) return [slot, match];
+        const seed = (entry) => entry?.region === 'LPL' ? { ...entry, teamId: champion || '' } : entry;
+        return [slot, { ...match, highSeed: seed(match.highSeed), lowSeed: seed(match.lowSeed) }];
+      }));
+      run(msiStage, byStage.get(msiStage) || [], updatedMsi, replaceMsiTeam ? (raw) => {
+        if (raw.bracketRef.matchId === 'MSI_FINAL') return null;
+        const pair = { blue: substitute(raw.blue), red: substitute(raw.red) };
+        return pair.blue !== raw.blue || pair.red !== raw.red ? pair : null;
+      } : null);
+      run(worldsStage, byStage.get(worldsStage) || [], boards[worldsStage]);
+    }
+    for (const raw of this.lplSchedule) {
+      const record = results[raw.id];
+      if (record && !record.locked && !resultForMatch(effective(raw), record)) delete results[raw.id];
+    }
+    config.calendarDrawOverrides = overrides;
+    config.calendarDerivedDrawKeys = [...new Set(derived)];
+    this.derivedDrawKeys = new Set(derived);
+  }
+
+  baseSeasonPlaces(season, hist, locked = null) {
+    const base = hist?.lplPlaces?.[season] || {};
+    const custom = this.seasonState.get(season) || {};
+    return {
+      spring: { ...(!locked?.spring && custom.spring || base.spring) },
+      summer: { ...(!locked?.summer && custom.summer || base.summer) },
+    };
+  }
+
+  getSeasonPlaces(season, hist = this.history || {}) {
+    const places = this.projectedPlaces?.get(season) || this.baseSeasonPlaces(season, hist);
+    return { spring: { ...places.spring }, summer: { ...places.summer } };
+  }
+
+  setSeasonPlaces(season, split, places) {
+    const prev = this.seasonState.get(season) || {};
+    this.seasonState.set(season, { ...prev, [split]: { ...places } });
+  }
+
+  getSpringChampion(season, hist = this.history || {}) {
+    const { spring } = this.getSeasonPlaces(season, hist);
+    return Object.entries(spring).find(([, rank]) => Number(rank) === 1)?.[0] || null;
+  }
+
+  getDefaultMsiStandingsText(season, hist = this.history || {}) {
+    const defaults = hist?.msi?.[season] || {};
+    if (!Array.isArray(defaults.standings) || !defaults.standings.length) return '';
+    const springChamp = this.getSpringChampion(season, hist);
+    const list = defaults.standings.map((entry) => {
+      const text = typeof entry === 'string' ? entry : `${entry.region}:${entry.teamId}`;
+      return springChamp && /^LPL:/i.test(text) ? `LPL:${springChamp}` : text;
+    });
+    return list.join(' ');
+  }
+
+  renderLplPointsBoard(stage, hist, currentDate) {
+    const { spring, summer } = this.getSeasonPlaces(stage.season, hist);
+    if (!Object.keys(spring).length && !Object.keys(summer).length) return '';
+    let board;
+    try {
+      board = buildLplSeasonPointsStandings(stage.season, spring, summer, { currentDate: currentDate || this.selectedDate || '' });
+    } catch {
+      return '';
+    }
+    const ruleText = stage.season === 'S9'
+      ? 'S9 规则：常规赛单榜前 8 晋级季后赛；夏冠直通 1 号种子，全年总积分第 1 锁定 2 号种子，积分 3–5 名打冒泡赛。'
+      : stage.season === 'S6'
+        ? 'S6 规则：A/B 组各前 4 晋级季后赛（300 分制）；夏冠为 1 号种子，总积分第 1 为 2 号种子，积分 3–6 名打 4 队冒泡赛。'
+        : `${stage.season} 规则：${stage.season === 'S8' ? '东/西部' : 'A/B 组'}各前 4 晋级季后赛（90 分制，夏季同分优先）；夏冠为 1 号种子，总积分第 1 为 2 号种子，积分 3–5 名打 3 队冒泡赛。`;
+    const rowsHtml = board.rows.length
+      ? `<table class="mc-points-table"><thead><tr><th>#</th><th>战队</th><th>春季分</th><th>夏季分</th><th>总积分</th><th>资格状态</th></tr></thead><tbody>${board.rows.map((row, idx) => `<tr class="is-${esc(row.status.toLowerCase())}"><td>${idx + 1}</td><td><b>${esc(row.teamId)}</b></td><td>${esc(row.springPoints)}</td><td>${esc(row.summerPoints)}</td><td><strong>${esc(row.totalPoints)}</strong></td><td>${esc(row.statusLabel)}</td></tr>`).join('')}</tbody></table>`
+      : `<p class="mc-syscal-empty">当前日期处于春季赛阶段，春决落幕后将自动结算春季赛积分并确定 MSI 出征冠军。</p>`;
+    const summaryBanner = board.phase === 'POST_SUMMER'
+      ? `<div class="mc-points-summary"><span>🥇 一号种子：<b>${esc(board.seed1.teamId)}</b>（夏冠）</span><span>🥈 二号种子：<b>${esc(board.seed2.teamId)}</b>（总积分 ${board.seed2.points.totalPoints}）</span><span>🔥 冒泡赛：<b>${esc(board.gauntletContenders.map((t) => t.teamId).join(' → '))}</b></span></div>`
+      : board.phase === 'POST_SPRING' && board.springChampion
+        ? `<div class="mc-points-summary"><span>🏆 春季赛冠军：<b>${esc(board.springChampion)}</b>（默认代表 LPL 出征 ${esc(stage.season)} MSI）</span></div>`
+        : '';
+    return `<div class="mc-hub-card mc-points-card">
+      <h3>🏆 ${esc(stage.season)} LPL 全年世界赛总积分榜（随日历时间自动变动）</h3>
+      <p><small>${esc(board.phaseLabel)}｜${esc(ruleText)}</small></p>
+      ${summaryBanner}
+      ${rowsHtml}
+    </div>`;
+  }
+
+  render(stage, stagePool, teamOverrides = {}, currentDate = null, drawOverrides = {}, matchResults = {}, careerMode = null, dateControlHtml = '') {
+    const phase = stage.id.slice(3);
+    this.renderedStage = stage;
+    this.renderedDate = currentDate || this.selectedDate || '';
+    this.careerMode = careerMode;
+    const draft = this.getDraft(stage);
+    const champions = Object.values(stagePool?.byId || {});
+    const championChips = (list) => list.length ? list.map((c) => `${c.icon_url ? `<img src="${esc(c.icon_url)}" alt="" width="23" height="23" loading="lazy" /> ` : ''}${esc(c.name_cn)}`).join(' · ') : '无';
+    const info = `<div class="mc-hub-card mc-meta-card"><h3>⚡ ${esc(stage.stage_name)} · 版本生态速查</h3><p class="mc-meta-lead">Patch ${esc(stage.patch)} · ${esc(stage.draft_rule)} ｜ ${esc(stage.landmark_notes)}</p>
+      <p><b>赛事禁用：</b>${championChips(champions.filter((c) => c.status === 'EVENT_DISABLED'))}</p><p><b>版本 T0+：</b>${championChips(champions.filter((c) => c.best_tier === 'T0+'))}</p>
+      <div class="mc-meta-roles">${Object.entries(roles).map(([role, label]) => `<div><b>${label}</b><span>${championChips(['T0+', 'T0', 'T1', 'T2'].flatMap((tier) => champions.filter((c) => c.role_tiers?.[role] === tier)).slice(0, 5))}</span></div>`).join('')}</div></div>`;
+    const hist = this.history || {};
+    const calHtml = this.renderSystemCalendar(stage, teamOverrides, currentDate, drawOverrides, matchResults, careerMode);
+    const effectiveDate = currentDate || this.selectedDate || '';
+    const pointsBoard = this.renderLplPointsBoard(stage, hist, effectiveDate);
+    const right = phase.endsWith('_REG') ? this.renderRegular(stage, draft, hist) : phase.endsWith('_PO')
+      ? this.renderPlayoffs(stage, draft, hist, phase === 'SUMMER_PO') : phase === 'MSI' ? this.renderMSI(stage, draft, hist) : this.renderWorlds(stage, draft, hist);
+
+    const drawTabLabel = phase.endsWith('_REG') ? '📋 常规赛与对阵' : phase.endsWith('_PO') ? '🔥 季后赛与冒泡' : phase === 'MSI' ? '🟣 MSI 对阵' : '🎲 世界赛抽签';
+    const subTabs = [
+      ['calendar', '📅 赛程日历'],
+      ['points', '🏆 积分与版本'],
+      ['draw', drawTabLabel],
+    ];
+    const active = ['calendar', 'points', 'draw'].includes(this.subTab) ? this.subTab : 'calendar';
+    const subTabBar = `<div class="mc-cal-topbar">
+      <div class="mc-cal-subtabs" role="tablist" aria-label="日历板块视图">${subTabs.map(([id, label]) => `<button type="button" role="tab" class="mc-cal-subtab ${active === id ? 'is-active' : ''}" data-cal-subtab="${id}" aria-selected="${active === id}">${label}</button>`).join('')}</div>
+      ${dateControlHtml ? `<div class="mc-cal-date-slot">${dateControlHtml}</div>` : ''}
+    </div>`;
+
+    return `<section class="mc-cal-workspace" aria-label="日历与抽签">
+      ${subTabBar}
+      <div class="mc-cal-panel" data-cal-panel="calendar" ${active === 'calendar' ? '' : 'hidden'}>${calHtml}</div>
+      <div class="mc-cal-panel" data-cal-panel="points" ${active === 'points' ? '' : 'hidden'}>
+        <div class="mc-cal-stack">${pointsBoard || ''}${info}</div>
+      </div>
+      <div class="mc-cal-panel" data-cal-panel="draw" ${active === 'draw' ? '' : 'hidden'}>
+        <div class="mc-cal-stack">${right}</div>
+      </div>
+    </section>`;
+  }
+
+  renderRegular(stage, draft, hist) {
+    const structured = hist.lpl?.[stage.id];
+    const fallback = [...new Set(this.worldbookPresets.filter((p) => p.region === 'LPL' && isPresetAvailable(p, stage)).map((p) => p.team_tag))].sort();
+    const keys = { groupA: 'A 组', groupB: 'B 组', east: '东部', west: '西部', table: '总榜' };
+    const cutlineNote = stage.season === 'S9'
+      ? 'S9 常规赛单循环：总榜前 8 名晋级季后赛。'
+      : `${stage.season} 常规赛双分组：${stage.season === 'S8' ? '东/西部' : 'A/B 组'}各前 4 名晋级季后赛（共 8 队）。`;
+    const pick = (side, label) => `<label>${label}<select class="mc-select" data-cal-field="reg${side}"><option value="">请选择</option>${(structured ? Object.values(structured).flat() : fallback).map((name) => `<option${draft.fields[`reg${side}`] === name ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>`;
+    return `<div class="mc-hub-card"><h3>LPL 历史常规赛</h3><p><small>${esc(cutlineNote)}</small></p>${structured ? Object.entries(structured).map(([key, order]) => `<div><strong>${keys[key]}</strong><ol>${order.map((name) => `<li>${esc(name)}</li>`).join('')}</ol></div>`).join('') : `<p>没有已核对的排名表；下列只是本赛段档案，不代表排名。</p><p>${esc(fallback.join(' · '))}</p>`}
+      ${pick('Blue', '蓝方')} ${pick('Red', '红方')} ${action('regular-pair', '载入选中对阵')} ${draft.error ? `<p role="alert">${esc(draft.error)}</p>` : ''}</div>`;
+  }
+
+  playoffInput(stage, draft, hist, key) {
+    const regular = stage.id.replace(/_PO$/, '_REG');
+    const standings = hist.lpl?.[regular]?.[key] || [];
+    return draft.fields[key] ?? (key === 'lck' ? (hist.lck?.[regular] || []).join(' ') : standings.join(' '));
+  }
+
+  renderPlayoffs(stage, draft, hist, summer) {
+    const useLck = draft.fields.league === 'LCK';
+    const labels = useLck ? { lck: 'LCK 常规赛前五' } : stage.season === 'S9' ? { table: 'LPL 总榜（前八晋级）' }
+      : stage.season === 'S8' ? { east: '东部由高到低（前四晋级）', west: '西部由高到低（前四晋级）' } : { groupA: 'A 组由高到低（前四晋级）', groupB: 'B 组由高到低（前四晋级）' };
+    const error = (name) => draft.errors?.[name] ? `<p role="alert">${esc(draft.errors[name])}</p>` : '';
+    const seasonPlaces = this.getSeasonPlaces(stage.season, hist);
+
+    // 默认按真实常规赛积分自动展开季后赛对阵树（S6-S8 AB/东西部各前4，S9 单榜前8），无需先手动点击
+    if (!draft.bracket && !draft.errors?.playoffs && !useLck) {
+      const regular = stage.id.replace(/_PO$/, '_REG');
+      const raw = hist.lpl?.[regular];
+      if (raw) {
+        try {
+          draft.bracket = classifyLPLPlayoffBracket(stage.season, raw, { split: summer ? 'summer' : 'spring' });
+        } catch { /* ignore */ }
+      }
+    }
+    if (summer && !this.projectedPlaces && !draft.qualification && !draft.errors?.qualification && Object.keys(seasonPlaces.summer).length) {
+      try {
+        draft.qualification = classifyLPLWorldsQualification(stage.season, seasonPlaces.spring, seasonPlaces.summer);
+      } catch { /* ignore */ }
+    }
+
+    const playoffRuleHint = useLck
+      ? 'LCK 经典前 5 冒泡挑战赛。'
+      : stage.season === 'S9'
+        ? 'S9 真实赛制：常规赛总榜前 8 晋级双阶梯季后赛（取消 1:0 让分）；选择晋级胜者可实时联动积分榜、MSI 与冒泡赛。'
+        : `${stage.season} 真实赛制：${stage.season === 'S8' ? '东/西部' : 'A/B 组'}各前 4 名交叉冒泡（首轮第 3 名自带 1:0 让分）；选择晋级胜者可实时联动积分榜、MSI 与冒泡赛。`;
+    return `<div class="mc-hub-card"><h3>季后赛对阵树</h3><p><small>${esc(playoffRuleHint)}</small></p><label>赛区<select class="mc-select" data-cal-field="league"><option>LPL</option><option${useLck ? ' selected' : ''}>LCK</option></select></label>
+      ${Object.entries(labels).map(([key, label]) => textarea(key, label, this.playoffInput(stage, draft, hist, key), '战队简称，用空格隔开')).join('')}
+      ${action('playoffs', '生成对阵树')} ${error('playoffs')}${draft.bracket ? renderMatches(bracketMatches(draft.bracket), draft.winners, true, useLck ? null : draft.projectedEntries) : ''}</div>
+      ${summer ? `<div class="mc-hub-card"><h3>🔥 世界赛资格与冒泡赛 · LPL（可实时改写日历冒泡赛）</h3><p>按真实积分规则结算二号种子与冒泡赛顺位；修改名次或选择冒泡赛晋级胜者将自动同步到世界赛前的日历赛程。</p>
+      ${textarea('springPlaces', '春季最终名次', draft.fields.springPlaces ?? showPlaces(seasonPlaces.spring), 'RNG:1 EDG:2')}
+      ${textarea('summerPlaces', '夏季最终名次', draft.fields.summerPlaces ?? showPlaces(seasonPlaces.summer), 'EDG:1 RNG:2')}
+      ${action('qualification', '计算积分并同步日历冒泡赛')} ${error('qualification')}
+      ${draft.qualification ? `<p>一号种子 <b>${esc(draft.qualification.seed1.teamId)}</b> · 二号种子 <b>${esc(draft.qualification.seed2.teamId)}</b>（总积分 ${draft.qualification.seed2.points.totalPoints}）</p>
+        <ol>${draft.qualification.fullPointStandings.map((team) => `<li>${esc(team.teamId)}：春 ${team.springPoints} ＋ 夏 ${team.summerPoints} ＝ ${team.totalPoints}</li>`).join('')}</ol>
+        ${renderMatches(bracketMatches(draft.qualification.gauntletBracket), draft.winners, true, draft.projectedEntries)}` : ''}</div>` : ''}`;
+  }
+
+  renderMSI(stage, draft, hist) {
+    const defaults = hist.msi?.[stage.season] || {};
+    const canChoose = ['S8', 'S9'].includes(stage.season);
+    const choice = draft.fields.msiChoice ?? defaults.choice ?? '4';
+    const springChamp = this.getSpringChampion(stage.season, hist);
+    const entered = draft.fields.msi ?? this.getDefaultMsiStandingsText(stage.season, hist);
+    let result = '', error = draft.errors?.msi;
+    if (entered && !error) {
+      try {
+        const standings = teamEntries(entered);
+        if (standings.length !== 6) throw new Error('MSI 需要恰好 6 支战队');
+        const board = classifyMSIKnockoutAndPool1(stage.season, standings, canChoose ? standings[Number(choice) - 1]?.teamId : null);
+        result = `<ol>${standings.map((team) => `<li>${esc(team.teamId)} (${esc(team.region)})</li>`).join('')}</ol><p>世界赛 Pool 1 资格：${esc(board.worldsPool1Regions.join(' · '))}</p>${renderMatches(bracketMatches(board), draft.winners, true, draft.projectedEntries)}`;
+      } catch (e) { error = e.message; }
+    }
+    return `<div class="mc-hub-card"><h3>MSI 小组赛与半决赛</h3>${springChamp ? `<p><small>🏆 LPL 默认参赛战队：<strong>春季赛冠军 ${esc(springChamp)}</strong>（在春季季后赛修改冠军后此处自动同步）</small></p>` : ''}${textarea('msi', '正赛 1–6 名（赛区:战队）', entered, 'LPL:RNG NA:CLG …')}
+      ${canChoose ? `<label>小组第一挑对手<select class="mc-select" data-cal-field="msiChoice"><option value="3"${choice === '3' ? ' selected' : ''}>第 3 名</option><option value="4"${choice === '4' ? ' selected' : ''}>第 4 名</option></select></label>` : '<p>固定对阵：1 vs 4，2 vs 3。</p>'}
+      ${action('msi', '更新半决赛')} ${error ? `<p role="alert">${esc(error)}</p>` : ''}${result}</div>`;
+  }
+
+  renderWorlds(stage, draft, hist) {
+    const defaults = hist.worlds?.[stage.season] || {};
+    const value = (field, fallback) => draft.fields[field] ?? fallback;
+    const error = (name) => draft.errors?.[name] ? `<p role="alert">${esc(draft.errors[name])}</p>` : '';
+    const poolPanel = (label, field, entries) => textarea(field, label, value(field, showEntries(entries)));
+    const classified = draft.classified;
+    const pools = classified ? [classified.mainPool1, classified.mainPool2, classified.mainPool3] : defaults.main || [];
+    const playin = classified?.playInPools ? Object.values(classified.playInPools) : defaults.playIn || [];
+    const groupsPanel = (result) => result ? renderGroups(result) : '';
+    const log = draft.worldMain?.drawLog || [];
+    return `<div class="mc-hub-card"><h3>全球总决赛抽签</h3><p>以下为模拟抽签，历史种子池可编辑。抽签不自动模拟胜负；晋级名次可手动填写。</p>
+      <label>确定性抽签种子<input class="mc-input" type="number" min="0" step="1" data-cal-field="seed" value="${esc(value('seed', '20181103'))}"></label>
+      <details><summary>按赛区种子计算分池</summary>${textarea('regional', '每行 赛区=战队（按种子顺序）', value('regional', showSeeds(defaults.regional)), 'LPL=EDG RNG IM')}
+      ${action('classify', '按赛区种子分池')} ${error('classify')}</details>
+      ${stage.season !== 'S6' ? `<details><summary>入围赛 12 队分池与突围对阵</summary>
+        ${[0, 1, 2].map((index) => poolPanel(`入围池 ${index + 1}（赛区:战队）`, `in${index}`, playin[index])).join('')}
+        ${action('playin', '摇签 · 入围赛分组')}${error('playin')}${groupsPanel(draft.playInGroups)}
+        ${textarea('playinRanks', '入围赛各组前二，每行 组别 头名 次名', value('playinRanks', ''), 'A G2 EDG')}
+        ${action('playin-ko', '抽突围赛 BO5')}${error('playin-ko')}${draft.playInPairs ? renderMatches(draft.playInPairs) : ''}</details>` : '<p>S6 没有入围赛。</p>'}
+      ${[0, 1, 2].map((index) => poolPanel(`正赛 Pool ${index + 1}${index === 2 && stage.season !== 'S6' ? '（入围晋级四队）' : ''}（赛区:战队）`, `main${index}`, pools[index] || (index === 2 ? defaults.main?.[2] : []))).join('')}
+      ${action('main', '一键摇签 · 16 强分组')} ${action('step', '逐球演示下一抽')}${error('main')}${groupsPanel(draft.shownGroups || draft.worldMain?.groups)}
+      ${log.length ? `<ol>${log.slice(0, draft.shownGroups ? draft.step : log.length).map((entry) => `<li>${esc(entry.teamId)} → ${esc(entry.assignedGroup)}${entry.skippedGroups.length ? ` · <strong>${entry.skippedGroups.map((skip) => `${esc(skip.group)}：${esc(skip.reason)}`).join('／')}</strong>` : ''}</li>`).join('')}</ol>` : ''}
+      ${textarea('mainRanks', '正赛各组前二，每行 组别 头名 次名', value('mainRanks', ''), 'A SKT G2')}
+      ${action('quarters', '摇签 · 八强同组半区分离')}${error('quarters')}${draft.quarters ? renderMatches(bracketMatches(draft.quarters), draft.winners, true, draft.projectedEntries) : ''}</div>`;
+  }
+
+  bind(root, { onStage, onDate, onGoTeams, onLoadMatch, onOpenMatch, onDrawOverride, onResetDrawOverride, onSkipMatch, onResetMatchResult, onSetBracketBoard, onBracketWinner, onAnthemNext, onAnthemStop, onRefresh }) {
+    const stage = this.renderedStage;
+    if (!stage) return;
+    if (!this.history && !this.loading) {
+      this.loading = true;
+      fetch(new URL('../data/tournament_history.json', import.meta.url))
+        .then((response) => { if (!response.ok) throw new Error('历史数据不可用'); return response.json(); })
+        .then((data) => { this.history = data; onRefresh(); })
+        .catch(() => { this.history = {}; });
+    }
+    if (!this.lplSchedule && !this.loadingSchedule) {
+      this.loadingSchedule = true;
+      fetch(new URL('../data/lpl_schedule.json', import.meta.url))
+        .then((response) => { if (!response.ok) throw new Error('赛程数据不可用'); return response.json(); })
+        .then((data) => { this.lplSchedule = Array.isArray(data) ? data : []; onRefresh(); })
+        .catch(() => { this.lplSchedule = []; });
+    }
+    const draft = this.getDraft(stage);
+    const read = (name) => root.querySelector(`[data-cal-field="${name}"]`)?.value || '';
+    root.querySelectorAll('[data-cal-subtab]').forEach((button) => button.addEventListener('click', () => {
+      const next = button.dataset.calSubtab;
+      if (!['calendar', 'points', 'draw'].includes(next) || this.subTab === next) return;
+      this.subTab = next;
+      root.querySelectorAll('[data-cal-subtab]').forEach((b) => {
+        const isAct = b.dataset.calSubtab === next;
+        b.classList.toggle('is-active', isAct);
+        b.setAttribute('aria-selected', String(isAct));
+      });
+      root.querySelectorAll('[data-cal-panel]').forEach((panel) => {
+        panel.hidden = panel.dataset.calPanel !== next;
+      });
+    }));
+    root.querySelectorAll('[data-cal-stage]').forEach((button) => button.addEventListener('click', () => {
+      this.lastStageId = null;
+      onStage(button.dataset.calStage);
+    }));
+    root.querySelectorAll('[data-cal-month-nav]').forEach((button) => button.addEventListener('click', () => {
+      const dir = button.dataset.calMonthNav === 'prev' ? -1 : 1;
+      let y = this.viewYear || seasonYear(stage.season);
+      let m = (this.viewMonth || 1) + dir;
+      if (m < 1) { m = 12; y -= 1; }
+      if (m > 12) { m = 1; y += 1; }
+      if (y < 2016 || y > 2019) return;
+      const nextDate = dateKey(y, m, 1);
+      const nextStageId = `${yearSeason(y)}_${phaseForMonth(m)}`;
+      if (onDate) {
+        if (onDate(nextDate) === false) return;
+        this.viewYear = y;
+        this.viewMonth = m;
+        this.selectedDate = nextDate;
+        this.lastStageId = nextStageId;
+      } else {
+        this.viewYear = y;
+        this.viewMonth = m;
+        this.selectedDate = nextDate;
+        this.lastStageId = nextStageId;
+        if (nextStageId !== stage.id && this.timelineStages.some((s) => s.id === nextStageId)) {
+          onStage(nextStageId);
+        } else {
+          onRefresh();
+        }
+      }
+    }));
+    root.querySelector('[data-cal-go-teams]')?.addEventListener('click', () => { if (onGoTeams) onGoTeams(); });
+    root.querySelector('[data-cal-anthem-next]')?.addEventListener('click', () => { if (onAnthemNext) onAnthemNext(); });
+    root.querySelector('[data-cal-anthem-stop]')?.addEventListener('click', () => { if (onAnthemStop) onAnthemStop(); });
+    const syncMsiFromFields = () => {
+      const defaults = this.history?.msi?.[stage.season] || {};
+      const entered = draft.fields.msi ?? this.getDefaultMsiStandingsText(stage.season, this.history);
+      const standings = teamEntries(entered);
+      if (standings.length !== 6) throw new Error('MSI 需要恰好 6 支战队');
+      const choice = draft.fields.msiChoice ?? defaults.choice ?? '4';
+      const canChoose = ['S8', 'S9'].includes(stage.season);
+      const board = classifyMSIKnockoutAndPool1(stage.season, standings, canChoose ? standings[Number(choice) - 1]?.teamId : null);
+      onSetBracketBoard?.(stage.id, { ...board, enteredMsi: entered, msiChoice: choice });
+    };
+    const activeMatch = (id) => resolveScheduledMatch((this.lplSchedule || []).find((m) => m.id === id),
+      this.lastDrawOverrides, this.careerMode, this.lastMatchResults?.[id]);
+    root.querySelectorAll('[data-cal-reset-override]').forEach((button) => button.addEventListener('click', () => {
+      if (onResetDrawOverride) onResetDrawOverride(button.dataset.calResetOverride);
+    }));
+    root.querySelectorAll('[data-cal-sync-match]').forEach((button) => button.addEventListener('click', () => {
+      if (onDrawOverride) {
+        onDrawOverride(stage.id, {
+          [button.dataset.calSyncMatch]: { blue: button.dataset.calSyncBlue, red: button.dataset.calSyncRed,
+            ...(readSeriesOptions(button)?.startingScore ? { startingScore: readSeriesOptions(button).startingScore } : {}) },
+        });
+      }
+    }));
+    root.querySelectorAll('[data-cal-open-match]').forEach((button) => button.addEventListener('click', () => {
+      const match = activeMatch(button.dataset.calOpenMatch);
+      if (match && onOpenMatch) onOpenMatch(match);
+    }));
+    root.querySelectorAll('[data-cal-skip-hist]').forEach((button) => button.addEventListener('click', () => {
+      const match = activeMatch(button.dataset.calSkipHist);
+      if (match && onSkipMatch) onSkipMatch(match, null);
+    }));
+    root.querySelectorAll('[data-cal-skip-manual-toggle]').forEach((button) => button.addEventListener('click', () => {
+      const id = button.dataset.calSkipManualToggle;
+      this.manualSkipMatchId = this.manualSkipMatchId === id ? null : id;
+      onRefresh();
+    }));
+    root.querySelectorAll('[data-cal-skip-manual-win]').forEach((button) => button.addEventListener('click', () => {
+      const id = button.dataset.calSkipManualWin;
+      const winner = button.dataset.calSkipWinner;
+      const score = root.querySelector(`[data-cal-manual-score="${id}"]`)?.value || '';
+      const match = activeMatch(id);
+      this.manualSkipMatchId = null;
+      if (match && onSkipMatch) onSkipMatch(match, { winner, score });
+    }));
+    root.querySelectorAll('[data-cal-reset-result]').forEach((button) => button.addEventListener('click', () => {
+      if (onResetMatchResult) onResetMatchResult(button.dataset.calResetResult);
+    }));
+    root.querySelectorAll('[data-cal-day]').forEach((button) => button.addEventListener('click', () => {
+      const clickedDate = button.dataset.calDay;
+      const dayStage = button.dataset.calDayStage;
+      if (!clickedDate || !dayStage) return;
+      const [y, m] = clickedDate.split('-').map(Number);
+      if (onDate) {
+        const accepted = onDate(clickedDate, dayStage !== stage.id && this.timelineStages.some((s) => s.id === dayStage) ? dayStage : null);
+        if (accepted === false) return;
+        this.viewYear = y;
+        this.viewMonth = m;
+        this.selectedDate = clickedDate;
+        this.lastStageId = dayStage;
+      } else {
+        this.viewYear = y;
+        this.viewMonth = m;
+        this.selectedDate = clickedDate;
+        this.lastStageId = dayStage;
+        if (dayStage !== stage.id && this.timelineStages.some((s) => s.id === dayStage)) {
+          onStage(dayStage);
+        } else {
+          onRefresh();
+        }
+      }
+    }));
+    root.querySelectorAll('[data-cal-blue]').forEach((button) => button.addEventListener('click', () => onLoadMatch(button.dataset.calBlue, button.dataset.calRed, readSeriesOptions(button))));
+    root.querySelectorAll('[data-cal-field]').forEach((field) => {
+      field.addEventListener('input', () => { draft.fields[field.dataset.calField] = field.value; });
+      if (field.dataset.calField === 'league' || field.dataset.calField === 'msiChoice') field.addEventListener('change', () => {
+        draft.fields[field.dataset.calField] = field.value;
+        if (field.dataset.calField === 'league') draft.bracket = null;
+        if (draft.errors) delete draft.errors[field.dataset.calField === 'league' ? 'playoffs' : 'msi'];
+        if (field.dataset.calField === 'msiChoice') {
+          try { syncMsiFromFields(); } catch (error) { (draft.errors ||= {}).msi = error.message; }
+        }
+        onRefresh();
+      });
+    });
+    root.querySelectorAll('[data-cal-winner]').forEach((field) => field.addEventListener('change', () => {
+      const matchId = field.dataset.calWinner;
+      if (this.careerMode?.enabled && stage.id.endsWith('_PO') && matchId.startsWith('PO_')) {
+        const split = stage.id.includes('_SUMMER_') ? 'summer' : 'spring';
+        if (this.careerMode.lockedHistoricalSplits?.[stage.season]?.[split]) {
+          field.value = draft.winners[matchId] || '';
+          onRefresh();
+          return;
+        }
+      }
+      const pair = { blue: field.dataset.calWinnerBlue, red: field.dataset.calWinnerRed };
+      if (matchId.startsWith('LCK_')) {
+        if (field.value) draft.winners[matchId] = field.value;
+        else delete draft.winners[matchId];
+      } else if (onBracketWinner) {
+        onBracketWinner(stage.id, matchId, pair, field.value, matchId.startsWith('PO_') ? draft.bracket : null);
+      }
+      onRefresh();
+    }));
+    root.querySelectorAll('[data-cal-action]').forEach((button) => button.addEventListener('click', () => {
+      root.querySelectorAll('[data-cal-field]').forEach((field) => { draft.fields[field.dataset.calField] = field.value; });
+      const key = button.dataset.calAction;
+      const errorKey = key === 'step' ? 'main' : key;
+      draft.errors ||= {};
+      delete draft.errors[errorKey];
+      try {
+        if (key === 'regular-pair') {
+          const [blue, red] = [read('regBlue'), read('regRed')];
+          if (!blue || !red || blue === red) throw new Error('请选择两支不同战队');
+          draft.error = '';
+          onLoadMatch(blue, red);
+          return;
+        }
+        const rng = () => createSeededRng(Number(read('seed')) || 0);
+        if (key === 'playoffs') {
+          const get = (id) => split(read(id));
+          if (read('league') === 'LCK') draft.bracket = classifyLCKPlayoffBracket(unique(get('lck')));
+          else {
+            const keys = stage.season === 'S9' ? ['table'] : stage.season === 'S8' ? ['east', 'west'] : ['groupA', 'groupB'];
+            const standings = Object.fromEntries(keys.map((id) => [id, get(id)]));
+            unique(Object.values(standings).flat());
+            const board = classifyLPLPlayoffBracket(stage.season, standings, { split: stage.id.includes('_SUMMER_') ? 'summer' : 'spring' });
+            if (!onSetBracketBoard) for (const match of bracketMatches(draft.bracket)) delete draft.winners[match.matchId];
+            else if (onSetBracketBoard(stage.id, board) === false) return;
+            draft.bracket = board;
+          }
+        } else if (key === 'qualification') {
+          const lockedSplit = this.careerMode?.enabled ? this.careerMode.lockedHistoricalSplits?.[stage.season] : null;
+          const histPlaces = this.history?.lplPlaces?.[stage.season] || {};
+          const spRanks = lockedSplit?.spring ? { ...histPlaces.spring } : placeEntries(read('springPlaces'));
+          const suRanks = lockedSplit?.summer ? { ...histPlaces.summer } : placeEntries(read('summerPlaces'));
+          const board = classifyLPLWorldsQualification(stage.season, spRanks, suRanks);
+          if (!lockedSplit?.spring) this.setSeasonPlaces(stage.season, 'spring', spRanks);
+          if (!lockedSplit?.summer) this.setSeasonPlaces(stage.season, 'summer', suRanks);
+          delete draft.fields.springPlaces;
+          delete draft.fields.summerPlaces;
+          draft.qualification = board;
+        } else if (key === 'msi') {
+          syncMsiFromFields();
+        } else if (key === 'classify') {
+          draft.classified = classifyWorldsPools(stage.season, parseSeeds(read('regional')));
+          for (let i = 0; i < 3; i++) { delete draft.fields[`main${i}`]; delete draft.fields[`in${i}`]; }
+          if (!draft.classified.hasPlayIn) draft.playInGroups = null;
+          draft.worldMain = draft.shownGroups = draft.playInPairs = draft.quarters = null;
+          draft.step = 0;
+        } else if (key === 'playin') {
+          draft.playInGroups = draft.playInPairs = null;
+          const pools = [0, 1, 2].map((i) => teamEntries(read(`in${i}`)));
+          unique(pools.flat().map(tag));
+          draft.playInGroups = drawWorldsPlayInGroups({ pool1: pools[0], pool2: pools[1], pool3: pools[2] }, rng());
+        } else if (key === 'playin-ko') {
+          draft.playInPairs = null;
+          draft.playInPairs = drawPlayInKnockoutPairs(groupTopTwo(read('playinRanks'), draft.playInGroups), rng());
+        } else if (key === 'main' || key === 'step') {
+          const pools = [0, 1, 2].map((i) => teamEntries(read(`main${i}`)));
+          unique(pools.flat().map(tag));
+          const signature = JSON.stringify([pools, read('seed')]);
+          const step = key === 'step' ? (draft.signature === signature && draft.step < 16 ? draft.step + 1 : 1) : 16;
+          draft.worldMain = draft.shownGroups = draft.quarters = null;
+          const result = drawWorldsMainGroups(...pools, rng());
+          draft.worldMain = result;
+          draft.signature = signature;
+          draft.step = step;
+          if (key === 'step') {
+            draft.shownGroups = Object.fromEntries(groups.map((group) => [group, []]));
+            for (const entry of result.drawLog.slice(0, step)) draft.shownGroups[entry.assignedGroup].push(entry);
+          }
+        } else if (key === 'quarters') {
+          if (draft.shownGroups && draft.step < 16) throw new Error('先完成 16 球分组抽签，再填写各组前二');
+          const board = drawWorldsKnockoutBracket(groupTopTwo(read('mainRanks'), draft.worldMain?.groups), rng());
+          if (onSetBracketBoard?.(stage.id, board) !== false) draft.quarters = board;
+        }
+      } catch (error) {
+        if (key === 'regular-pair') draft.error = error.message;
+        else draft.errors[errorKey] = error.message;
+      }
+      onRefresh();
+    }));
+  }
+}

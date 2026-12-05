@@ -1,0 +1,3992 @@
+{
+  "Aatrox": {
+    "id": "Aatrox",
+    "key": 266,
+    "epithet_cn": "暗裔剑魔",
+    "name_cn": "亚托克斯",
+    "aliases": [
+      "剑魔"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Aatrox.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Aatrox_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Aatrox_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 812,
+        "form": "旧版鲜血魔井普攻吸血剑魔",
+        "note": "攻速流持续吸血复活冷门战士"
+      },
+      {
+        "from": 813,
+        "to": 908,
+        "form": "重做天神下凡剑魔（开R无条件复活）",
+        "note": "三段Q剑锋击飞+大招移速复活越塔无解（S8 TheShy名场面）"
+      },
+      {
+        "from": 909,
+        "to": 913,
+        "form": "9.9重做剑魔（参与击杀刷新复活）",
+        "note": "团战收割续命与高额治疗放大"
+      },
+      {
+        "from": 914,
+        "to": 999,
+        "form": "9.14移除复活高回血重装剑魔",
+        "note": "无复活但吸血坦度扎实，S9稳健盲选上中"
+      }
+    ]
+  },
+  "Ahri": {
+    "id": "Ahri",
+    "key": 103,
+    "epithet_cn": "九尾妖狐",
+    "name_cn": "阿狸",
+    "aliases": [
+      "狐狸"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Ahri.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Ahri_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ahri_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "阿狸（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Akali": {
+    "id": "Akali",
+    "key": 84,
+    "epithet_cn": "离群之刺",
+    "name_cn": "阿卡丽",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Akali.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Akali_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Akali_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 814,
+        "form": "旧版三段指向R暗影刺客阿卡丽",
+        "note": "传统6级质变收割刺客"
+      },
+      {
+        "from": 815,
+        "to": 902,
+        "form": "重做霞阵无视防御塔真隐身阿卡丽",
+        "note": "塔下真隐身越塔无解，S8世界赛中上T0"
+      },
+      {
+        "from": 903,
+        "to": 999,
+        "form": "9.3移除防塔隐身拉扯刺客阿卡丽",
+        "note": "依然具备极强单带与切后排威慑的中上双摇摆王牌"
+      }
+    ]
+  },
+  "Alistar": {
+    "id": "Alistar",
+    "key": 12,
+    "epithet_cn": "牛头酋长",
+    "name_cn": "阿利斯塔",
+    "aliases": [
+      "牛头",
+      "老牛"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Alistar.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Alistar_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Alistar_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "阿利斯塔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Amumu": {
+    "id": "Amumu",
+    "key": 32,
+    "epithet_cn": "殇之木乃伊",
+    "name_cn": "阿木木",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Amumu.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Amumu_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Amumu_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "阿木木（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Anivia": {
+    "id": "Anivia",
+    "key": 34,
+    "epithet_cn": "冰晶凤凰",
+    "name_cn": "艾尼维亚",
+    "aliases": [
+      "冰鸟",
+      "凤凰"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Anivia.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Anivia_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Anivia_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "艾尼维亚（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Annie": {
+    "id": "Annie",
+    "key": 1,
+    "epithet_cn": "黑暗之女",
+    "name_cn": "安妮",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Support",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Annie.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Annie_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Annie_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "安妮（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Aphelios": {
+    "id": "Aphelios",
+    "key": 523,
+    "epithet_cn": "残月之肃",
+    "name_cn": "厄斐琉斯",
+    "aliases": [],
+    "release_patch": "9.24",
+    "release_ordinal": 924,
+    "roles": [
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Aphelios.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Aphelios_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Aphelios_0.jpg",
+    "era_forms": [
+      {
+        "from": 924,
+        "to": 999,
+        "form": "厄斐琉斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Ashe": {
+    "id": "Ashe",
+    "key": 22,
+    "epithet_cn": "寒冰射手",
+    "name_cn": "艾希",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Ashe.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Ashe_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ashe_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "艾希（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "AurelionSol": {
+    "id": "AurelionSol",
+    "key": 136,
+    "epithet_cn": "铸星龙王",
+    "name_cn": "奥瑞利安·索尔",
+    "aliases": [
+      "龙王",
+      "铸星龙王"
+    ],
+    "release_patch": "6.6",
+    "release_ordinal": 606,
+    "roles": [
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/AurelionSol.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/AurelionSol_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/AurelionSol_0.jpg",
+    "era_forms": [
+      {
+        "from": 606,
+        "to": 999,
+        "form": "奥瑞利安·索尔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Azir": {
+    "id": "Azir",
+    "key": 268,
+    "epithet_cn": "沙漠皇帝",
+    "name_cn": "阿兹尔",
+    "aliases": [
+      "沙皇",
+      "黄鸡"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Azir.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Azir_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Azir_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "阿兹尔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Bard": {
+    "id": "Bard",
+    "key": 432,
+    "epithet_cn": "星界游神",
+    "name_cn": "巴德",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Bard.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Bard_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Bard_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "巴德（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Blitzcrank": {
+    "id": "Blitzcrank",
+    "key": 53,
+    "epithet_cn": "蒸汽机器人",
+    "name_cn": "布里茨",
+    "aliases": [
+      "机器人",
+      "蒸汽机器人"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Blitzcrank.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Blitzcrank_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Blitzcrank_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "布里茨（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Brand": {
+    "id": "Brand",
+    "key": 63,
+    "epithet_cn": "复仇焰魂",
+    "name_cn": "布兰德",
+    "aliases": [
+      "火男"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Mid",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Brand.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Brand_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Brand_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "布兰德（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Braum": {
+    "id": "Braum",
+    "key": 201,
+    "epithet_cn": "弗雷尔卓德之心",
+    "name_cn": "布隆",
+    "aliases": [
+      "布隆"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Braum.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Braum_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Braum_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "布隆（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Caitlyn": {
+    "id": "Caitlyn",
+    "key": 51,
+    "epithet_cn": "皮城女警",
+    "name_cn": "凯特琳",
+    "aliases": [
+      "女警",
+      "皮城女警"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Caitlyn.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Caitlyn_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Caitlyn_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "凯特琳（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Camille": {
+    "id": "Camille",
+    "key": 164,
+    "epithet_cn": "青钢影",
+    "name_cn": "卡蜜尔",
+    "aliases": [
+      "青钢影"
+    ],
+    "release_patch": "6.24",
+    "release_ordinal": 624,
+    "roles": [
+      "Top",
+      "Jungle",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Camille.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Camille_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Camille_0.jpg",
+    "era_forms": [
+      {
+        "from": 624,
+        "to": 902,
+        "form": "上野摇摆青钢影（E可眩晕野怪）",
+        "note": "支持单带分推上单及2级红开抓中绝食打野"
+      },
+      {
+        "from": 903,
+        "to": 999,
+        "form": "9.3移除野怪眩晕纯单线青钢影",
+        "note": "退出野区，回归上中单带锁头定位"
+      }
+    ]
+  },
+  "Cassiopeia": {
+    "id": "Cassiopeia",
+    "key": 69,
+    "epithet_cn": "魔蛇之拥",
+    "name_cn": "卡西奥佩娅",
+    "aliases": [
+      "蛇女"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Cassiopeia.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Cassiopeia_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Cassiopeia_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "卡西奥佩娅（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Chogath": {
+    "id": "Chogath",
+    "key": 31,
+    "epithet_cn": "虚空恐惧",
+    "name_cn": "科加斯",
+    "aliases": [
+      "大虫子",
+      "科加斯"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Jungle",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Chogath.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Chogath_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Chogath_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "科加斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Corki": {
+    "id": "Corki",
+    "key": 42,
+    "epithet_cn": "英勇投弹手",
+    "name_cn": "库奇",
+    "aliases": [
+      "飞机",
+      "库奇"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Corki.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Corki_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Corki_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "库奇（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Darius": {
+    "id": "Darius",
+    "key": 122,
+    "epithet_cn": "诺克萨斯之手",
+    "name_cn": "德莱厄斯",
+    "aliases": [
+      "诺手",
+      "德莱厄斯"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Darius.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Darius_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Darius_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "德莱厄斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Diana": {
+    "id": "Diana",
+    "key": 131,
+    "epithet_cn": "皎月女神",
+    "name_cn": "黛安娜",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Diana.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Diana_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Diana_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "黛安娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Draven": {
+    "id": "Draven",
+    "key": 119,
+    "epithet_cn": "荣耀行刑官",
+    "name_cn": "德莱文",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Draven.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Draven_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Draven_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "德莱文（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "DrMundo": {
+    "id": "DrMundo",
+    "key": 36,
+    "epithet_cn": "祖安狂人",
+    "name_cn": "蒙多医生",
+    "aliases": [
+      "蒙多"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/DrMundo.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/DrMundo_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/DrMundo_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "蒙多医生（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Ekko": {
+    "id": "Ekko",
+    "key": 245,
+    "epithet_cn": "时间刺客",
+    "name_cn": "艾克",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Ekko.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Ekko_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ekko_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "艾克（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Elise": {
+    "id": "Elise",
+    "key": 60,
+    "epithet_cn": "蜘蛛女皇",
+    "name_cn": "伊莉丝",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Elise.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Elise_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Elise_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "伊莉丝（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Evelynn": {
+    "id": "Evelynn",
+    "key": 28,
+    "epithet_cn": "痛苦之拥",
+    "name_cn": "伊芙琳",
+    "aliases": [
+      "寡妇"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Evelynn.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Evelynn_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Evelynn_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 719,
+        "form": "旧版1级常驻潜行寡妇",
+        "note": "厂长Clearlove招牌绕视野开团形态（S7世界赛仍为此版）"
+      },
+      {
+        "from": 720,
+        "to": 999,
+        "form": "重做6级伪装魅惑斩杀寡妇",
+        "note": "W魅惑破魔抗+R高额斩杀不可选中撤离"
+      }
+    ]
+  },
+  "Ezreal": {
+    "id": "Ezreal",
+    "key": 81,
+    "epithet_cn": "探险家",
+    "name_cn": "伊泽瑞尔",
+    "aliases": [
+      "EZ",
+      "小黄毛"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Jungle",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Ezreal.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Ezreal_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ezreal_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "伊泽瑞尔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Fiddlesticks": {
+    "id": "Fiddlesticks",
+    "key": 9,
+    "epithet_cn": "末日使者",
+    "name_cn": "费德提克",
+    "aliases": [
+      "稻草人",
+      "末日"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Jungle",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Fiddlesticks.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Fiddlesticks_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Fiddlesticks_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "费德提克（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Fiora": {
+    "id": "Fiora",
+    "key": 114,
+    "epithet_cn": "无双剑姬",
+    "name_cn": "菲奥娜",
+    "aliases": [
+      "剑姬"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Fiora.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Fiora_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Fiora_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "菲奥娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Fizz": {
+    "id": "Fizz",
+    "key": 105,
+    "epithet_cn": "潮汐海灵",
+    "name_cn": "菲兹",
+    "aliases": [
+      "小鱼人",
+      "鱼人"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Fizz.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Fizz_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Fizz_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "菲兹（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Galio": {
+    "id": "Galio",
+    "key": 3,
+    "epithet_cn": "正义巨像",
+    "name_cn": "加里奥",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Support",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Galio.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Galio_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Galio_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 705,
+        "form": "旧版石像鬼闪现群嘲加里奥",
+        "note": "老版定点引导群嘲大招"
+      },
+      {
+        "from": 706,
+        "to": 999,
+        "form": "重做正义巨像全图支援加里奥",
+        "note": "W群体嘲讽减伤+R英雄登场半图保排进场（S7 Faker封神形态）"
+      }
+    ]
+  },
+  "Gangplank": {
+    "id": "Gangplank",
+    "key": 41,
+    "epithet_cn": "海洋之灾",
+    "name_cn": "普朗克",
+    "aliases": [
+      "船长",
+      "普朗克"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Gangplank.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Gangplank_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Gangplank_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "普朗克（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Garen": {
+    "id": "Garen",
+    "key": 86,
+    "epithet_cn": "德玛西亚之力",
+    "name_cn": "盖伦",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Garen.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Garen_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Garen_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "盖伦（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Gnar": {
+    "id": "Gnar",
+    "key": 150,
+    "epithet_cn": "迷失之牙",
+    "name_cn": "纳尔",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Gnar.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Gnar_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Gnar_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "纳尔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Gragas": {
+    "id": "Gragas",
+    "key": 79,
+    "epithet_cn": "酒桶",
+    "name_cn": "古拉加斯",
+    "aliases": [
+      "酒桶",
+      "古拉加斯"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Top",
+      "Support",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Gragas.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Gragas_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Gragas_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "古拉加斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Graves": {
+    "id": "Graves",
+    "key": 104,
+    "epithet_cn": "法外狂徒",
+    "name_cn": "格雷福斯",
+    "aliases": [
+      "男枪"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Graves.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Graves_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Graves_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "格雷福斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Hecarim": {
+    "id": "Hecarim",
+    "key": 120,
+    "epithet_cn": "战争之影",
+    "name_cn": "赫卡里姆",
+    "aliases": [
+      "人马"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Hecarim.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Hecarim_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Hecarim_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "赫卡里姆（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Heimerdinger": {
+    "id": "Heimerdinger",
+    "key": 74,
+    "epithet_cn": "大发明家",
+    "name_cn": "黑默丁格",
+    "aliases": [
+      "大头",
+      "大发明家"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Top",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Heimerdinger.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Heimerdinger_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Heimerdinger_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "黑默丁格（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Illaoi": {
+    "id": "Illaoi",
+    "key": 420,
+    "epithet_cn": "海兽祭司",
+    "name_cn": "俄洛伊",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Illaoi.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Illaoi_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Illaoi_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "俄洛伊（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Irelia": {
+    "id": "Irelia",
+    "key": 39,
+    "epithet_cn": "刀锋舞者",
+    "name_cn": "艾瑞莉娅",
+    "aliases": [
+      "刀妹"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Irelia.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Irelia_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Irelia_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 806,
+        "form": "旧版均衡打击真伤刀妹",
+        "note": "W飞天真伤回血+E反手眩晕单带战士"
+      },
+      {
+        "from": 807,
+        "to": 902,
+        "form": "重做完全体刀妹（含R缴械+W减魔伤）",
+        "note": "中上摇摆天克法师与射手（S8世界赛T0）"
+      },
+      {
+        "from": 903,
+        "to": 999,
+        "form": "9.3移除缴械与魔抗减伤刀妹",
+        "note": "保留极高操作上限但不再无脑康特中单法师"
+      }
+    ]
+  },
+  "Ivern": {
+    "id": "Ivern",
+    "key": 427,
+    "epithet_cn": "翠神",
+    "name_cn": "艾翁",
+    "aliases": [
+      "翠神",
+      "小菊"
+    ],
+    "release_patch": "6.20",
+    "release_ordinal": 620,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Ivern.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Ivern_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ivern_0.jpg",
+    "era_forms": [
+      {
+        "from": 620,
+        "to": 999,
+        "form": "艾翁（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Janna": {
+    "id": "Janna",
+    "key": 40,
+    "epithet_cn": "风暴之怒",
+    "name_cn": "迦娜",
+    "aliases": [
+      "风女"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Janna.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Janna_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Janna_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "迦娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "JarvanIV": {
+    "id": "JarvanIV",
+    "key": 59,
+    "epithet_cn": "德玛西亚皇子",
+    "name_cn": "嘉文四世",
+    "aliases": [
+      "皇子",
+      "嘉文四世",
+      "EQ"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/JarvanIV.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/JarvanIV_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/JarvanIV_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "嘉文四世（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Jax": {
+    "id": "Jax",
+    "key": 24,
+    "epithet_cn": "武器大师",
+    "name_cn": "贾克斯",
+    "aliases": [
+      "武器",
+      "贾克斯",
+      "武器大师"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Jax.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Jax_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jax_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "贾克斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Jayce": {
+    "id": "Jayce",
+    "key": 126,
+    "epithet_cn": "未来守护者",
+    "name_cn": "杰斯",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Jayce.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Jayce_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jayce_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "杰斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Jhin": {
+    "id": "Jhin",
+    "key": 202,
+    "epithet_cn": "戏命师",
+    "name_cn": "烬",
+    "aliases": [],
+    "release_patch": "6.2",
+    "release_ordinal": 602,
+    "roles": [
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Jhin.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Jhin_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jhin_0.jpg",
+    "era_forms": [
+      {
+        "from": 602,
+        "to": 999,
+        "form": "烬（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Jinx": {
+    "id": "Jinx",
+    "key": 222,
+    "epithet_cn": "暴走萝莉",
+    "name_cn": "金克丝",
+    "aliases": [
+      "金克丝",
+      "萝莉"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Jinx.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Jinx_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jinx_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "金克丝（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Kaisa": {
+    "id": "Kaisa",
+    "key": 145,
+    "epithet_cn": "虚空之女",
+    "name_cn": "卡莎",
+    "aliases": [
+      "卡莎"
+    ],
+    "release_patch": "8.5",
+    "release_ordinal": 805,
+    "roles": [
+      "ADC",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Kaisa.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Kaisa_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Kaisa_0.jpg",
+    "era_forms": [
+      {
+        "from": 805,
+        "to": 999,
+        "form": "卡莎（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Kalista": {
+    "id": "Kalista",
+    "key": 429,
+    "epithet_cn": "复仇之矛",
+    "name_cn": "卡莉丝塔",
+    "aliases": [
+      "滑板鞋"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Kalista.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Kalista_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Kalista_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "卡莉丝塔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Karma": {
+    "id": "Karma",
+    "key": 43,
+    "epithet_cn": "天启者",
+    "name_cn": "卡尔玛",
+    "aliases": [
+      "扇子妈",
+      "卡尔玛"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Mid",
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Karma.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Karma_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Karma_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "卡尔玛（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Karthus": {
+    "id": "Karthus",
+    "key": 30,
+    "epithet_cn": "死亡颂唱者",
+    "name_cn": "卡尔萨斯",
+    "aliases": [
+      "死歌"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Mid",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Karthus.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Karthus_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Karthus_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "卡尔萨斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Kassadin": {
+    "id": "Kassadin",
+    "key": 38,
+    "epithet_cn": "虚空行者",
+    "name_cn": "卡萨丁",
+    "aliases": [
+      "卡萨丁"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Kassadin.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Kassadin_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Kassadin_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "卡萨丁（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Katarina": {
+    "id": "Katarina",
+    "key": 55,
+    "epithet_cn": "不祥之刃",
+    "name_cn": "卡特琳娜",
+    "aliases": [
+      "卡特",
+      "不祥"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Katarina.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Katarina_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Katarina_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "卡特琳娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Kayle": {
+    "id": "Kayle",
+    "key": 10,
+    "epithet_cn": "正义天使",
+    "name_cn": "凯尔",
+    "aliases": [
+      "天使"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Kayle.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Kayle_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Kayle_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 904,
+        "form": "旧版开E远程溅射无敌天使",
+        "note": "传统攻速特效流与保核大招"
+      },
+      {
+        "from": 905,
+        "to": 999,
+        "form": "9.5重做登神长阶进化凯尔",
+        "note": "6级变远程11级AOE焰浪16级真伤，S9世界赛发育康特近战上单"
+      }
+    ]
+  },
+  "Kayn": {
+    "id": "Kayn",
+    "key": 141,
+    "epithet_cn": "影流之镰",
+    "name_cn": "凯隐",
+    "aliases": [],
+    "release_patch": "7.14",
+    "release_ordinal": 714,
+    "roles": [
+      "Jungle",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Kayn.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Kayn_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Kayn_0.jpg",
+    "era_forms": [
+      {
+        "from": 714,
+        "to": 999,
+        "form": "凯隐（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Kennen": {
+    "id": "Kennen",
+    "key": 85,
+    "epithet_cn": "狂暴之心",
+    "name_cn": "凯南",
+    "aliases": [
+      "凯南",
+      "电耗子"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "ADC",
+      "Support",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Kennen.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Kennen_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Kennen_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "凯南（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Khazix": {
+    "id": "Khazix",
+    "key": 121,
+    "epithet_cn": "虚空掠夺者",
+    "name_cn": "卡兹克",
+    "aliases": [
+      "螳螂"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Khazix.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Khazix_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Khazix_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "卡兹克（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Kindred": {
+    "id": "Kindred",
+    "key": 203,
+    "epithet_cn": "永猎双子",
+    "name_cn": "千珏",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Kindred.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Kindred_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Kindred_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "千珏（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Kled": {
+    "id": "Kled",
+    "key": 240,
+    "epithet_cn": "暴怒骑士",
+    "name_cn": "克烈",
+    "aliases": [],
+    "release_patch": "6.16",
+    "release_ordinal": 616,
+    "roles": [
+      "Top",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Kled.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Kled_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Kled_0.jpg",
+    "era_forms": [
+      {
+        "from": 616,
+        "to": 999,
+        "form": "克烈（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "KogMaw": {
+    "id": "KogMaw",
+    "key": 96,
+    "epithet_cn": "深渊巨口",
+    "name_cn": "克格莫",
+    "aliases": [
+      "大嘴"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/KogMaw.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/KogMaw_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/KogMaw_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "克格莫（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Leblanc": {
+    "id": "Leblanc",
+    "key": 7,
+    "epithet_cn": "诡术妖姬",
+    "name_cn": "乐芙兰",
+    "aliases": [
+      "妖姬",
+      "诡术妖姬"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Leblanc.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Leblanc_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Leblanc_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 621,
+        "form": "经典瞬发QR踩人妖姬",
+        "note": "高爆发瞬秒刺客"
+      },
+      {
+        "from": 622,
+        "to": 807,
+        "form": "刺客改版1.5秒延迟印记链子妖姬",
+        "note": "清线与控制极强，S7春季赛红方头号必Ban"
+      },
+      {
+        "from": 808,
+        "to": 999,
+        "form": "8.8回调瞬发魔影迷踪妖姬",
+        "note": "回归瞬发秒杀刺客（S8 Rookie/Perkz/Caps招牌）"
+      }
+    ]
+  },
+  "LeeSin": {
+    "id": "LeeSin",
+    "key": 64,
+    "epithet_cn": "盲僧",
+    "name_cn": "李青",
+    "aliases": [
+      "盲僧",
+      "瞎子"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/LeeSin.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/LeeSin_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/LeeSin_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "李青（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Leona": {
+    "id": "Leona",
+    "key": 89,
+    "epithet_cn": "曙光女神",
+    "name_cn": "蕾欧娜",
+    "aliases": [
+      "日女",
+      "曙光",
+      "蕾欧娜"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Leona.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Leona_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Leona_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "蕾欧娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Lissandra": {
+    "id": "Lissandra",
+    "key": 127,
+    "epithet_cn": "冰霜女巫",
+    "name_cn": "丽桑卓",
+    "aliases": [
+      "冰女",
+      "丽桑卓"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Lissandra.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Lissandra_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Lissandra_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "丽桑卓（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Lucian": {
+    "id": "Lucian",
+    "key": 236,
+    "epithet_cn": "圣枪游侠",
+    "name_cn": "卢锡安",
+    "aliases": [
+      "卢锡安",
+      "奥巴马",
+      "圣枪游侠"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Mid",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Lucian.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Lucian_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Lucian_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "卢锡安（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Lulu": {
+    "id": "Lulu",
+    "key": 117,
+    "epithet_cn": "仙灵女巫",
+    "name_cn": "璐璐",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Mid",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Lulu.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Lulu_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Lulu_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "璐璐（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Lux": {
+    "id": "Lux",
+    "key": 99,
+    "epithet_cn": "光辉女郎",
+    "name_cn": "拉克丝",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Lux.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Lux_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Lux_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "拉克丝（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Malphite": {
+    "id": "Malphite",
+    "key": 54,
+    "epithet_cn": "熔岩巨兽",
+    "name_cn": "墨菲特",
+    "aliases": [
+      "石头人",
+      "墨菲特"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Malphite.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Malphite_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Malphite_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "墨菲特（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Malzahar": {
+    "id": "Malzahar",
+    "key": 90,
+    "epithet_cn": "虚空先知",
+    "name_cn": "玛尔扎哈",
+    "aliases": [
+      "蚂蚱"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Support",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Malzahar.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Malzahar_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Malzahar_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 608,
+        "form": "旧版无盾马尔扎哈",
+        "note": "传统高伤压制中单"
+      },
+      {
+        "from": 609,
+        "to": 999,
+        "form": "6.9法师改版自带女妖盾蚂蚱",
+        "note": "被动免控减伤护盾+虚空虫海，中辅双摇摆压制核心"
+      }
+    ]
+  },
+  "Maokai": {
+    "id": "Maokai",
+    "key": 57,
+    "epithet_cn": "扭曲树精",
+    "name_cn": "茂凯",
+    "aliases": [
+      "大树",
+      "树精"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Jungle",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Maokai.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Maokai_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Maokai_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 708,
+        "form": "旧版跟随减伤圈大树",
+        "note": "R开启周围友军20%减伤光环，S6肉坦天花板"
+      },
+      {
+        "from": 709,
+        "to": 999,
+        "form": "7.9重做超宽树根平推大树",
+        "note": "大招自然之握远距离封路留人，S7世界赛上单代表"
+      }
+    ]
+  },
+  "MasterYi": {
+    "id": "MasterYi",
+    "key": 11,
+    "epithet_cn": "无极剑圣",
+    "name_cn": "易",
+    "aliases": [
+      "剑圣",
+      "易大师"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/MasterYi.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/MasterYi_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/MasterYi_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "易（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "MissFortune": {
+    "id": "MissFortune",
+    "key": 21,
+    "epithet_cn": "赏金猎人",
+    "name_cn": "厄运小姐",
+    "aliases": [
+      "女枪",
+      "好运姐"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/MissFortune.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/MissFortune_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/MissFortune_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "厄运小姐（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "MonkeyKing": {
+    "id": "MonkeyKing",
+    "key": 62,
+    "epithet_cn": "齐天大圣",
+    "name_cn": "孙悟空",
+    "aliases": [
+      "猴子",
+      "孙悟空",
+      "齐天大圣"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Jungle",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/MonkeyKing.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/MonkeyKing_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/MonkeyKing_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "孙悟空（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Mordekaiser": {
+    "id": "Mordekaiser",
+    "key": 82,
+    "epithet_cn": "铁铠冥魂",
+    "name_cn": "莫德凯撒",
+    "aliases": [
+      "铁男"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "ADC",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Mordekaiser.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Mordekaiser_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Mordekaiser_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 911,
+        "form": "旧版奴役小龙灵魂三锤铁男",
+        "note": "特殊下路双人线经验机制与控龙推塔"
+      },
+      {
+        "from": 912,
+        "to": 999,
+        "form": "9.12重做轮回绝境关人1v1铁男",
+        "note": "强行拉敌方打野或C位进死界单挑（水银可解）"
+      }
+    ]
+  },
+  "Morgana": {
+    "id": "Morgana",
+    "key": 25,
+    "epithet_cn": "堕落天使",
+    "name_cn": "莫甘娜",
+    "aliases": [
+      "莫甘娜"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Mid",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Morgana.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Morgana_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Morgana_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "莫甘娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Nami": {
+    "id": "Nami",
+    "key": 267,
+    "epithet_cn": "唤潮鲛姬",
+    "name_cn": "娜美",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Nami.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Nami_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Nami_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "娜美（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Nasus": {
+    "id": "Nasus",
+    "key": 75,
+    "epithet_cn": "沙漠死神",
+    "name_cn": "内瑟斯",
+    "aliases": [
+      "狗头"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Nasus.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Nasus_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Nasus_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "内瑟斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Nautilus": {
+    "id": "Nautilus",
+    "key": 111,
+    "epithet_cn": "深海泰坦",
+    "name_cn": "诺提勒斯",
+    "aliases": [
+      "泰坦"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Top",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Nautilus.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Nautilus_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Nautilus_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "诺提勒斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Neeko": {
+    "id": "Neeko",
+    "key": 518,
+    "epithet_cn": "万花通灵",
+    "name_cn": "妮蔻",
+    "aliases": [],
+    "release_patch": "8.24",
+    "release_ordinal": 824,
+    "roles": [
+      "Top",
+      "Mid",
+      "ADC",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Neeko.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Neeko_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Neeko_0.jpg",
+    "era_forms": [
+      {
+        "from": 824,
+        "to": 999,
+        "form": "妮蔻（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Nidalee": {
+    "id": "Nidalee",
+    "key": 76,
+    "epithet_cn": "狂野女猎手",
+    "name_cn": "奈德丽",
+    "aliases": [
+      "豹女",
+      "奈德丽"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Nidalee.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Nidalee_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Nidalee_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "奈德丽（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Nocturne": {
+    "id": "Nocturne",
+    "key": 56,
+    "epithet_cn": "永恒梦魇",
+    "name_cn": "魔腾",
+    "aliases": [
+      "梦魇",
+      "魔腾"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Nocturne.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Nocturne_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Nocturne_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "魔腾（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Nunu": {
+    "id": "Nunu",
+    "key": 20,
+    "epithet_cn": "雪原双子",
+    "name_cn": "努努和威朗普",
+    "aliases": [
+      "努努",
+      "雪人"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Nunu.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Nunu_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Nunu_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 816,
+        "form": "旧版沸血攻速工具人努努",
+        "note": "W给ADC加高额攻速移速+野区反野控龙"
+      },
+      {
+        "from": 817,
+        "to": 999,
+        "form": "重做推雪球努努和威朗普",
+        "note": "W滚大雪球强Gank节奏打野"
+      }
+    ]
+  },
+  "Olaf": {
+    "id": "Olaf",
+    "key": 2,
+    "epithet_cn": "狂战士",
+    "name_cn": "奥拉夫",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Olaf.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Olaf_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Olaf_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "奥拉夫（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Orianna": {
+    "id": "Orianna",
+    "key": 61,
+    "epithet_cn": "发条魔灵",
+    "name_cn": "奥莉安娜",
+    "aliases": [
+      "发条"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Orianna.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Orianna_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Orianna_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "奥莉安娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Ornn": {
+    "id": "Ornn",
+    "key": 516,
+    "epithet_cn": "山隐之焰",
+    "name_cn": "奥恩",
+    "aliases": [
+      "奥恩",
+      "羊"
+    ],
+    "release_patch": "7.17",
+    "release_ordinal": 717,
+    "roles": [
+      "Top",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Ornn.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Ornn_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ornn_0.jpg",
+    "era_forms": [
+      {
+        "from": 717,
+        "to": 999,
+        "form": "奥恩（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Pantheon": {
+    "id": "Pantheon",
+    "key": 80,
+    "epithet_cn": "不屈之枪",
+    "name_cn": "潘森",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Jungle",
+      "Mid",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Pantheon.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Pantheon_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Pantheon_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 915,
+        "form": "旧版无限Q消耗被动挡普攻潘森",
+        "note": "前期极端压制滚雪球刺客战士"
+      },
+      {
+        "from": 916,
+        "to": 999,
+        "form": "9.16重做举盾免伤四路摇摆潘森",
+        "note": "E正面免疫包括塔伤在内一切伤害，S9全球总决赛100%必Ban核弹"
+      }
+    ]
+  },
+  "Poppy": {
+    "id": "Poppy",
+    "key": 78,
+    "epithet_cn": "圣锤之毅",
+    "name_cn": "波比",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Support",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Poppy.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Poppy_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Poppy_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "波比（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Pyke": {
+    "id": "Pyke",
+    "key": 555,
+    "epithet_cn": "血港鬼影",
+    "name_cn": "派克",
+    "aliases": [],
+    "release_patch": "8.11",
+    "release_ordinal": 811,
+    "roles": [
+      "Support",
+      "Top",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Pyke.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Pyke_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Pyke_0.jpg",
+    "era_forms": [
+      {
+        "from": 811,
+        "to": 912,
+        "form": "可单人线清兵三路摇摆派克",
+        "note": "Q穿透AOE+E伤小兵，支持G2式上/中/辅三摇摆"
+      },
+      {
+        "from": 913,
+        "to": 999,
+        "form": "9.13砍单线清兵高赏金斩杀派克",
+        "note": "Q点按改单体、E不伤小兵，主辅助（中单仅极特殊游走奇兵）"
+      }
+    ]
+  },
+  "Qiyana": {
+    "id": "Qiyana",
+    "key": 246,
+    "epithet_cn": "元素女皇",
+    "name_cn": "奇亚娜",
+    "aliases": [],
+    "release_patch": "9.13",
+    "release_ordinal": 913,
+    "roles": [
+      "Jungle",
+      "Mid",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Qiyana.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Qiyana_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Qiyana_0.jpg",
+    "era_forms": [
+      {
+        "from": 913,
+        "to": 999,
+        "form": "奇亚娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Quinn": {
+    "id": "Quinn",
+    "key": 133,
+    "epithet_cn": "德玛西亚之翼",
+    "name_cn": "奎因",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Quinn.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Quinn_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Quinn_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "奎因（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Rakan": {
+    "id": "Rakan",
+    "key": 497,
+    "epithet_cn": "幻翎",
+    "name_cn": "洛",
+    "aliases": [],
+    "release_patch": "7.8",
+    "release_ordinal": 708,
+    "roles": [
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Rakan.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Rakan_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Rakan_0.jpg",
+    "era_forms": [
+      {
+        "from": 708,
+        "to": 999,
+        "form": "洛（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Rammus": {
+    "id": "Rammus",
+    "key": 33,
+    "epithet_cn": "披甲龙龟",
+    "name_cn": "拉莫斯",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Rammus.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Rammus_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Rammus_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "拉莫斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "RekSai": {
+    "id": "RekSai",
+    "key": 421,
+    "epithet_cn": "虚空遁地兽",
+    "name_cn": "雷克塞",
+    "aliases": [
+      "挖掘机",
+      "雷克塞"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/RekSai.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/RekSai_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/RekSai_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "雷克塞（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Renekton": {
+    "id": "Renekton",
+    "key": 58,
+    "epithet_cn": "荒漠屠夫",
+    "name_cn": "雷克顿",
+    "aliases": [
+      "鳄鱼"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Renekton.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Renekton_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Renekton_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "雷克顿（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Rengar": {
+    "id": "Rengar",
+    "key": 107,
+    "epithet_cn": "傲之追猎者",
+    "name_cn": "雷恩加尔",
+    "aliases": [
+      "狮子狗"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Rengar.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Rengar_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Rengar_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 621,
+        "form": "旧版五星残暴值刺客狮子狗",
+        "note": "落地秒杀与视野压制"
+      },
+      {
+        "from": 622,
+        "to": 803,
+        "form": "刺客改版游泳Q免控半肉狮子狗",
+        "note": "满星W解控免疫控制，S7春季赛野区霸主"
+      },
+      {
+        "from": 804,
+        "to": 999,
+        "form": "8.4回调普攻强化Q狮子狗",
+        "note": "回归暴击/穿甲刺客与上单草丛拉扯"
+      }
+    ]
+  },
+  "Riven": {
+    "id": "Riven",
+    "key": 92,
+    "epithet_cn": "放逐之刃",
+    "name_cn": "锐雯",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Riven.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Riven_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Riven_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "锐雯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Rumble": {
+    "id": "Rumble",
+    "key": 68,
+    "epithet_cn": "机械公敌",
+    "name_cn": "兰博",
+    "aliases": [
+      "兰博"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Rumble.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Rumble_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Rumble_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "兰博（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Ryze": {
+    "id": "Ryze",
+    "key": 13,
+    "epithet_cn": "符文法师",
+    "name_cn": "瑞兹",
+    "aliases": [
+      "光头",
+      "流浪",
+      "瑞兹"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Ryze.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Ryze_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ryze_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 613,
+        "form": "S5/S6春法术机关枪护盾瑞兹",
+        "note": "5层被动超载护盾无限禁锢连招（Faker大魔王形态）"
+      },
+      {
+        "from": 614,
+        "to": 999,
+        "form": "6.14曲境折跃开车瑞兹",
+        "note": "极速推线+群体传送大招转线偷龙包夹"
+      }
+    ]
+  },
+  "Sejuani": {
+    "id": "Sejuani",
+    "key": 113,
+    "epithet_cn": "北地之怒",
+    "name_cn": "瑟庄妮",
+    "aliases": [
+      "猪妹",
+      "凛冬之怒"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Sejuani.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Sejuani_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Sejuani_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 708,
+        "form": "旧版远距离团控大招猪妹",
+        "note": "传统大招开团坦克"
+      },
+      {
+        "from": 709,
+        "to": 999,
+        "form": "7.9重做猪皮被动+近战叠永冻猪妹",
+        "note": "搭配近战上中极速叠E眩晕，S7夏至S9野区常青树"
+      }
+    ]
+  },
+  "Senna": {
+    "id": "Senna",
+    "key": 235,
+    "epithet_cn": "涤魂圣枪",
+    "name_cn": "赛娜",
+    "aliases": [],
+    "release_patch": "9.22",
+    "release_ordinal": 922,
+    "roles": [
+      "ADC",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Senna.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Senna_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Senna_0.jpg",
+    "era_forms": [
+      {
+        "from": 922,
+        "to": 999,
+        "form": "赛娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Shaco": {
+    "id": "Shaco",
+    "key": 35,
+    "epithet_cn": "恶魔小丑",
+    "name_cn": "萨科",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Shaco.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Shaco_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Shaco_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "萨科（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Shen": {
+    "id": "Shen",
+    "key": 98,
+    "epithet_cn": "暮光之眼",
+    "name_cn": "慎",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Support",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Shen.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Shen_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Shen_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 601,
+        "form": "旧版飞刀回血慎",
+        "note": "远程Q标记回血抗压坦克"
+      },
+      {
+        "from": 602,
+        "to": 999,
+        "form": "重做魂刃剑阵慎",
+        "note": "Q拖拽魂刃强化普攻 + W剑阵格挡普攻 + R全图护盾支援"
+      }
+    ]
+  },
+  "Shyvana": {
+    "id": "Shyvana",
+    "key": 102,
+    "epithet_cn": "龙血武姬",
+    "name_cn": "希瓦娜",
+    "aliases": [
+      "龙女"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Shyvana.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Shyvana_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Shyvana_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "希瓦娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Singed": {
+    "id": "Singed",
+    "key": 27,
+    "epithet_cn": "炼金术士",
+    "name_cn": "辛吉德",
+    "aliases": [
+      "炼金"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Singed.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Singed_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Singed_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "辛吉德（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Sion": {
+    "id": "Sion",
+    "key": 14,
+    "epithet_cn": "亡灵战神",
+    "name_cn": "赛恩",
+    "aliases": [
+      "塞恩",
+      "老司机"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Sion.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Sion_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Sion_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "赛恩（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Sivir": {
+    "id": "Sivir",
+    "key": 15,
+    "epithet_cn": "战争女神",
+    "name_cn": "希维尔",
+    "aliases": [
+      "轮子妈",
+      "希维尔"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Sivir.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Sivir_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Sivir_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "希维尔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Skarner": {
+    "id": "Skarner",
+    "key": 72,
+    "epithet_cn": "水晶先锋",
+    "name_cn": "斯卡纳",
+    "aliases": [
+      "蝎子"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Skarner.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Skarner_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Skarner_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "斯卡纳（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Sona": {
+    "id": "Sona",
+    "key": 37,
+    "epithet_cn": "琴瑟仙女",
+    "name_cn": "娑娜",
+    "aliases": [
+      "琴女"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Sona.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Sona_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Sona_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "娑娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Soraka": {
+    "id": "Soraka",
+    "key": 16,
+    "epithet_cn": "众星之子",
+    "name_cn": "索拉卡",
+    "aliases": [
+      "奶妈",
+      "星妈"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Soraka.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Soraka_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Soraka_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "索拉卡（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Swain": {
+    "id": "Swain",
+    "key": 50,
+    "epithet_cn": "诺克萨斯统领",
+    "name_cn": "斯维因",
+    "aliases": [
+      "乌鸦"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Swain.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Swain_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Swain_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 802,
+        "form": "旧版变鸟持续吸血乌鸦",
+        "note": "传统法坦上中"
+      },
+      {
+        "from": 803,
+        "to": 999,
+        "form": "重做诺克萨斯统领拉魂乌鸦",
+        "note": "被动接友军控制拉拽+大招二段魂焰，S8法核下路与中上核心"
+      }
+    ]
+  },
+  "Sylas": {
+    "id": "Sylas",
+    "key": 517,
+    "epithet_cn": "解脱者",
+    "name_cn": "塞拉斯",
+    "aliases": [],
+    "release_patch": "9.2",
+    "release_ordinal": 902,
+    "roles": [
+      "Mid",
+      "Top",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Sylas.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Sylas_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Sylas_0.jpg",
+    "era_forms": [
+      {
+        "from": 902,
+        "to": 999,
+        "form": "塞拉斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Syndra": {
+    "id": "Syndra",
+    "key": 134,
+    "epithet_cn": "暗黑元首",
+    "name_cn": "辛德拉",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Syndra.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Syndra_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Syndra_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "辛德拉（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "TahmKench": {
+    "id": "TahmKench",
+    "key": 223,
+    "epithet_cn": "河流之王",
+    "name_cn": "塔姆",
+    "aliases": [
+      "塔姆",
+      "蛤蟆"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/TahmKench.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/TahmKench_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/TahmKench_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "塔姆（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Taliyah": {
+    "id": "Taliyah",
+    "key": 163,
+    "epithet_cn": "岩雀",
+    "name_cn": "塔莉垭",
+    "aliases": [
+      "岩雀"
+    ],
+    "release_patch": "6.10",
+    "release_ordinal": 610,
+    "roles": [
+      "Mid",
+      "Jungle",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Taliyah.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Taliyah_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Taliyah_0.jpg",
+    "era_forms": [
+      {
+        "from": 610,
+        "to": 999,
+        "form": "塔莉垭（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Talon": {
+    "id": "Talon",
+    "key": 91,
+    "epithet_cn": "刀锋之影",
+    "name_cn": "泰隆",
+    "aliases": [
+      "男刀"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Talon.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Talon_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Talon_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "泰隆（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Taric": {
+    "id": "Taric",
+    "key": 44,
+    "epithet_cn": "瓦洛兰之盾",
+    "name_cn": "塔里克",
+    "aliases": [
+      "宝石"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Taric.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Taric_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Taric_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 607,
+        "form": "旧版点控光环宝石",
+        "note": "指向性眩晕与护甲光环"
+      },
+      {
+        "from": 608,
+        "to": 999,
+        "form": "重做宇宙之辉群体无敌宝石",
+        "note": "大招2.5秒延迟群体无敌，支撑野核漏斗与琴宝石体系"
+      }
+    ]
+  },
+  "Teemo": {
+    "id": "Teemo",
+    "key": 17,
+    "epithet_cn": "迅捷斥候",
+    "name_cn": "提莫",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Teemo.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Teemo_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Teemo_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "提莫（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Thresh": {
+    "id": "Thresh",
+    "key": 412,
+    "epithet_cn": "魂锁典狱长",
+    "name_cn": "锤石",
+    "aliases": [
+      "锤石"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Thresh.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Thresh_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Thresh_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "锤石（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Tristana": {
+    "id": "Tristana",
+    "key": 18,
+    "epithet_cn": "麦林炮手",
+    "name_cn": "崔丝塔娜",
+    "aliases": [
+      "小炮",
+      "麦林炮手"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Mid",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Tristana.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Tristana_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Tristana_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "崔丝塔娜（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Trundle": {
+    "id": "Trundle",
+    "key": 48,
+    "epithet_cn": "巨魔之王",
+    "name_cn": "特朗德尔",
+    "aliases": [
+      "巨魔"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Jungle",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Trundle.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Trundle_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Trundle_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "特朗德尔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Tryndamere": {
+    "id": "Tryndamere",
+    "key": 23,
+    "epithet_cn": "蛮族之王",
+    "name_cn": "泰达米尔",
+    "aliases": [
+      "蛮王"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Tryndamere.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Tryndamere_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Tryndamere_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "泰达米尔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "TwistedFate": {
+    "id": "TwistedFate",
+    "key": 4,
+    "epithet_cn": "卡牌大师",
+    "name_cn": "崔斯特",
+    "aliases": [
+      "卡牌",
+      "崔斯特"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/TwistedFate.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/TwistedFate_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/TwistedFate_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "崔斯特（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Twitch": {
+    "id": "Twitch",
+    "key": 29,
+    "epithet_cn": "瘟疫之源",
+    "name_cn": "图奇",
+    "aliases": [
+      "老鼠",
+      "图奇"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Twitch.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Twitch_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Twitch_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "图奇（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Udyr": {
+    "id": "Udyr",
+    "key": 77,
+    "epithet_cn": "兽灵行者",
+    "name_cn": "乌迪尔",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Udyr.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Udyr_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Udyr_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "乌迪尔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Urgot": {
+    "id": "Urgot",
+    "key": 6,
+    "epithet_cn": "无畏战车",
+    "name_cn": "厄加特",
+    "aliases": [
+      "螃蟹",
+      "厄加特"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top",
+      "Mid",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Urgot.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Urgot_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Urgot_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 714,
+        "form": "旧版锁定导弹反ADC厄加特",
+        "note": "E挂毒无限锁定Q消耗与换位压制R"
+      },
+      {
+        "from": 715,
+        "to": 999,
+        "form": "重做散弹膝盖处决重装厄加特",
+        "note": "超肉对线霸主+超越死亡的恐惧斩杀群恐（S8世界赛T0）"
+      }
+    ]
+  },
+  "Varus": {
+    "id": "Varus",
+    "key": 110,
+    "epithet_cn": "惩戒之箭",
+    "name_cn": "韦鲁斯",
+    "aliases": [
+      "韦鲁斯"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Varus.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Varus_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Varus_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "韦鲁斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Vayne": {
+    "id": "Vayne",
+    "key": 67,
+    "epithet_cn": "暗夜猎手",
+    "name_cn": "薇恩",
+    "aliases": [
+      "VN",
+      "薇恩"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "ADC",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Vayne.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Vayne_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Vayne_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "薇恩（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Veigar": {
+    "id": "Veigar",
+    "key": 45,
+    "epithet_cn": "邪恶小法师",
+    "name_cn": "维迦",
+    "aliases": [
+      "小法"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Support",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Veigar.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Veigar_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Veigar_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "维迦（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Velkoz": {
+    "id": "Velkoz",
+    "key": 161,
+    "epithet_cn": "虚空之眼",
+    "name_cn": "维克兹",
+    "aliases": [
+      "大眼",
+      "维克兹"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Velkoz.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Velkoz_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Velkoz_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "维克兹（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Vi": {
+    "id": "Vi",
+    "key": 254,
+    "epithet_cn": "皮城执法官",
+    "name_cn": "蔚",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Vi.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Vi_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Vi_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "蔚（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Viktor": {
+    "id": "Viktor",
+    "key": 112,
+    "epithet_cn": "机械先驱",
+    "name_cn": "维克托",
+    "aliases": [
+      "三只手",
+      "机械先驱"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Viktor.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Viktor_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Viktor_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "维克托（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Vladimir": {
+    "id": "Vladimir",
+    "key": 8,
+    "epithet_cn": "猩红收割者",
+    "name_cn": "弗拉基米尔",
+    "aliases": [
+      "吸血鬼"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Vladimir.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Vladimir_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Vladimir_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 608,
+        "form": "旧版叠层E吸血鬼",
+        "note": "传统法坦"
+      },
+      {
+        "from": 609,
+        "to": 999,
+        "form": "6.9腥红冲刺蓄力E吸血鬼",
+        "note": "蓄力E爆发清线+血瘟增伤团战毁天灭地大核"
+      }
+    ]
+  },
+  "Volibear": {
+    "id": "Volibear",
+    "key": 106,
+    "epithet_cn": "雷霆咆哮",
+    "name_cn": "沃利贝尔",
+    "aliases": [
+      "狗熊"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Jungle",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Volibear.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Volibear_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Volibear_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "沃利贝尔（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Warwick": {
+    "id": "Warwick",
+    "key": 19,
+    "epithet_cn": "祖安怒兽",
+    "name_cn": "沃里克",
+    "aliases": [
+      "狼人"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Warwick.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Warwick_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Warwick_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "沃里克（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Xayah": {
+    "id": "Xayah",
+    "key": 498,
+    "epithet_cn": "逆羽",
+    "name_cn": "霞",
+    "aliases": [
+      "霞"
+    ],
+    "release_patch": "7.8",
+    "release_ordinal": 708,
+    "roles": [
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Xayah.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Xayah_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Xayah_0.jpg",
+    "era_forms": [
+      {
+        "from": 708,
+        "to": 999,
+        "form": "霞（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Xerath": {
+    "id": "Xerath",
+    "key": 101,
+    "epithet_cn": "远古巫灵",
+    "name_cn": "泽拉斯",
+    "aliases": [
+      "泽拉斯"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Xerath.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Xerath_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Xerath_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "泽拉斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "XinZhao": {
+    "id": "XinZhao",
+    "key": 5,
+    "epithet_cn": "德邦总管",
+    "name_cn": "赵信",
+    "aliases": [
+      "赵信",
+      "菊花信"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/XinZhao.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/XinZhao_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/XinZhao_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "赵信（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Yasuo": {
+    "id": "Yasuo",
+    "key": 157,
+    "epithet_cn": "疾风剑豪",
+    "name_cn": "亚索",
+    "aliases": [
+      "亚索",
+      "快乐风男"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Top",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Yasuo.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Yasuo_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yasuo_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "亚索（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Yorick": {
+    "id": "Yorick",
+    "key": 83,
+    "epithet_cn": "牧魂人",
+    "name_cn": "约里克",
+    "aliases": [
+      "掘墓",
+      "牧魂人"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Yorick.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Yorick_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yorick_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 617,
+        "form": "旧版亡魂复制掘墓者",
+        "note": "大招复制友方C位亡魂复活作战"
+      },
+      {
+        "from": 618,
+        "to": 999,
+        "form": "重做牧魂人迷雾室女约里克",
+        "note": "单带推塔专精（S6全球总决赛默认禁用）"
+      }
+    ]
+  },
+  "Yuumi": {
+    "id": "Yuumi",
+    "key": 350,
+    "epithet_cn": "魔法猫咪",
+    "name_cn": "悠米",
+    "aliases": [
+      "猫咪",
+      "猫"
+    ],
+    "release_patch": "9.10",
+    "release_ordinal": 910,
+    "roles": [
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Yuumi.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Yuumi_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yuumi_0.jpg",
+    "era_forms": [
+      {
+        "from": 910,
+        "to": 999,
+        "form": "悠米（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Zac": {
+    "id": "Zac",
+    "key": 154,
+    "epithet_cn": "生化魔人",
+    "name_cn": "扎克",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Jungle",
+      "Top"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Zac.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Zac_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Zac_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 708,
+        "form": "经典弹跳大招扎克",
+        "note": "超远E跳接R击飞搅局"
+      },
+      {
+        "from": 709,
+        "to": 910,
+        "form": "7.9重做打包带回大招扎克",
+        "note": "Q拉双目标相撞+蓄力R将敌群打包抓回（S7洲际赛100%BP）"
+      },
+      {
+        "from": 911,
+        "to": 999,
+        "form": "9.11回调弹跳大招保留新版Q扎克",
+        "note": "恢复经典团战弹跳大招"
+      }
+    ]
+  },
+  "Zed": {
+    "id": "Zed",
+    "key": 238,
+    "epithet_cn": "影流之主",
+    "name_cn": "劫",
+    "aliases": [],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Zed.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Zed_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Zed_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "劫（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Ziggs": {
+    "id": "Ziggs",
+    "key": 115,
+    "epithet_cn": "爆破鬼才",
+    "name_cn": "吉格斯",
+    "aliases": [
+      "炸弹人",
+      "吉格斯"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Ziggs.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Ziggs_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ziggs_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "吉格斯（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Zilean": {
+    "id": "Zilean",
+    "key": 26,
+    "epithet_cn": "时光守护者",
+    "name_cn": "基兰",
+    "aliases": [
+      "时光",
+      "基兰"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Mid",
+      "Support"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Zilean.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Zilean_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Zilean_0.jpg",
+    "era_forms": [
+      {
+        "from": 524,
+        "to": 999,
+        "form": "基兰（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Zoe": {
+    "id": "Zoe",
+    "key": 142,
+    "epithet_cn": "暮光星灵",
+    "name_cn": "佐伊",
+    "aliases": [],
+    "release_patch": "7.23",
+    "release_ordinal": 723,
+    "roles": [
+      "Mid",
+      "ADC"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Zoe.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Zoe_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Zoe_0.jpg",
+    "era_forms": [
+      {
+        "from": 723,
+        "to": 999,
+        "form": "佐伊（常规赛场形态）",
+        "note": ""
+      }
+    ]
+  },
+  "Zyra": {
+    "id": "Zyra",
+    "key": 143,
+    "epithet_cn": "荆棘之兴",
+    "name_cn": "婕拉",
+    "aliases": [
+      "婕拉"
+    ],
+    "release_patch": "5.24",
+    "release_ordinal": 524,
+    "roles": [
+      "Support",
+      "Mid"
+    ],
+    "icon_url": "https://ddragon.leagueoflegends.com/cdn/9.24.2/img/champion/Zyra.png",
+    "loading_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/Zyra_0.jpg",
+    "splash_url": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Zyra_0.jpg",
+    "era_forms": [
+      {
+        "from": 500,
+        "to": 608,
+        "form": "旧版死后真伤婕拉",
+        "note": "仅靠W攒种子的传统法师辅助"
+      },
+      {
+        "from": 609,
+        "to": 999,
+        "form": "6.9被动刷种子植物海婕拉",
+        "note": "S6下路推线消耗霸主（被女枪辅助天克植物机制）"
+      }
+    ]
+  }
+}

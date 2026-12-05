@@ -1,0 +1,475 @@
+import { ROLES, ROLE_LABELS_CN } from '../engine/bp_board_state.js';
+import { fetchOnlineModels, testOnlineConnection } from '../engine/opponent_ai_client.js';
+import { createCustomProtagonist, evaluateImportRule, getNextTransferWindowAfter, removeCustomProtagonist } from '../engine/roster_manager.js';
+import { groupWorldbookPresets, isPresetAvailable } from '../engine/worldbook_presets.js';
+import { escapeHtml as esc } from './client_util.js';
+import { BP_BGM_TRACKS, DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, WORLDS_ANTHEMS, getCurrentAnthem, getCurrentBpBgmTrack, getUploadedAnthemFileName, getUploadedBpTrackFileName, isBpBgmPlaying, playAnthemById, playBanSound, playPickSound, playRandomMatchDayAnthem, setGlobalSoundEnabled, setUploadedAnthemFile, setUploadedBpTrackFile, startBpBgm, stopAnthem, stopBpBgm } from './bp_sound.js';
+
+export const CONTROLLER_LABELS = { HUMAN: '玩家手动', OPENAI_A: '线上 API · 通道 A', OPENAI_B: '线上 API · 通道 B', SILLYTAVERN: '酒馆当前连接', LOCAL_SMART: '本地模拟棋手', SESSION_BRIDGE: '本机回合桥（大肥龙）' };
+export const SIDES = ['BLUE', 'RED'];
+const sideName = (side) => side === 'BLUE' ? '蓝方' : '红方';
+const sideKey = (side) => side === 'BLUE' ? 'blueTeam' : 'redTeam';
+const chosen = (a, b) => a === b ? 'selected' : '';
+const bool = (value) => value ? 'checked' : '';
+
+export function launchIssues(saved, stage, presets, bridgeAvailable, seatDateIssues) {
+  const errors = [];
+  for (const side of SIDES) {
+    const team = saved[sideKey(side)];
+    const canonical = team?.preset_id && presets.find((p) => p.preset_id === team.preset_id);
+    if (!team?.team_name?.trim() || !ROLES.every((r) => team.players?.[r]?.ign?.trim())) errors.push(`${sideName(side)}未设置完整首发。`);
+    else {
+      const impCheck = evaluateImportRule(team, saved.currentDate);
+      if (!impCheck.valid) errors.push(`${sideName(side)}违反拳头外援规则：首发含 ${impCheck.importCount} 名外援（最多允许 2 名）。`);
+      if (seatDateIssues) errors.push(...seatDateIssues(team, side));
+      else if (!saved.showCrossEraPresets && canonical && !isPresetAvailable(canonical, stage, saved.currentDate)) errors.push(`${sideName(side)}不属于当前赛段或日历日期，请重选、自定义或允许跨时代。`);
+    }
+    const controller = saved.controllers[side];
+    if (controller === 'SESSION_BRIDGE' && !bridgeAvailable) errors.push(`${sideName(side)}的本机回合桥未启用。`);
+    if (controller === 'OPENAI_A' || controller === 'OPENAI_B') {
+      const which = controller === 'OPENAI_B' && saved.enableChannelB ? 'B' : 'A';
+      const channel = saved.apiChannels[which];
+      if (!channel.apiKey.trim()) errors.push(`${sideName(side)}需要通道 ${which} 的 API Key。`);
+      if (!channel.model.trim()) errors.push(`请设置通道 ${which} 的模型。`);
+      try {
+        const endpoint = new URL(channel.baseUrl);
+        if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password) throw new Error();
+      } catch { errors.push(`通道 ${which} 的 Base URL 需为不含内嵌凭据的 HTTP(S) 地址。`); }
+    }
+  }
+  return [...new Set(errors)];
+}
+
+export class SettingsTab {
+  pending = new Map();
+  models = {};
+  feedback = {};
+  subTab = 'match'; // 'match' | 'display' | 'career' | 'api'
+
+  abort() {
+    for (const controller of this.pending.values()) controller.abort();
+    this.pending.clear();
+  }
+
+  render({ saved, stage, presets, bridgeAvailable, seatDateIssues, profilesResolved }) {
+    const groups = groupWorldbookPresets(presets, stage, profilesResolved || saved.showCrossEraPresets, saved.currentDate);
+    const errors = launchIssues(saved, stage, presets, bridgeAvailable, seatDateIssues);
+    const seats = SIDES.map((side) => {
+      const team = saved[sideKey(side)];
+      const list = groups.map((g) => `<optgroup label="${esc(g.label)}">${g.presets.map((p) => `<option value="${esc(p.preset_id)}" ${chosen(team?.preset_id, p.preset_id)}>[${esc(p.season)}] ${esc(p.team_name)}</option>`).join('')}</optgroup>`).join('');
+      const hasActive = groups.some((g) => g.presets.some((p) => p.preset_id === team?.preset_id));
+      const controls = Object.entries(CONTROLLER_LABELS).filter(([id]) => id !== 'SESSION_BRIDGE' || bridgeAvailable);
+      return `<div class="mc-hub-card"><h3>${side === 'BLUE' ? '🟦 蓝方' : '🟥 红方'}</h3><label>阵容<select class="mc-select" data-seat="${side}"><option value="" ${hasActive ? '' : 'selected'}>${team?.preset_id && !hasActive ? '请选择当日阵容' : esc(team?.team_name || '请选择阵容')}</option>${list}</select></label>
+        <label>执子方<select class="mc-select" data-controller="${side}">${controls.map(([id, label]) => `<option value="${id}" ${chosen(saved.controllers[side], id)}>${esc(label)}</option>`).join('')}</select></label><button type="button" class="mc-tool-btn" data-customize="${side}">自定义阵容</button></div>`;
+    }).join('');
+    const channel = (id) => {
+      const cfg = saved.apiChannels[id];
+      return `<div class="mc-hub-card"><h3>API 通道 ${id}</h3>
+      <label>Base URL<input class="mc-input" data-api="${id}.baseUrl" value="${esc(cfg.baseUrl)}"></label>
+      <label>API Key · 仅本页内存<input class="mc-input" data-api="${id}.apiKey" type="password" autocomplete="off" value="${esc(cfg.apiKey)}"></label>
+      <label>Model<input class="mc-input" data-api="${id}.model" list="mc-model-options-${id}" value="${esc(cfg.model)}"></label><datalist id="mc-model-options-${id}">${(this.models[id] || []).map((name) => `<option value="${esc(name)}"></option>`).join('')}</datalist>
+      <label>Temperature<input class="mc-input" type="number" min="0" max="2" step="0.1" data-api="${id}.temperature" value="${Number(cfg.temperature)}"></label>
+      <div class="mc-hub-actions"><button type="button" class="mc-tool-btn" data-api-action="${id}.models" ${this.pending.has(id) ? 'disabled' : ''}>拉取模型</button><button type="button" class="mc-tool-btn" data-api-action="${id}.test" ${this.pending.has(id) ? 'disabled' : ''}>测试连通</button></div><small data-api-feedback="${id}" role="status">${esc(this.feedback[id] || '')}</small><p><small>测试连通会向你填写的端点发送一条最小请求，可能计费；仅使用可信端点，建议 HTTPS。</small></p></div>`;
+    };
+    const protagonistCard = (() => {
+      const cp = saved.customProtagonist;
+      const lock = saved.timelineLock;
+      const nextWin = getNextTransferWindowAfter(saved.currentDate);
+      const flatPresets = groups.flatMap((g) => g.presets);
+      const defaultTeamId = cp?.teamPresetId || saved.blueTeam?.preset_id || flatPresets[0]?.preset_id || '';
+      const RESIDENCY_OPTS = ['LPL', 'LCK', 'EU', 'NA', 'LMS', 'VCS', 'WILDCARD'];
+      return `<div class="mc-hub-card">
+        <h3>🧑‍💻 自定义主角与生涯模式（当前日期 ${esc(saved.currentDate || '')}）</h3>
+        ${lock ? `<p class="mc-transfer-banner is-open"><small>🔒 时间线锁定生效中：当前转会/自定义主角与战队世界书将锁定保存至 <strong>${esc(lock.resetAtDate || '赛季末')}</strong>（${esc(lock.nextWindowLabel || '')}），到达下一转会期后将自动校准重置回真实历史状态。</small></p>` : `<p><small>创建后以<strong>替补身份</strong>加入所选战队（队内可随时与<strong>同位置</strong>首发互换）；世界书与自定义主角将锁定保存至下个转会期（${esc(nextWin ? `${nextWin.start} · ${nextWin.label}` : '赛季末')}）后自动校准归位。</small></p>`}
+        ${saved.careerMode?.enabled ? `<p class="mc-transfer-banner is-open"><small>🧭 <strong>生涯模式已开启</strong>（注入起点：${esc(saved.careerMode.startedAtDate)}）：时间轴只能前进不能后退，不可跳过关键比赛节点，${esc(saved.careerMode.startedAtDate)} 之前的真实历史积分与赛果已全部锁定。</small> <button type="button" class="mc-tool-btn" data-career-exit>✕ 退出生涯模式</button></p>` : ''}
+        ${cp ? `<p><strong>⭐ 当前自定义主角：</strong>${esc(cp.ign)}（${ROLE_LABELS_CN[cp.role] || cp.role} · OVR ${Number(cp.ovr)} · ${esc(cp.residency)}）→ 已于 ${esc(cp.joinedAtDate)} 以替补身份加入 <b>${esc(cp.teamTag)}</b> <button type="button" class="mc-tool-btn" data-protagonist-clear>✕ 移除自定义主角</button></p>` : ''}
+        <div class="mc-hub-actions">
+          <label>主角 ID <input class="mc-input" data-protagonist="ign" placeholder="例如：LinChen" maxlength="40" value="${esc(cp?.ign || '')}"></label>
+          <label>位置 <select class="mc-select" data-protagonist="role">${ROLES.map((r) => `<option value="${r}" ${chosen(cp?.role || saved.povConfig?.role || 'Mid', r)}>${ROLE_LABELS_CN[r]}</option>`).join('')}</select></label>
+          <label>OVR <input class="mc-input" type="number" min="60" max="99" data-protagonist="ovr" value="${Number(cp?.ovr || 85)}"></label>
+          <label>赛区 <select class="mc-select" data-protagonist="residency">${RESIDENCY_OPTS.map((reg) => `<option value="${reg}" ${chosen(cp?.residency || 'LPL', reg)}>${reg}</option>`).join('')}</select></label>
+          <label>加入战队 <select class="mc-select" data-protagonist="team">${flatPresets.map((p) => `<option value="${esc(p.preset_id)}" ${chosen(defaultTeamId, p.preset_id)}>[${esc(p.region)}] ${esc(p.team_tag)} · ${esc(p.team_name)}</option>`).join('')}</select></label>
+        </div>
+        <div class="mc-hub-actions">
+          <label>招牌英雄 ID <input class="mc-input" data-protagonist="signatures" placeholder="例如：LeeSin,Syndra,Yasuo" value="${esc((cp?.signatures || []).join(','))}"></label>
+          <label>个人世界书/打法词条 <input class="mc-input" data-protagonist="bio" placeholder="例如：青训提拔的新人中单，擅长刺客游走..." maxlength="200" value="${esc(cp?.bio || '')}"></label>
+          <button type="button" class="mc-tool-btn is-pick-ready" data-protagonist-create>➕ 创建并加入替补席</button>
+        </div>
+      </div>`;
+    })();
+
+    const active = ['match', 'display', 'career', 'api'].includes(this.subTab) ? this.subTab : 'match';
+    const subTabs = [
+      ['match', '⚔️ 对阵与赛制'],
+      ['display', '🎨 画面与音效'],
+      ['career', '🧑‍💻 主角与生涯'],
+      ['api', '🔌 模型与 API'],
+    ];
+    const soundOn = saved.soundEnabled !== false;
+    const bgmOn = saved.bgmEnabled !== false;
+    const matchDayAnthemOn = saved.matchDayAnthemEnabled !== false;
+    const enabledAnthemSet = new Set(Array.isArray(saved.enabledAnthems) ? saved.enabledAnthems : DEFAULT_ENABLED_ANTHEMS);
+    const enabledBpSet = new Set(Array.isArray(saved.enabledBpBgmIds) && saved.enabledBpBgmIds.length ? saved.enabledBpBgmIds : DEFAULT_ENABLED_BP_BGM);
+    const activeAnthem = getCurrentAnthem();
+    const activeBpTrack = getCurrentBpBgmTrack();
+
+    return `<section class="mc-settings-workspace" aria-label="设置与启动">
+      <div class="mc-cal-topbar">
+        <div class="mc-cal-subtabs" role="tablist" aria-label="设置模块分类">${subTabs.map(([id, label]) => `<button type="button" role="tab" class="mc-cal-subtab ${active === id ? 'is-active' : ''}" data-settings-subtab="${id}" aria-selected="${active === id}">${label}</button>`).join('')}</div>
+      </div>
+
+      <div class="mc-cal-panel" data-settings-panel="match" ${active === 'match' ? '' : 'hidden'}>
+        <div class="mc-cal-stack">
+          <div class="mc-hub-card">
+            <h3>🎮 对战模式与赛制</h3>
+            <div class="mc-hub-actions">
+              <button type="button" class="mc-tool-btn" data-match-mode="SINGLE">单人执子</button>
+              <button type="button" class="mc-tool-btn" data-match-mode="DUEL">双 AI 斗蛐蛐</button>
+              <button type="button" class="mc-tool-btn" data-match-mode="MANUAL">双人手动</button>
+              <label>比赛赛制<select class="mc-select" data-setting="seriesFormat"><option value="BO1" ${chosen(saved.seriesFormat || 'BO3', 'BO1')}>BO1（一局定胜负）</option><option value="BO3" ${chosen(saved.seriesFormat || 'BO3', 'BO3')}>BO3（三局两胜）</option><option value="BO5" ${chosen(saved.seriesFormat || 'BO3', 'BO5')}>BO5（五局三胜）</option></select></label>
+              <label class="mc-switch-inline"><input type="checkbox" data-setting="showCrossEraPresets" ${bool(saved.showCrossEraPresets)}> 允许跨赛季或赛段的国际阵容（LPL 始终按日期）</label>
+            </div>
+          </div>
+          <div class="mc-hub-grid">${seats}</div>
+        </div>
+      </div>
+
+      <div class="mc-cal-panel" data-settings-panel="display" ${active === 'display' ? '' : 'hidden'}>
+        <div class="mc-cal-stack">
+          <div class="mc-hub-card">
+            <h3>🎨 BP 舞台画面与音效</h3>
+            <div class="mc-settings-toggles">
+              <label class="mc-toggle-card">
+                <input type="checkbox" data-setting="nativeCleanMode" ${bool(saved.nativeCleanMode)}>
+                <div>
+                  <strong>🎮 原生游戏 BP 纯净模式</strong>
+                  <small>开启后隐藏版本生态锚点、绝活/T0 角标、教练暗线和备注栏，还原原版客户端纯净选人界面（BP 舞台顶部也可随时一键切换）。</small>
+                </div>
+              </label>
+              <label class="mc-toggle-card">
+                <input type="checkbox" data-setting="soundEnabled" ${bool(soundOn)}>
+                <div>
+                  <strong>🔊 全局音效总开关（Ban / Pick 音效 + 全部模式通用）</strong>
+                  <small>对单人执子、双 AI 斗蛐蛐、双人手动、本地桥接与传统模式全部生效：Ban 低沉重击、Pick 晶亮锁定、预亮轻触音。</small>
+                </div>
+              </label>
+              <label class="mc-toggle-card">
+                <input type="checkbox" data-setting="bgmEnabled" ${bool(bgmOn)}>
+                <div>
+                  <strong>🎵 BP 通用背景音乐（9 首曲池 · 每局随机不重复）</strong>
+                  <small>仅在 BP 期间播放，BO3/BO5 一场比赛内每一局都会随机切换不同曲目、绝不重复；结束 BP 或返回大厅自动停播。</small>
+                </div>
+              </label>
+            </div>
+            <div class="mc-hub-actions" style="margin-top:10px;">
+              <button type="button" class="mc-tool-btn" data-sound-preview="ban">🔊 试听 Ban 人音效</button>
+              <button type="button" class="mc-tool-btn" data-sound-preview="pick">🔊 试听 Pick 选人音效</button>
+              <button type="button" class="mc-tool-btn" data-sound-preview="bgm">${isBpBgmPlaying() ? '⏹ 停止试听 BP 音乐' : '🎵 试听 BP 音乐'}</button>
+            </div>
+          </div>
+          <div class="mc-hub-card">
+            <h3>🎧 BP 背景音乐曲池（9 首电竞 BP 曲 · 单场系列赛每局不重复）</h3>
+            <div class="mc-anthem-grid">${BP_BGM_TRACKS.map((t, idx) => {
+              const checked = enabledBpSet.has(t.id);
+              const playing = activeBpTrack?.id === t.id;
+              const uploaded = getUploadedBpTrackFileName(t.id);
+              return `<div class="mc-anthem-item ${playing ? 'is-playing' : ''}">
+                <label class="mc-anthem-check"><input type="checkbox" data-bp-bgm-toggle="${t.id}" ${checked ? 'checked' : ''}><span><b>#${idx + 1}</b> ${esc(t.title)}</span></label>
+                <small class="mc-anthem-artist">${esc(t.source)}${uploaded ? ` · 已选: ${esc(uploaded)}` : ` · ${esc(t.file)}`}</small>
+                <div class="mc-anthem-item-actions">
+                  <button type="button" class="mc-tool-btn" data-bp-bgm-play="${t.id}">${playing ? '🔊 播放中' : '▶ 试听'}</button>
+                  <label class="mc-tool-btn" style="cursor:pointer;">📂 选 MP3<input type="file" accept="audio/*" data-bp-bgm-file="${t.id}" style="display:none;"></label>
+                </div>
+              </div>`;
+            }).join('')}</div>
+          </div>
+          <div class="mc-hub-card">
+            <h3>🎶 日历比赛日主题曲（S6–S16 全球总决赛主题曲随机播放）</h3>
+            <div class="mc-hub-actions" style="margin-bottom:10px;">
+              <label class="mc-switch-inline"><input type="checkbox" data-setting="matchDayAnthemEnabled" ${bool(matchDayAnthemOn)}> 日历切换至比赛日时随机播放已勾选主题曲（进入 BP 时自动切回 BP 音乐）</label>
+              <button type="button" class="mc-tool-btn" data-anthem-preset="all">全选 S6–S16</button>
+              <button type="button" class="mc-tool-btn" data-anthem-preset="classic">经典 S6–S9</button>
+              <button type="button" class="mc-tool-btn" data-anthem-preset="modern">近年 S10–S16</button>
+              <button type="button" class="mc-tool-btn is-pick-ready" data-anthem-random>🔀 随机试听</button>
+              <button type="button" class="mc-tool-btn" data-anthem-stop>⏹ 停止</button>
+            </div>
+            <div class="mc-anthem-grid">${WORLDS_ANTHEMS.map((a) => {
+              const checked = enabledAnthemSet.has(a.id);
+              const playing = activeAnthem?.id === a.id;
+              const uploaded = getUploadedAnthemFileName(a.id);
+              return `<div class="mc-anthem-item ${playing ? 'is-playing' : ''}">
+                <label class="mc-anthem-check"><input type="checkbox" data-anthem-toggle="${a.id}" ${checked ? 'checked' : ''}><span><b>${a.id} (${a.year})</b> 《${esc(a.title)}》</span></label>
+                <small class="mc-anthem-artist">${esc(a.artist)}${uploaded ? ` · 已选: ${esc(uploaded)}` : ` · ${esc(a.file)}`}</small>
+                <div class="mc-anthem-item-actions">
+                  <button type="button" class="mc-tool-btn" data-anthem-play="${a.id}">${playing ? '🔊 播放中' : '▶ 试听'}</button>
+                  <label class="mc-tool-btn" style="cursor:pointer;">📂 选 MP3<input type="file" accept="audio/*" data-anthem-file="${a.id}" style="display:none;"></label>
+                </div>
+              </div>`;
+            }).join('')}</div>
+          </div>
+          <div class="mc-hub-card">
+            <h3>🎙️ 观战节奏与酒馆叙事视角</h3>
+            <div class="mc-hub-actions">
+              <label>导出视角<select class="mc-select" data-setting="povSide"><option value="ALL" ${!saved.povConfig.enabled ? 'selected' : ''}>赛事解说（全知）</option><option value="BLUE" ${saved.povConfig.enabled ? chosen(saved.povConfig.side, 'BLUE') : ''}>蓝方选手</option><option value="RED" ${saved.povConfig.enabled ? chosen(saved.povConfig.side, 'RED') : ''}>红方选手</option></select></label>
+              <label>主角分路<select class="mc-select" data-setting="povRole">${ROLES.map((r) => `<option value="${r}" ${chosen(saved.povConfig.role, r)}>${ROLE_LABELS_CN[r]}</option>`).join('')}</select></label>
+              <label>AI 对弈节奏<select class="mc-select" data-setting="pace"><option value="0" ${chosen(saved.pace, 0)}>单步手动推进</option><option value="500" ${chosen(saved.pace, 500)}>极速 0.5 s</option><option value="1200" ${chosen(saved.pace, 1200)}>标准 1.2 s</option><option value="2500" ${chosen(saved.pace, 2500)}>沉浸 2.5 s</option></select></label>
+              <label class="mc-switch-inline"><input type="checkbox" data-setting="revealReasoning" ${bool(saved.revealReasoning)}> 双 AI 实时显示教练暗线</label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mc-cal-panel" data-settings-panel="career" ${active === 'career' ? '' : 'hidden'}>
+        <div class="mc-cal-stack">${protagonistCard}</div>
+      </div>
+
+      <div class="mc-cal-panel" data-settings-panel="api" ${active === 'api' ? '' : 'hidden'}>
+        <div class="mc-cal-stack">
+          <div class="mc-hub-card">
+            <h3>🔌 线上大模型 API 通道</h3>
+            <label class="mc-switch-inline"><input type="checkbox" data-setting="enableChannelB" ${bool(saved.enableChannelB)}> 启用独立 API 通道 B（双 AI 各自独立模型时开启，否则复用通道 A）</label>
+          </div>
+          <div class="mc-hub-grid">${channel('A')}${saved.enableChannelB ? channel('B') : ''}</div>
+        </div>
+      </div>
+
+      <div class="mc-hub-launch"><p data-launch-issues role="status">${esc(errors.join(' '))}</p><button class="mc-lock-btn is-gold-cta" data-hub-launch ${errors.length ? 'disabled' : ''}>⚔️ 启动 BP 模拟器</button></div>
+    </section>`;
+  }
+
+  bind(root, { saved, stage, timeline = [], schedule = [], presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, notify, updateSummary, setTeam, customize, launch }) {
+    const seasonPresets = Array.isArray(allPresets) && allPresets.length ? allPresets : presets;
+    const warnings = root.querySelector('[data-launch-issues]');
+    const launchButton = root.querySelector('[data-hub-launch]');
+    root.querySelectorAll('[data-settings-subtab]').forEach((button) => button.addEventListener('click', () => {
+      const next = button.dataset.settingsSubtab;
+      if (!['match', 'display', 'career', 'api'].includes(next) || this.subTab === next) return;
+      this.subTab = next;
+      root.querySelectorAll('[data-settings-subtab]').forEach((b) => {
+        const isAct = b.dataset.settingsSubtab === next;
+        b.classList.toggle('is-active', isAct);
+        b.setAttribute('aria-selected', String(isAct));
+      });
+      root.querySelectorAll('[data-settings-panel]').forEach((panel) => {
+        panel.hidden = panel.dataset.settingsPanel !== next;
+      });
+    }));
+    root.querySelectorAll('[data-sound-preview]').forEach((button) => button.addEventListener('click', () => {
+      const kind = button.dataset.soundPreview;
+      if (kind === 'ban') playBanSound({ force: true });
+      else if (kind === 'pick') playPickSound({ force: true });
+      else if (kind === 'bgm') {
+        if (isBpBgmPlaying()) {
+          stopBpBgm();
+          button.textContent = '🎵 试听 BP 音乐';
+        } else {
+          startBpBgm({ trackId: 'BP_01', force: true });
+          button.textContent = '⏹ 停止试听 BP 音乐';
+        }
+      }
+    }));
+    for (const box of root.querySelectorAll('[data-bp-bgm-toggle]')) box.onchange = () => {
+      const id = box.dataset.bpBgmToggle;
+      const next = new Set(Array.isArray(saved.enabledBpBgmIds) && saved.enabledBpBgmIds.length ? saved.enabledBpBgmIds : DEFAULT_ENABLED_BP_BGM);
+      if (box.checked) next.add(id);
+      else if (next.size > 1) next.delete(id);
+      else { box.checked = true; notify?.('至少保留 1 首 BP 背景音乐。'); return; }
+      saved.enabledBpBgmIds = BP_BGM_TRACKS.map((t) => t.id).filter((k) => next.has(k));
+      persist();
+    };
+    for (const btn of root.querySelectorAll('[data-bp-bgm-play]')) btn.onclick = () => {
+      const id = btn.dataset.bpBgmPlay;
+      const track = BP_BGM_TRACKS.find((t) => t.id === id);
+      if (track) {
+        startBpBgm({ track, force: true });
+        notify?.(`正在试听 BP 音乐：${track.title}（${track.source}）`);
+        refresh();
+      }
+    };
+    for (const input of root.querySelectorAll('[data-bp-bgm-file]')) input.onchange = () => {
+      const file = input.files?.[0];
+      const id = input.dataset.bpBgmFile;
+      if (!file || !id) return;
+      const name = setUploadedBpTrackFile(id, file);
+      if (name) {
+        notify?.(`已为 BP 曲目 ${id} 绑定本地音频：${name}`);
+        refresh();
+      }
+    };
+    for (const box of root.querySelectorAll('[data-anthem-toggle]')) box.onchange = () => {
+      const id = box.dataset.anthemToggle;
+      const next = new Set(Array.isArray(saved.enabledAnthems) ? saved.enabledAnthems : DEFAULT_ENABLED_ANTHEMS);
+      if (box.checked) next.add(id);
+      else next.delete(id);
+      saved.enabledAnthems = WORLDS_ANTHEMS.map((a) => a.id).filter((k) => next.has(k));
+      persist();
+    };
+    for (const btn of root.querySelectorAll('[data-anthem-preset]')) btn.onclick = () => {
+      const kind = btn.dataset.anthemPreset;
+      saved.enabledAnthems = kind === 'classic'
+        ? ['S6', 'S7', 'S8', 'S9']
+        : kind === 'modern'
+          ? ['S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16']
+          : [...DEFAULT_ENABLED_ANTHEMS];
+      persist();
+      refresh();
+    };
+    for (const btn of root.querySelectorAll('[data-anthem-play]')) btn.onclick = () => {
+      const a = playAnthemById(btn.dataset.anthemPlay, { customUrls: saved.customAnthemUrls });
+      if (a) { notify?.(`正在试听 ${a.id} 主题曲《${a.title}》`); refresh(); }
+    };
+    root.querySelector('[data-anthem-random]')?.addEventListener('click', () => {
+      const a = playRandomMatchDayAnthem({ enabledIds: saved.enabledAnthems, customUrls: saved.customAnthemUrls });
+      if (a) { notify?.(`随机试听：${a.id}《${a.title}》— ${a.artist}`); refresh(); }
+      else notify?.('请先至少勾选一首 S6–S16 主题曲。');
+    });
+    root.querySelector('[data-anthem-stop]')?.addEventListener('click', () => {
+      stopAnthem();
+      refresh();
+    });
+    for (const input of root.querySelectorAll('[data-anthem-file]')) input.onchange = () => {
+      const file = input.files?.[0];
+      const id = input.dataset.anthemFile;
+      if (!file || !id) return;
+      const name = setUploadedAnthemFile(id, file);
+      if (name) {
+        notify?.(`已为 ${id} 主题曲绑定本地音频：${name}`);
+        refresh();
+      }
+    };
+    const validate = () => {
+      const issues = launchIssues(saved, stage, presets, bridgeAvailable, seatDateIssues);
+      launchButton.disabled = Boolean(issues.length);
+      warnings.textContent = issues.join(' ');
+      return !issues.length;
+    };
+    for (const picker of root.querySelectorAll('[data-seat]')) picker.onchange = () => {
+      const profile = presets.find((p) => p.preset_id === picker.value);
+      if (profile) setTeam(picker.dataset.seat, saved.teamOverrides[profile.preset_id] ?? profile);
+    };
+    for (const button of root.querySelectorAll('[data-customize]')) button.onclick = () => customize(button.dataset.customize);
+    for (const input of root.querySelectorAll('[data-controller]')) input.onchange = () => {
+      saved.controllers[input.dataset.controller] = input.value;
+      persist(); updateSummary(); validate();
+    };
+    for (const button of root.querySelectorAll('[data-match-mode]')) button.onclick = () => {
+      const mode = button.dataset.matchMode;
+      const keep = ['BLUE', 'RED'].includes(saved.povConfig.side) ? saved.povConfig.side : 'RED';
+      saved.controllers = mode === 'DUEL' ? { BLUE: 'LOCAL_SMART', RED: 'LOCAL_SMART' } : mode === 'MANUAL' ? { BLUE: 'HUMAN', RED: 'HUMAN' } : { BLUE: keep === 'BLUE' ? 'HUMAN' : 'LOCAL_SMART', RED: keep === 'RED' ? 'HUMAN' : 'LOCAL_SMART' };
+      saved.povConfig.enabled = mode !== 'DUEL';
+      if (mode === 'DUEL') saved.revealReasoning = true;
+      persist(); refresh();
+    };
+    for (const input of root.querySelectorAll('[data-setting]')) input.onchange = () => {
+      const key = input.dataset.setting;
+      if (key === 'povSide') {
+        saved.povConfig.enabled = input.value !== 'ALL';
+        if (saved.povConfig.enabled) saved.povConfig.side = input.value;
+      } else if (key === 'povRole') saved.povConfig.role = input.value;
+      else if (key === 'pace') saved.pace = Number(input.value);
+      else if (key === 'seriesFormat') saved.seriesFormat = ['BO1', 'BO3', 'BO5'].includes(input.value) ? input.value : 'BO3';
+      else if (key === 'customBgmUrl') saved.customBgmUrl = String(input.value || '').trim();
+      else {
+        saved[key] = input.checked;
+        if (key === 'soundEnabled') setGlobalSoundEnabled(saved.soundEnabled);
+      }
+      persist();
+      if (key === 'showCrossEraPresets' || key === 'enableChannelB') refresh();
+    };
+    for (const input of root.querySelectorAll('[data-api]')) input.oninput = () => {
+      const [id, field] = input.dataset.api.split('.');
+      const value = field === 'temperature' ? Math.max(0, Math.min(2, Number(input.value) || 0)) : input.value.trim();
+      if (saved.apiChannels[id][field] !== value && field !== 'temperature') {
+        this.pending.get(id)?.abort();
+        this.pending.delete(id);
+        delete this.feedback[id];
+        delete this.models[id];
+        root.querySelector(`[data-api-feedback="${id}"]`)?.replaceChildren();
+        root.querySelector(`#mc-model-options-${id}`)?.replaceChildren();
+        for (const control of root.querySelectorAll(`[data-api-action^="${id}."]`)) control.disabled = false;
+      }
+      saved.apiChannels[id][field] = value;
+      persist(); validate();
+    };
+    for (const button of root.querySelectorAll('[data-api-action]')) button.onclick = async () => {
+      const [id, action] = button.dataset.apiAction.split('.');
+      if (this.pending.has(id)) return;
+      const config = { ...saved.apiChannels[id] };
+      try {
+        const endpoint = new URL(config.baseUrl);
+        if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password) throw new Error();
+      } catch {
+        const status = root.querySelector(`[data-api-feedback="${id}"]`);
+        if (status) status.textContent = '请填写不含内嵌凭据的 HTTP(S) API 地址。';
+        return;
+      }
+      const req = new AbortController();
+      this.pending.set(id, req);
+      const showFeedback = (disabled) => {
+        const status = root.querySelector(`[data-api-feedback="${id}"]`);
+        if (!status) return;
+        status.textContent = this.feedback[id] || '';
+        for (const control of root.querySelectorAll(`[data-api-action^="${id}."]`)) control.disabled = disabled;
+        const list = root.querySelector(`#mc-model-options-${id}`);
+        if (list) list.innerHTML = (this.models[id] || []).map((name) => `<option value="${esc(name)}"></option>`).join('');
+      };
+      this.feedback[id] = '连接中…';
+      showFeedback(true);
+      try {
+        if (action === 'test') {
+          const result = await testOnlineConnection(config, { signal: req.signal });
+          if (req.signal.aborted) return;
+          this.feedback[id] = `对话接口连通正常（模型：${result.model}）。`;
+        } else {
+          const models = await fetchOnlineModels(config, { signal: req.signal });
+          if (req.signal.aborted) return;
+          this.feedback[id] = `接口可达；模型列表返回 ${models.length} 项。`;
+          this.models[id] = models;
+        }
+      } catch (err) {
+        if (!req.signal.aborted) this.feedback[id] = err.message;
+      } finally {
+        if (this.pending.get(id) === req) { this.pending.delete(id); showFeedback(false); }
+      }
+    };
+    root.querySelector('[data-protagonist-create]')?.addEventListener('click', () => {
+      try {
+        const ign = String(root.querySelector('[data-protagonist="ign"]')?.value || '').trim();
+        const role = root.querySelector('[data-protagonist="role"]')?.value || 'Mid';
+        const ovr = Number(root.querySelector('[data-protagonist="ovr"]')?.value) || 85;
+        const residency = root.querySelector('[data-protagonist="residency"]')?.value || 'LPL';
+        const teamPresetId = root.querySelector('[data-protagonist="team"]')?.value || '';
+        const signatures = [...new Set(String(root.querySelector('[data-protagonist="signatures"]')?.value || '').split(/[,，\s]+/).filter(Boolean))];
+        const bio = String(root.querySelector('[data-protagonist="bio"]')?.value || '').trim();
+        if (champions) {
+          const unknown = signatures.filter((c) => !Object.hasOwn(champions, c));
+          if (unknown.length) throw new Error(`未知英雄 ID：${unknown.join('、')}`);
+        }
+        const res = createCustomProtagonist({
+          presets: seasonPresets, saved, stage, timelineStages: timeline, schedule,
+          currentDate: saved.currentDate, teamPresetId, ign, role, ovr, residency, signatures, bio,
+        });
+        persist();
+        refresh();
+        notify?.(`已创建自定义主角并默认开启生涯模式：${res.summary}（时间轴单向前进，${saved.currentDate} 前真实历史积分与赛果已锁定）`);
+      } catch (err) {
+        notify?.(err.message);
+      }
+    });
+    root.querySelector('[data-career-exit]')?.addEventListener('click', () => {
+      saved.careerMode = null;
+      persist();
+      refresh();
+      notify?.('已退出生涯模式，时间轴已恢复自由浏览。');
+    });
+    root.querySelector('[data-protagonist-clear]')?.addEventListener('click', () => {
+      const res = removeCustomProtagonist({ saved, presets: seasonPresets });
+      if (res.removed) {
+        persist();
+        refresh();
+        notify?.('已彻底移除自定义主角（含首发/替补与已入座阵容）。');
+      }
+    });
+    launchButton.onclick = () => { if (validate()) launch(); };
+  }
+}

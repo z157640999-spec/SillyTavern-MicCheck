@@ -1,0 +1,633 @@
+import { LoLClientBPApp } from './bp_client_app.js';
+import { buildStageChampionPool } from '../engine/timeline_rules.js';
+import { commitTurnAction, createBPBoardState, getControllerForSide, getCurrentTurn, isSpectatorCricketMode, resolveMatchPerspective, swapSideChampions, toggleHoverSelection } from '../engine/bp_board_state.js';
+import { DraftDirector } from '../engine/draft_director.js';
+import { listEligibleBenchSubs, requestAICoachPostLossDecision, requestAICoachSideChoice } from '../engine/ai_coach_client.js';
+import { applySeriesTeamSubstitution, buildPublicSeriesContext, chooseSideForGame, createSeriesState, recordGameResult, tossCoin } from '../engine/series_manager.js';
+import { escapeHtml as esc } from './client_util.js';
+import { isGlobalSoundEnabled, pickUniqueBpBgmTrack, playBanSound, playHoverSound, playPickSound, setGlobalSoundEnabled, startBpBgm, stopBpBgm } from './bp_sound.js';
+
+export class PureBPStage extends LoLClientBPApp {
+  constructor(options) {
+    super(options);
+    this.pureStage = true;
+    this.onReturn = options.onReturn;
+    this.onSeriesComplete = options.onSeriesComplete;
+    this.onSettingsChange = options.onSettingsChange;
+    this.director = null;
+    this.lastSoundHistoryLen = 0;
+    this.seriesUsedBgmIds = new Set();
+    this.currentGameBgmTrack = null;
+    this.isFullscreen = false;
+    this._onFullscreenChange = () => {
+      const fsEl = document?.fullscreenElement || document?.webkitFullscreenElement || null;
+      if (fsEl !== this.overlayEl && this.isFullscreen && this._usedNativeFullscreen) {
+        this.isFullscreen = false;
+        this._usedNativeFullscreen = false;
+        this.overlayEl?.classList.remove('is-stage-fullscreen');
+        this.render();
+      }
+    };
+    this._usedNativeFullscreen = false;
+    this._fsListenerAttached = false;
+    this.series = null;
+    this.currentStage = null;
+    this.sideChoiceController = null;
+    this.aiSideBusy = false;
+    this.aiSideError = '';
+    this.autoPausedByHide = false;
+    this.initialSeriesSettings = null;
+    this.initialSeriesOptions = null;
+  }
+
+  #mountGameBoard(stage, autoPlay = true) {
+    this.stop();
+    const { controllers, povConfig, blueTeam, redTeam } = this.settings;
+    this.board = createBPBoardState({
+      stagePool: buildStageChampionPool(this.championsDict, stage),
+      blueTeam,
+      redTeam,
+      controllers,
+      povConfig: resolveMatchPerspective(povConfig, this.settings.customProtagonist, blueTeam, redTeam),
+      seriesContext: this.series ? buildPublicSeriesContext(this.series) : null,
+    });
+    this.activeModal = null;
+    this.aiBusy = false;
+    this.aiError = '';
+    this.inspectedChampId = null;
+    this.swapSourceIndex = null;
+    this.filterRole = 'ALL';
+    this.filterTag = 'ALL';
+    this.searchQuery = '';
+    this.searchComposing = false;
+    this.pendingCoachRender = false;
+    this.exportExtraNote = '';
+    this.exportEndingMode = 'STOP_AT_HANDSHAKE';
+    this.exportViewMode = this.board.povConfig?.enabled ? 'MATCH' : 'COMMENTARY';
+    this.ensureOverlay();
+    this.overlayEl.classList.remove('mc-hidden');
+    let director;
+    director = new DraftDirector({
+      board: this.board,
+      channels: this.settings.apiChannels,
+      enableChannelB: this.settings.enableChannelB,
+      pace: this.settings.pace,
+      onUpdate: () => {
+        if (this.director !== director) return;
+        this.aiBusy = director.busy;
+        this.aiError = director.error?.message ?? director.error ?? '';
+        this.#syncCommitSound();
+        this.#syncBpBgm();
+        this.renderCoachUpdate();
+      },
+    });
+    this.lastSoundHistoryLen = this.board.history.length;
+    if (!this.series || this.series.phase === 'IN_GAME') {
+      this.currentGameBgmTrack = pickUniqueBpBgmTrack({
+        enabledIds: this.settings?.enabledBpBgmIds,
+        excludeIds: this.seriesUsedBgmIds,
+      });
+      if (this.currentGameBgmTrack?.id) this.seriesUsedBgmIds.add(this.currentGameBgmTrack.id);
+    }
+    this.director = director;
+    this.#attachFullscreenListener();
+    this.render();
+    this.#syncBpBgm();
+    if (autoPlay && (!isSpectatorCricketMode(this.board) || this.settings.pace > 0)) director.play();
+  }
+
+  start(saved, stage, seriesOptions = null) {
+    this.settings = structuredClone(saved);
+    this.initialSeriesSettings = structuredClone(saved);
+    this.initialSeriesOptions = seriesOptions ? structuredClone(seriesOptions) : null;
+    this.currentStage = stage;
+    this.aiSideError = '';
+    this.seriesUsedBgmIds = new Set();
+    this.currentGameBgmTrack = null;
+    setGlobalSoundEnabled(this.settings?.soundEnabled !== false);
+    if (seriesOptions && seriesOptions.format) {
+      const pov = resolveMatchPerspective(this.settings.povConfig, this.settings.customProtagonist, this.settings.blueTeam, this.settings.redTeam);
+      const povTeamKey = pov?.enabled === true ? (pov.side === 'RED' ? 'B' : 'A') : null;
+      this.series = createSeriesState({
+        matchId: seriesOptions.matchId ?? null,
+        roundLabel: seriesOptions.roundLabel ?? '',
+        format: seriesOptions.format,
+        teamA: this.settings.blueTeam,
+        teamB: this.settings.redTeam,
+        controllerA: this.settings.controllers.BLUE,
+        controllerB: this.settings.controllers.RED,
+        povTeamKey,
+        startingScore: seriesOptions.startingScore ?? null,
+        bracketRef: seriesOptions.bracketRef ?? null,
+      });
+      // 第 1 局先进入抛硬币与选边阶段，待选边完成后再启动导演推演
+      this.#mountGameBoard(stage, false);
+    } else {
+      this.series = null;
+      this.#mountGameBoard(stage, true);
+    }
+  }
+
+  runSeriesCoinToss(rng = Math.random) {
+    if (!this.series || this.series.phase !== 'COIN_TOSS') return null;
+    const res = tossCoin(this.series, rng);
+    this.render();
+    return res;
+  }
+
+  #sideSelectorApiConfig() {
+    const controller = this.series?.controllers?.[this.series.sideSelector] || 'LOCAL_SMART';
+    if (controller === 'OPENAI_A') return { ...this.settings.apiChannels?.A, mode: 'openai_compat' };
+    if (controller === 'OPENAI_B') return { ...this.settings.apiChannels?.[this.settings.enableChannelB ? 'B' : 'A'], mode: 'openai_compat' };
+    if (controller === 'SILLYTAVERN') return { mode: 'sillytavern' };
+    if (controller === 'SESSION_BRIDGE') return { mode: 'session_bridge' };
+    return { mode: 'local_smart' };
+  }
+
+  abortSideSelection() {
+    this.sideChoiceController?.abort(new DOMException('选边请求已取消。', 'AbortError'));
+    this.sideChoiceController = null;
+    this.aiSideBusy = false;
+  }
+
+  async runAISideSelection() {
+    if (!this.series || this.series.phase !== 'SIDE_SELECT' || this.aiSideBusy) return null;
+    const activeSeries = this.series;
+    const selectorKey = activeSeries.sideSelector;
+    const otherKey = selectorKey === 'A' ? 'B' : 'A';
+    const controller = new AbortController();
+    this.sideChoiceController = controller;
+    this.aiSideBusy = true;
+    this.aiSideError = '';
+    this.render();
+    try {
+      const stagePool = this.board?.stagePool || buildStageChampionPool(this.championsDict, this.currentStage);
+      const isPostLoss = activeSeries.sideSelectReason === 'LOSER_CHOICE';
+      const choice = isPostLoss
+        ? await requestAICoachPostLossDecision({
+            stagePool,
+            ownTeam: activeSeries.teams[selectorKey],
+            opponentTeam: activeSeries.teams[otherKey],
+            series: activeSeries,
+            currentDate: this.settings?.currentDate || '',
+            apiConfig: this.#sideSelectorApiConfig(),
+            signal: controller.signal,
+          })
+        : await requestAICoachSideChoice({
+            stagePool,
+            ownTeam: activeSeries.teams[selectorKey],
+            opponentTeam: activeSeries.teams[otherKey],
+            series: activeSeries,
+            apiConfig: this.#sideSelectorApiConfig(),
+            signal: controller.signal,
+          });
+      if (this.series !== activeSeries || controller.signal.aborted || activeSeries.phase !== 'SIDE_SELECT') return null;
+      let substitution = null;
+      if (isPostLoss && Number.isInteger(choice.subBenchIndex)) {
+        try {
+          substitution = applySeriesTeamSubstitution(activeSeries, selectorKey, choice.subBenchIndex, this.settings?.currentDate || '');
+        } catch { /* ignore invalid sub */ }
+      }
+      activeSeries.lastSideReasoning = choice.reasoning;
+      this.sideChoiceController = null;
+      this.aiSideBusy = false;
+      const assignment = this.confirmSeriesSide(choice.side);
+      return { ...choice, substitution, assignment };
+    } catch (err) {
+      if (controller.signal.aborted) return null;
+      this.aiSideError = err?.message || 'AI 选边失败，请手动选边或重试。';
+      throw err;
+    } finally {
+      if (this.sideChoiceController === controller) {
+        this.sideChoiceController = null;
+        this.aiSideBusy = false;
+        if (this.series === activeSeries && activeSeries.phase === 'SIDE_SELECT') {
+          this.render();
+        }
+      }
+    }
+  }
+
+  confirmSeriesSide(chosenSide) {
+    if (!this.series || this.series.phase !== 'SIDE_SELECT') return null;
+    const assignment = chooseSideForGame(this.series, chosenSide);
+    this.settings.blueTeam = assignment.blueTeam;
+    this.settings.redTeam = assignment.redTeam;
+    this.settings.controllers = assignment.controllers;
+    if (this.settings.povConfig?.enabled && assignment.povSide) {
+      this.settings.povConfig.side = assignment.povSide;
+    }
+    this.#mountGameBoard(this.currentStage, true);
+    return assignment;
+  }
+
+  finishSeriesGame(winningSide) {
+    if (!this.series || this.series.phase !== 'IN_GAME') return null;
+    const fmtPicks = (side) => (this.board?.slots?.[side] || [])
+      .map((s) => s.lockedChampId)
+      .filter(Boolean)
+      .map((id) => this.board.stagePool?.byId?.[id]?.name_cn || id);
+    const result = recordGameResult(this.series, winningSide, {
+      bluePicks: fmtPicks('BLUE'),
+      redPicks: fmtPicks('RED'),
+    });
+    if (result.finished) {
+      this.onSeriesComplete?.(this.series);
+    }
+    this.render();
+    return result;
+  }
+
+  hasActiveMatch() {
+    return Boolean(this.director && this.board);
+  }
+
+  hide() {
+    if (!this.overlayEl || this.overlayEl.classList.contains('mc-hidden')) return;
+    this.abortSideSelection();
+    stopBpBgm();
+    if (this.isFullscreen) this.exitFullscreen();
+    this.autoPausedByHide = Boolean(this.director && !this.director.paused && this.board.phase !== 'COMPLETE');
+    this.director?.pause();
+    super.close();
+  }
+
+  resume() {
+    if (!this.hasActiveMatch()) return false;
+    this.ensureOverlay();
+    this.overlayEl.classList.remove('mc-hidden');
+    this.render();
+    this.#syncBpBgm();
+    if (this.autoPausedByHide && this.board.phase !== 'COMPLETE' && (!this.series || this.series.phase === 'IN_GAME')) {
+      this.autoPausedByHide = false;
+      this.director.play();
+    }
+    return true;
+  }
+
+  stop() {
+    this.abortSideSelection();
+    stopBpBgm();
+    const director = this.director;
+    this.director = null;
+    this.autoPausedByHide = false;
+    director?.dispose();
+  }
+
+  close() {
+    this.stop();
+    if (this.isFullscreen) this.exitFullscreen();
+    this.#detachFullscreenListener();
+    this.series = null;
+    super.close();
+  }
+
+  isNativeCleanMode() { return this.settings?.nativeCleanMode === true; }
+  isSoundEnabled() { return isGlobalSoundEnabled() && this.settings?.soundEnabled !== false; }
+  isBgmEnabled() { return this.isSoundEnabled() && this.settings?.bgmEnabled !== false; }
+
+  #syncBpBgm() {
+    const visible = Boolean(this.overlayEl && !this.overlayEl.classList.contains('mc-hidden'));
+    const inBpPhase = Boolean(this.board && (this.board.phase === 'DRAFTING' || this.board.phase === 'SWAP'));
+    const seriesActive = !this.series || this.series.phase === 'IN_GAME';
+    if (visible && inBpPhase && seriesActive && this.isBgmEnabled()) {
+      startBpBgm({
+        track: this.currentGameBgmTrack,
+      });
+    } else {
+      stopBpBgm();
+    }
+  }
+
+  #attachFullscreenListener() {
+    if (this._fsListenerAttached || typeof document?.addEventListener !== 'function') return;
+    document.addEventListener('fullscreenchange', this._onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', this._onFullscreenChange);
+    this._fsListenerAttached = true;
+  }
+
+  #detachFullscreenListener() {
+    if (!this._fsListenerAttached || typeof document?.removeEventListener !== 'function') return;
+    document.removeEventListener('fullscreenchange', this._onFullscreenChange);
+    document.removeEventListener('webkitfullscreenchange', this._onFullscreenChange);
+    this._fsListenerAttached = false;
+  }
+
+  enterFullscreen() {
+    this.isFullscreen = true;
+    this.overlayEl?.classList.add('is-stage-fullscreen');
+    const target = this.overlayEl;
+    const fsEl = document?.fullscreenElement || document?.webkitFullscreenElement;
+    const req = target?.requestFullscreen || target?.webkitRequestFullscreen;
+    if (!fsEl && typeof req === 'function') {
+      try {
+        const res = req.call(target);
+        this._usedNativeFullscreen = true;
+        if (res && typeof res.catch === 'function') res.catch(() => { this._usedNativeFullscreen = false; });
+      } catch {
+        this._usedNativeFullscreen = false;
+      }
+    }
+    this.render();
+  }
+
+  exitFullscreen() {
+    this.isFullscreen = false;
+    this._usedNativeFullscreen = false;
+    this.overlayEl?.classList.remove('is-stage-fullscreen');
+    const fsEl = document?.fullscreenElement || document?.webkitFullscreenElement;
+    const exit = document?.exitFullscreen || document?.webkitExitFullscreen;
+    if (fsEl && fsEl === this.overlayEl && typeof exit === 'function') {
+      try {
+        const res = exit.call(document);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch { /* ignore */ }
+    }
+    if (this.overlayEl && !this.overlayEl.classList.contains('mc-hidden')) {
+      this.render();
+    }
+  }
+
+  toggleFullscreen() {
+    if (this.isFullscreen) this.exitFullscreen();
+    else this.enterFullscreen();
+  }
+
+  #syncCommitSound() {
+    if (!this.board) return;
+    const len = this.board.history.length;
+    if (len <= this.lastSoundHistoryLen) {
+      this.lastSoundHistoryLen = len;
+      return;
+    }
+    const latest = this.board.history[len - 1];
+    this.lastSoundHistoryLen = len;
+    if (!this.isSoundEnabled() || !latest) return;
+    if (latest.type === 'BAN') playBanSound();
+    else if (latest.type === 'PICK') playPickSound();
+  }
+
+  toggleNativeCleanMode() {
+    if (!this.settings) return;
+    this.settings.nativeCleanMode = !this.isNativeCleanMode();
+    this.onSettingsChange?.({ nativeCleanMode: this.settings.nativeCleanMode });
+    this.render();
+  }
+
+  toggleSoundEnabled() {
+    if (!this.settings) return;
+    const next = !this.isSoundEnabled();
+    this.settings.soundEnabled = next;
+    setGlobalSoundEnabled(next);
+    this.onSettingsChange?.({ soundEnabled: next });
+    if (next) playHoverSound();
+    this.#syncBpBgm();
+    this.render();
+  }
+
+  isTurnHuman(turn) { return Boolean(turn && getControllerForSide(this.board, turn.side) === 'HUMAN'); }
+  viewSide() {
+    const turn = getCurrentTurn(this.board);
+    if (this.isTurnHuman(turn)) return turn.side;
+    return this.board.povConfig?.side || 'BLUE';
+  }
+  isPovSide(side) { return this.board.povConfig?.enabled === true && side === this.board.povConfig.side; }
+  canSwapSide(side) { return getControllerForSide(this.board, side) === 'HUMAN'; }
+  isSwapSource(side, index) { return this.swapSourceIndex === `${side}:${index}`; }
+  revealSideRoles(side) { return this.canSwapSide(side) || this.board.phase === 'COMPLETE' || (this.board.phase === 'SWAP' && this.board.swapResolved?.[side] && !isSpectatorCricketMode(this.board)); }
+  canFinishSwap() { return !this.aiBusy && !this.aiError && ['BLUE', 'RED'].every((side) => this.canSwapSide(side) || this.board.swapResolved?.[side]); }
+  finishSwapMarkup() {
+    if (isSpectatorCricketMode(this.board)) return '<button class="mc-lock-btn" disabled>待双方教练确认最终分路</button>';
+    return `<button id="mc-finish-swap-btn" class="mc-lock-btn is-gold-cta" ${this.canFinishSwap() ? '' : 'disabled'}>确认最终分路 · 生成酒馆指令</button>`;
+  }
+  sideSeatLabel(side) { return getControllerForSide(this.board, side) === 'HUMAN' ? '（玩家）' : '（AI）'; }
+  isWaitingForCoach() { return this.aiBusy && this.board.phase !== 'COMPLETE'; }
+  coachWaitingMessage() {
+    const side = this.director?.actingSide ?? getCurrentTurn(this.board)?.side;
+    if (side && getControllerForSide(this.board, side) === 'SESSION_BRIDGE') {
+      return this.board.phase === 'SWAP' ? '已交给本机回合桥，等待确认分路' : '已交给本机回合桥，等待回手';
+    }
+    return this.board.phase === 'SWAP' ? '等待 AI 确认最终分路，可改用本地策略' : '等待 AI 执子，可改用本地策略';
+  }
+
+  seriesBadgeMarkup() {
+    if (!this.series) return '';
+    const s = this.series;
+    const tagA = esc(s.teams.A?.team_tag || 'A');
+    const tagB = esc(s.teams.B?.team_tag || 'B');
+    return `<span class="mc-series-badge" data-series-scoreboard>${esc(s.format)} · 第 ${s.currentGame} 局｜${tagA} <b>${s.score.A}</b> : <b>${s.score.B}</b> ${tagB}</span>`;
+  }
+
+  stageControlMarkup() {
+    const badge = this.seriesBadgeMarkup();
+    const fsBtn = `<button type="button" class="mc-tool-btn mc-fs-btn ${this.isFullscreen ? 'is-pick-ready' : ''}" id="mc-toggle-fullscreen" title="一键切换全屏（适配桌面与手机端）">${this.isFullscreen ? '✕ 退出全屏' : '⛶ 全屏'}</button>`;
+    const cleanBtn = `<button type="button" class="mc-tool-btn ${this.isNativeCleanMode() ? 'is-pick-ready' : ''}" id="mc-toggle-native-clean" title="隐藏版本锚点、绝活角标与教练备注，还原原版游戏 BP 界面">${this.isNativeCleanMode() ? '🎮 退出纯净' : '🎮 原生纯净'}</button>`;
+    const trackTitle = this.currentGameBgmTrack?.title ? ` · 🎵 ${esc(this.currentGameBgmTrack.title)}` : '';
+    const soundBtn = `<button type="button" class="mc-tool-btn" id="mc-toggle-sound" title="全局音效总开关${trackTitle}">${this.isSoundEnabled() ? `🔊 音效${this.isBgmEnabled() && this.currentGameBgmTrack ? ` · ${esc(this.currentGameBgmTrack.title)}` : ''}` : '🔇 静音'}</button>`;
+    const quickToggles = `${fsBtn}${cleanBtn}${soundBtn}`;
+    if (this.board.phase === 'COMPLETE') {
+      if (this.series && this.series.phase === 'IN_GAME') {
+        const blueTag = esc(this.board.blueTeam?.team_tag || '蓝方');
+        const redTag = esc(this.board.redTeam?.team_tag || '红方');
+        return `${badge}${quickToggles}<button type="button" class="mc-tool-btn is-pick-ready" id="mc-series-win-blue">🏆 本局蓝方 ${blueTag} 胜</button><button type="button" class="mc-tool-btn is-pick-ready" id="mc-series-win-red">🏆 本局红方 ${redTag} 胜</button><button type="button" class="mc-tool-btn" id="mc-tool-export">📜 导出正文指令</button>`;
+      }
+      return `${badge}${quickToggles}<button type="button" class="mc-tool-btn" id="mc-stage-again">🔄 再开一局</button><button type="button" class="mc-tool-btn" id="mc-tool-export">📜 导出正文指令</button>`;
+    }
+    if (!isSpectatorCricketMode(this.board)) return `${badge}${quickToggles}`;
+    return `${badge}${quickToggles}<button type="button" class="mc-tool-btn" id="mc-duel-pause" ${this.director?.paused ? 'disabled' : ''}>⏸ 暂停</button><button type="button" class="mc-tool-btn" id="mc-duel-play" ${!this.director?.paused ? 'disabled' : ''}>▶ 继续</button><button type="button" class="mc-tool-btn" id="mc-duel-step" ${this.director?.busy ? 'disabled' : ''}>⏭ 单步</button>`;
+  }
+
+  coachReasoningMarkup(side) {
+    if (!this.settings?.revealReasoning || !isSpectatorCricketMode(this.board)) return '';
+    const last = this.board.history.findLast((entry) => entry.side === side && entry.hiddenCoachReasoning);
+    const ending = this.board.phase === 'COMPLETE' && this.board.swapNotes?.[side];
+    return `<small class="mc-hub-coach-bubble">${esc(ending || last?.hiddenCoachReasoning || '教练暗线将在落子后显示。')}</small>`;
+  }
+
+  renderSeriesModalMarkup() {
+    const s = this.series;
+    if (!s || s.phase === 'IN_GAME') return '';
+    const tagA = esc(s.teams.A?.team_tag || 'A');
+    const nameA = esc(s.teams.A?.team_name || tagA);
+    const tagB = esc(s.teams.B?.team_tag || 'B');
+    const nameB = esc(s.teams.B?.team_name || tagB);
+    const headerTitle = `${esc(s.format)}${s.roundLabel ? ` · ${esc(s.roundLabel)}` : ''}｜${tagA} ${s.score.A} : ${s.score.B} ${tagB}`;
+
+    if (s.phase === 'COIN_TOSS') {
+      return `<div class="mc-submodal mc-series-modal" data-series-modal>
+        <div class="mc-submodal-card mc-series-card">
+          <div class="mc-submodal-head"><span>🪙 赛前抛硬币决定优先选边权 · ${headerTitle}</span></div>
+          <div class="mc-submodal-body">
+            <p>本场赛制为 <strong>${esc(s.format)}</strong>（率先赢下 <strong>${s.winsRequired}</strong> 小局获胜）。第 1 局开赛前由抛硬币决定哪一方优先选择红蓝方，后续小局按官方规则由<strong>上一局败方选边</strong>。</p>
+            <div class="mc-series-vs"><span><b>${tagA}</b> <small>${nameA}</small></span><em>VS</em><span><b>${tagB}</b> <small>${nameB}</small></span></div>
+          </div>
+          <div class="mc-submodal-foot">
+            <button type="button" class="mc-lock-btn is-gold-cta" id="mc-series-toss-btn">🪙 抛硬币决定第 1 局选边权</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    if (s.phase === 'SIDE_SELECT') {
+      const selectorTeam = s.teams[s.sideSelector];
+      const selectorTag = esc(selectorTeam?.team_tag || s.sideSelector);
+      const selectorName = esc(selectorTeam?.team_name || selectorTag);
+      const isAiSelector = s.controllers[s.sideSelector] !== 'HUMAN';
+      const reasonText = s.sideSelectReason === 'COIN_TOSS'
+        ? `🪙 抛硬币结果：<strong>${selectorTag}（${selectorName}）</strong> 赢得第 1 局优先选边权！`
+        : `⚔️ 败者选边规则：上一局败方 <strong>${selectorTag}（${selectorName}）</strong> 获得第 ${s.currentGame} 局优先选边权！`;
+      const eligibleSubs = s.sideSelectReason === 'LOSER_CHOICE' ? listEligibleBenchSubs(selectorTeam, this.settings?.currentDate || '') : [];
+      const subBarHtml = eligibleSubs.length
+        ? `<div class="mc-manual-skip-box"><small>🪑 <strong>败方局间同位置换人</strong>（${selectorTag} 替补席有 ${eligibleSubs.length} 名可用替补${isAiSelector ? '，点击 AI 决策时大模型也会自动评估是否启用替补' : ''}）：</small><div class="mc-manual-skip-row">${eligibleSubs.map((sub) => `<button type="button" class="mc-tool-btn" data-series-sub-idx="${sub.benchIndex}" ${this.aiSideBusy ? 'disabled' : ''}>⇅ 换上 ${esc(sub.ign)}（顶替 ${esc(sub.starterIgn)}）</button>`).join('')}</div></div>`
+        : '';
+      return `<div class="mc-submodal mc-series-modal" data-series-modal>
+        <div class="mc-submodal-card mc-series-card">
+          <div class="mc-submodal-head"><span>🎯 第 ${s.currentGame} 局选边${s.sideSelectReason === 'LOSER_CHOICE' ? '与局间换人' : ''} · ${headerTitle}</span></div>
+          <div class="mc-submodal-body">
+            <p>${reasonText}</p>
+            ${this.aiSideError ? `<p class="mc-error-strip" role="alert">${esc(this.aiSideError)}</p>` : ''}
+            ${s.lastSubstitutionNote ? `<p><small>🔄 最新换人：${esc(s.lastSubstitutionNote)}</small></p>` : ''}
+            ${subBarHtml}
+            <p><small>请为 <strong>${selectorTag}</strong> 选择第 ${s.currentGame} 局所在阵营（另一方自动进入对面阵营并立刻开启 BP）：</small></p>
+          </div>
+          <div class="mc-submodal-foot">
+            <button type="button" class="mc-lock-btn is-pick-ready" id="mc-series-pick-blue">🟦 ${selectorTag} 选蓝色方（先禁先选）</button>
+            <button type="button" class="mc-lock-btn" id="mc-series-pick-red">🟥 ${selectorTag} 选红色方（后手 Counter）</button>
+            ${isAiSelector ? `<button type="button" class="mc-tool-btn" id="mc-series-ai-side" ${this.aiSideBusy ? 'disabled' : ''}>${this.aiSideBusy ? '🤖 AI 教练思考选边/换人中…' : (eligibleSubs.length ? '🤖 由 AI 教练决策选边与换人' : '🤖 由 AI 教练自动选边')}</button>` : ''}
+          </div>
+        </div>
+      </div>`;
+    }
+
+    if (s.phase === 'SERIES_COMPLETE') {
+      const historyList = s.games.map((g) => `<li>第 ${g.gameNumber} 局：🟦 ${esc(g.blueTag)} vs 🟥 ${esc(g.redTag)} → <strong>${esc(g.winnerTag)} 胜</strong></li>`).join('');
+      return `<div class="mc-submodal mc-series-modal" data-series-modal>
+        <div class="mc-submodal-card mc-series-card">
+          <div class="mc-submodal-head"><span>🏆 系列赛已结算 · ${headerTitle}</span></div>
+          <div class="mc-submodal-body">
+            <h3>🏆 ${esc(s.winnerTag)} 以 ${esc(s.finalScore)} 赢得本场 ${esc(s.format)}！</h3>
+            <ol class="mc-series-games">${historyList}</ol>
+            ${s.matchId ? '<p><small>✅ 本场胜负已同步写入日历赛程与对应季后赛/冒泡赛对阵树。</small></p>' : ''}
+          </div>
+          <div class="mc-submodal-foot">
+            <button type="button" class="mc-tool-btn" id="mc-series-restart">🔄 再打一轮 ${esc(s.format)}</button>
+            <button type="button" class="mc-lock-btn is-gold-cta" id="mc-series-return-hub">📅 返回大厅 / 日历</button>
+          </div>
+        </div>
+      </div>`;
+    }
+    return '';
+  }
+
+  render() {
+    super.render();
+    if (!this.overlayEl) return;
+    const modalMarkup = this.renderSeriesModalMarkup();
+    if (modalMarkup) {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = modalMarkup;
+      if (wrap.firstElementChild) this.overlayEl.append(wrap.firstElementChild);
+      else this.overlayEl.insertAdjacentHTML('beforeend', modalMarkup);
+      this.bindSeriesModalEvents();
+    }
+  }
+
+  bindSeriesModalEvents() {
+    const root = this.overlayEl;
+    if (!root) return;
+    root.querySelector('#mc-series-toss-btn')?.addEventListener('click', () => this.runSeriesCoinToss());
+    root.querySelector('#mc-series-pick-blue')?.addEventListener('click', () => this.confirmSeriesSide('BLUE'));
+    root.querySelector('#mc-series-pick-red')?.addEventListener('click', () => this.confirmSeriesSide('RED'));
+    root.querySelectorAll('[data-series-sub-idx]').forEach((btn) => btn.addEventListener('click', () => {
+      if (!this.series || this.series.phase !== 'SIDE_SELECT' || this.aiSideBusy) return;
+      try {
+        applySeriesTeamSubstitution(this.series, this.series.sideSelector, Number(btn.dataset.seriesSubIdx), this.settings?.currentDate || '');
+        this.render();
+      } catch { /* ignore */ }
+    }));
+    root.querySelector('#mc-series-ai-side')?.addEventListener('click', () => {
+      this.runAISideSelection().catch(() => {});
+    });
+    root.querySelector('#mc-series-restart')?.addEventListener('click', () => {
+      const baseSettings = this.initialSeriesSettings || this.settings;
+      const baseOptions = this.initialSeriesOptions || {
+        matchId: this.series?.matchId,
+        roundLabel: this.series?.roundLabel,
+        format: this.series?.format || 'BO3',
+        bracketRef: this.series?.bracketRef,
+      };
+      this.start(baseSettings, this.currentStage, baseOptions);
+    });
+    root.querySelector('#mc-series-return-hub')?.addEventListener('click', () => {
+      this.close();
+      this.onReturn?.('calendar');
+    });
+  }
+
+  maybeRunOpponentTurn() {
+    if (!this.director) return;
+    return this.director.paused ? this.director.step() : this.director.advance();
+  }
+  executeEmergencyFallbackTurn() {
+    const director = this.director;
+    if (!director) return;
+    const wasPaused = director.paused;
+    director.pause();
+    Promise.resolve(director.step({ useLocal: true })).then(() => {
+      if (!wasPaused && this.director === director && !director.error) director.play();
+    });
+  }
+  runOpponentSwapResolution() { return this.director?.step(); }
+  handleTileClick(championId) {
+    this.inspectedChampId = championId;
+    if (this.isTurnHuman(getCurrentTurn(this.board)) && !this.aiBusy) {
+      toggleHoverSelection(this.board, championId);
+      if (this.isSoundEnabled()) playHoverSound();
+    }
+    this.render();
+  }
+  handleUserCommit() {
+    const turn = getCurrentTurn(this.board);
+    if (!this.isTurnHuman(turn) || this.aiBusy || this.board.pendingSelections.length !== turn.slots.length) return;
+    commitTurnAction(this.board, { championIds: [...this.board.pendingSelections], publicNote: this.board.pendingNote });
+    this.#syncCommitSound();
+    this.#syncBpBgm();
+    this.render();
+    this.director?.advance();
+  }
+  handleSwapClick(index, side) {
+    if (this.board.phase !== 'SWAP' || !this.canSwapSide(side)) return;
+    const key = `${side}:${index}`;
+    if (key === this.swapSourceIndex) this.swapSourceIndex = null;
+    else if (this.swapSourceIndex?.startsWith(`${side}:`)) {
+      swapSideChampions(this.board, side, Number(this.swapSourceIndex.split(':')[1]), index);
+      this.swapSourceIndex = null;
+    } else this.swapSourceIndex = key;
+    this.render();
+  }
+  handleFinishAndOpenExport() {
+    if (!this.canFinishSwap() || isSpectatorCricketMode(this.board)) return;
+    super.handleFinishAndOpenExport();
+    this.#syncBpBgm();
+  }
+
+  bindEvents() {
+    super.bindEvents();
+    const root = this.overlayEl;
+    if (!root) return;
+    root.querySelector('#mc-back-to-hub')?.addEventListener('click', () => { this.hide(); this.onReturn?.(); });
+    root.querySelector('#mc-stage-hide')?.addEventListener('click', () => this.hide());
+    root.querySelector('#mc-toggle-fullscreen')?.addEventListener('click', () => this.toggleFullscreen());
+    root.querySelector('#mc-toggle-native-clean')?.addEventListener('click', () => this.toggleNativeCleanMode());
+    root.querySelector('#mc-toggle-sound')?.addEventListener('click', () => this.toggleSoundEnabled());
+    root.querySelector('#mc-stage-again')?.addEventListener('click', () => this.start(this.settings, this.board.stagePool.stage));
+    root.querySelector('#mc-series-win-blue')?.addEventListener('click', () => this.finishSeriesGame('BLUE'));
+    root.querySelector('#mc-series-win-red')?.addEventListener('click', () => this.finishSeriesGame('RED'));
+    root.querySelector('#mc-duel-pause')?.addEventListener('click', () => this.director?.pause());
+    root.querySelector('#mc-duel-play')?.addEventListener('click', () => this.director?.play());
+    root.querySelector('#mc-duel-step')?.addEventListener('click', () => {
+      this.director?.pause();
+      this.director?.step();
+    });
+  }
+}

@@ -1,0 +1,2804 @@
+[
+  {
+    "id": "S6_SPRING_REG",
+    "season": "S6",
+    "year": 2016,
+    "order_in_season": 1,
+    "stage_name": "2016 春季常规赛",
+    "patch": "6.4",
+    "draft_rule": "6ban",
+    "series_default": "BO3",
+    "draw_script": "NONE_NATIVE_GROUP",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Gangplank",
+      "Lulu",
+      "Kalista"
+    ],
+    "landmark_notes": "经典6-Ban（16步）一阶段选人；雷霆领主/不灭之握时代；职业赛场盛行上下路主动换线速推塔；新英雄戏命师·烬已上线。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Gangplank",
+          "Fiora",
+          "Poppy",
+          "Nautilus"
+        ],
+        "T1": [
+          "Maokai",
+          "Malphite",
+          "Quinn",
+          "Graves",
+          "Trundle"
+        ],
+        "T2": [
+          "Rammus",
+          "Shen",
+          "Lissandra",
+          "Gnar"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Nidalee",
+          "Graves",
+          "Elise"
+        ],
+        "T1": [
+          "RekSai",
+          "LeeSin",
+          "Gragas",
+          "Kindred"
+        ],
+        "T2": [
+          "Olaf",
+          "Pantheon",
+          "Udyr"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Lulu",
+          "Corki",
+          "Viktor"
+        ],
+        "T1": [
+          "Leblanc",
+          "TwistedFate",
+          "Lissandra",
+          "Lux",
+          "Azir"
+        ],
+        "T2": [
+          "Zed",
+          "Ahri",
+          "Orianna",
+          "Varus"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kalista",
+          "Lucian",
+          "Corki"
+        ],
+        "T1": [
+          "Ezreal",
+          "Caitlyn",
+          "KogMaw",
+          "Sivir",
+          "Jhin"
+        ],
+        "T2": [
+          "Ashe",
+          "Tristana",
+          "Vayne"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Alistar",
+          "Braum",
+          "Thresh"
+        ],
+        "T1": [
+          "Trundle",
+          "Bard",
+          "Janna",
+          "Morgana"
+        ],
+        "T2": [
+          "TahmKench",
+          "Nautilus",
+          "Poppy"
+        ]
+      }
+    },
+    "patch_ordinal": 604
+  },
+  {
+    "id": "S6_SPRING_PO",
+    "season": "S6",
+    "year": 2016,
+    "order_in_season": 2,
+    "stage_name": "2016 春季季后赛",
+    "patch": "6.6",
+    "draft_rule": "6ban",
+    "series_default": "BO5",
+    "draw_script": "LPL_LCK_PLAYOFF_BRACKET",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Nidalee",
+      "Kalista",
+      "Ryze"
+    ],
+    "landmark_notes": "LPL季后赛采用AB组交叉冒泡制（第3名打异组第4名自带1:0默认领先！）；铸星龙王上线；冰拳日炎不灭肉艾克统治上路。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Ekko",
+          "Maokai",
+          "Poppy"
+        ],
+        "T1": [
+          "Graves",
+          "Trundle",
+          "Gangplank",
+          "Nautilus",
+          "Ryze"
+        ],
+        "T2": [
+          "Fiora",
+          "Lissandra",
+          "Kennen"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Nidalee",
+          "Kindred",
+          "Graves"
+        ],
+        "T1": [
+          "Gragas",
+          "Elise",
+          "RekSai",
+          "LeeSin"
+        ],
+        "T2": [
+          "Hecarim",
+          "Olaf"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Azir",
+          "Ryze",
+          "Lulu"
+        ],
+        "T1": [
+          "Leblanc",
+          "Lissandra",
+          "Corki",
+          "TwistedFate",
+          "Karma"
+        ],
+        "T2": [
+          "Varus",
+          "Orianna",
+          "AurelionSol",
+          "Zed"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kalista",
+          "Lucian",
+          "Sivir"
+        ],
+        "T1": [
+          "Ezreal",
+          "Jhin",
+          "Caitlyn",
+          "Twitch"
+        ],
+        "T2": [
+          "Ashe",
+          "Tristana",
+          "KogMaw"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Alistar",
+          "Braum",
+          "Trundle"
+        ],
+        "T1": [
+          "Bard",
+          "Thresh",
+          "Karma",
+          "TahmKench"
+        ],
+        "T2": [
+          "Morgana",
+          "Janna"
+        ]
+      }
+    },
+    "patch_ordinal": 606
+  },
+  {
+    "id": "S6_MSI",
+    "season": "S6",
+    "year": 2016,
+    "order_in_season": 3,
+    "stage_name": "2016 上海 MSI 季中冠军赛",
+    "patch": "6.8",
+    "draft_rule": "6ban",
+    "series_default": "BO5",
+    "draw_script": "MSI_BRACKET_AND_POOL1",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Nidalee",
+      "Ryze",
+      "Alistar"
+    ],
+    "landmark_notes": "6大赛区春冠双循环BO1取前四名（#1v#4，#2v#3），前四赛区获S6世界赛一号种子池；6.8重做群体无敌宝石上线；岩雀尚未发布。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Maokai",
+          "Ekko",
+          "Poppy"
+        ],
+        "T1": [
+          "Trundle",
+          "Ryze",
+          "Fizz",
+          "Fiora",
+          "Graves"
+        ],
+        "T2": [
+          "Nautilus",
+          "Gnar"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Kindred",
+          "Nidalee",
+          "Graves"
+        ],
+        "T1": [
+          "Elise",
+          "LeeSin",
+          "Gragas",
+          "RekSai"
+        ],
+        "T2": [
+          "Olaf"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Azir",
+          "Ryze",
+          "Leblanc"
+        ],
+        "T1": [
+          "Ekko",
+          "Lulu",
+          "Lissandra",
+          "AurelionSol",
+          "TwistedFate"
+        ],
+        "T2": [
+          "Zed",
+          "Karma",
+          "Orianna"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Lucian",
+          "Caitlyn",
+          "Sivir"
+        ],
+        "T1": [
+          "Ezreal",
+          "Kalista",
+          "Twitch",
+          "Jhin"
+        ],
+        "T2": [
+          "Ashe",
+          "Tristana"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Alistar",
+          "Braum",
+          "Bard"
+        ],
+        "T1": [
+          "Karma",
+          "Trundle",
+          "Soraka",
+          "Nami",
+          "Taric"
+        ],
+        "T2": [
+          "Thresh",
+          "Morgana",
+          "TahmKench"
+        ]
+      }
+    },
+    "patch_ordinal": 608
+  },
+  {
+    "id": "S6_SUMMER_REG",
+    "season": "S6",
+    "year": 2016,
+    "order_in_season": 4,
+    "stage_name": "2016 夏季常规赛",
+    "patch": "6.13",
+    "draft_rule": "6ban",
+    "series_default": "BO3",
+    "draw_script": "NONE_NATIVE_GROUP",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Vladimir",
+      "Swain",
+      "Ryze"
+    ],
+    "landmark_notes": "6.9年中法师大改全面实装（吸血鬼、蚂蚱、婕拉重塑，下路植物推线体系崛起，女枪辅助康特婕拉底层机制已就绪！）；6.10新英雄岩雀登场。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Irelia",
+          "Trundle",
+          "Shen",
+          "Swain"
+        ],
+        "T1": [
+          "Maokai",
+          "Fizz",
+          "Gnar",
+          "Jax",
+          "Rumble"
+        ],
+        "T2": [
+          "Ekko",
+          "Gangplank",
+          "Fiora"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "RekSai",
+          "Gragas",
+          "Nidalee",
+          "Elise"
+        ],
+        "T1": [
+          "Graves",
+          "Hecarim",
+          "Kindred",
+          "Khazix"
+        ],
+        "T2": [
+          "LeeSin",
+          "Olaf",
+          "Rengar"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Vladimir",
+          "Azir",
+          "Viktor",
+          "Malzahar"
+        ],
+        "T1": [
+          "Karma",
+          "Taliyah",
+          "Ryze",
+          "Leblanc",
+          "Cassiopeia"
+        ],
+        "T2": [
+          "TwistedFate",
+          "Lissandra",
+          "Varus"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Sivir",
+          "Jhin",
+          "Ashe",
+          "Caitlyn"
+        ],
+        "T1": [
+          "Lucian",
+          "Ezreal",
+          "Twitch"
+        ],
+        "T2": [
+          "KogMaw",
+          "Kalista",
+          "Vayne"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Karma",
+          "Braum",
+          "Nami",
+          "Zyra"
+        ],
+        "T1": [
+          "Bard",
+          "Alistar",
+          "Trundle",
+          "Taric"
+        ],
+        "T2": [
+          "Thresh",
+          "TahmKench",
+          "Soraka",
+          "MissFortune"
+        ]
+      }
+    },
+    "patch_ordinal": 613
+  },
+  {
+    "id": "S6_SUMMER_PO",
+    "season": "S6",
+    "year": 2016,
+    "order_in_season": 5,
+    "stage_name": "2016 夏季季后赛 & 选拔冒泡赛",
+    "patch": "6.15",
+    "draft_rule": "6ban",
+    "series_default": "BO5",
+    "draw_script": "SUMMER_PO_AND_WORLDS_GAUNTLET",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Vladimir",
+      "Taliyah",
+      "Gangplank"
+    ],
+    "landmark_notes": "【史诗机制转折 6.15】上中防御塔新增前5分钟铁壁减伤 + 一血塔额外赏金，彻底终结职业赛场上下换线，对线硬实力直接决定前15分钟经济！6.14开车瑞兹已上线。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Gnar",
+          "Gangplank",
+          "Ekko",
+          "Shen"
+        ],
+        "T1": [
+          "Irelia",
+          "Trundle",
+          "Lissandra",
+          "Rumble"
+        ],
+        "T2": [
+          "Maokai",
+          "Kennen",
+          "Fiora"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Gragas",
+          "RekSai",
+          "Elise"
+        ],
+        "T1": [
+          "Hecarim",
+          "Graves",
+          "Nidalee",
+          "Olaf"
+        ],
+        "T2": [
+          "LeeSin",
+          "Zac",
+          "Evelynn"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Taliyah",
+          "Vladimir",
+          "Malzahar"
+        ],
+        "T1": [
+          "Kassadin",
+          "Cassiopeia",
+          "Viktor",
+          "Leblanc",
+          "Karma"
+        ],
+        "T2": [
+          "Lissandra",
+          "Syndra",
+          "Ryze",
+          "TwistedFate"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Ashe",
+          "Jhin",
+          "Sivir"
+        ],
+        "T1": [
+          "Caitlyn",
+          "Ezreal",
+          "Twitch",
+          "KogMaw"
+        ],
+        "T2": [
+          "Lucian",
+          "Tristana"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "TahmKench",
+          "Braum",
+          "Trundle",
+          "Karma"
+        ],
+        "T1": [
+          "Bard",
+          "Taric",
+          "Nami",
+          "Alistar"
+        ],
+        "T2": [
+          "Thresh",
+          "Zyra",
+          "Shen"
+        ]
+      }
+    },
+    "patch_ordinal": 615
+  },
+  {
+    "id": "S6_WORLDS",
+    "season": "S6",
+    "year": 2016,
+    "order_in_season": 6,
+    "stage_name": "S6 全球总决赛（北美）",
+    "patch": "6.18",
+    "draft_rule": "6ban",
+    "series_default": "BO5",
+    "draw_script": "WORLDS_DRAW_AND_KNOCKOUT",
+    "event_disabled": [
+      "Yorick"
+    ],
+    "observed_nuclear_bans": [
+      "Nidalee",
+      "Syndra",
+      "AurelionSol"
+    ],
+    "landmark_notes": "6.18版本（重做约里克官方默认禁用；艾翁尚未上线）；16队无入围赛直接分4组；下路强线权（女警/烬/寒冰+婕拉/卡尔玛/娜美）夺一血塔，ROX女枪辅助破婕拉诞生于此版本！",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Jayce",
+          "Rumble",
+          "Kennen",
+          "Poppy"
+        ],
+        "T1": [
+          "Gnar",
+          "Irelia",
+          "Trundle",
+          "Ekko"
+        ],
+        "T2": [
+          "Kled",
+          "Olaf",
+          "Darius"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Nidalee",
+          "LeeSin",
+          "Olaf",
+          "Elise"
+        ],
+        "T1": [
+          "RekSai",
+          "Skarner",
+          "Zac",
+          "Graves"
+        ],
+        "T2": [
+          "Hecarim",
+          "Evelynn"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Syndra",
+          "Ryze",
+          "Cassiopeia",
+          "Viktor"
+        ],
+        "T1": [
+          "Vladimir",
+          "AurelionSol",
+          "Orianna",
+          "Malzahar",
+          "Karma"
+        ],
+        "T2": [
+          "Jayce",
+          "Varus",
+          "Zilean"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Jhin",
+          "Caitlyn",
+          "Ezreal"
+        ],
+        "T1": [
+          "Ashe",
+          "Sivir",
+          "Lucian"
+        ],
+        "T2": [
+          "Tristana",
+          "Vayne"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Karma",
+          "Zyra",
+          "Nami"
+        ],
+        "T1": [
+          "Alistar",
+          "Braum",
+          "TahmKench",
+          "MissFortune"
+        ],
+        "T2": [
+          "Bard",
+          "Brand",
+          "Trundle"
+        ]
+      }
+    },
+    "patch_ordinal": 618
+  },
+  {
+    "id": "S7_SPRING_REG",
+    "season": "S7",
+    "year": 2017,
+    "order_in_season": 1,
+    "stage_name": "2017 春季常规赛",
+    "patch": "7.4",
+    "draft_rule": "10ban",
+    "series_default": "BO3",
+    "draw_script": "NONE_NATIVE_GROUP",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Camille",
+      "Leblanc",
+      "Rengar"
+    ],
+    "landmark_notes": "【正式进入10-Ban两阶段蛇形时代（二轮红方先禁先选）】！6.22刺客重做妖姬、游泳Q狮子狗与新英雄青钢影形成著名的“红方铁三Ban”；穿甲韦鲁斯/烬统治下路；7.2香炉已暗中获吸血加强（可提前半年跨时代开发香炉怪！）。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Camille",
+          "Maokai",
+          "Shen",
+          "Nautilus"
+        ],
+        "T1": [
+          "Rumble",
+          "Jayce",
+          "Poppy",
+          "Renekton"
+        ],
+        "T2": [
+          "Fiora",
+          "Gangplank",
+          "Gragas",
+          "Kled"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Rengar",
+          "Khazix",
+          "Graves",
+          "Ivern"
+        ],
+        "T1": [
+          "LeeSin",
+          "Elise",
+          "RekSai"
+        ],
+        "T2": [
+          "Olaf",
+          "Zac",
+          "Nocturne"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Leblanc",
+          "Ryze",
+          "Syndra",
+          "Cassiopeia"
+        ],
+        "T1": [
+          "Corki",
+          "Orianna",
+          "Jayce",
+          "Katarina",
+          "Taliyah"
+        ],
+        "T2": [
+          "Talon",
+          "Zed",
+          "Ekko",
+          "Vladimir"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Varus",
+          "Jhin",
+          "Ashe"
+        ],
+        "T1": [
+          "Ezreal",
+          "Caitlyn",
+          "Sivir"
+        ],
+        "T2": [
+          "Ziggs",
+          "KogMaw",
+          "Kalista"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Malzahar",
+          "Zyra",
+          "Karma",
+          "MissFortune"
+        ],
+        "T1": [
+          "Lulu",
+          "TahmKench",
+          "Nami",
+          "Thresh"
+        ],
+        "T2": [
+          "Braum",
+          "Bard",
+          "Janna"
+        ]
+      }
+    },
+    "patch_ordinal": 704
+  },
+  {
+    "id": "S7_SPRING_PO",
+    "season": "S7",
+    "year": 2017,
+    "order_in_season": 2,
+    "stage_name": "2017 春季季后赛",
+    "patch": "7.7",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "LPL_LCK_PLAYOFF_BRACKET",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Leblanc",
+      "Camille",
+      "Lulu"
+    ],
+    "landmark_notes": "7.6正义巨像加里奥重做上线（解锁半图英雄登场支援体系！）；破败王者之刃加强带动卢锡安、寒冰、大嘴回暖；LPL季后赛R1仍保留第3名1:0领先优势。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Kennen",
+          "Rumble",
+          "Shen",
+          "Gragas"
+        ],
+        "T1": [
+          "Nautilus",
+          "Camille",
+          "Renekton",
+          "Galio",
+          "Fizz"
+        ],
+        "T2": [
+          "Kled",
+          "Fiora",
+          "Jayce"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Graves",
+          "LeeSin",
+          "Elise",
+          "Ivern"
+        ],
+        "T1": [
+          "Rengar",
+          "Khazix",
+          "Olaf"
+        ],
+        "T2": [
+          "Gragas",
+          "Nunu"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Leblanc",
+          "Syndra",
+          "Orianna",
+          "Ahri"
+        ],
+        "T1": [
+          "Taliyah",
+          "Vladimir",
+          "Fizz",
+          "Talon",
+          "Karma"
+        ],
+        "T2": [
+          "Ryze",
+          "Kassadin",
+          "Lucian",
+          "Ekko"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Ashe",
+          "Lucian",
+          "Ezreal",
+          "Caitlyn"
+        ],
+        "T1": [
+          "Varus",
+          "KogMaw",
+          "Twitch",
+          "Kalista"
+        ],
+        "T2": [
+          "Jhin",
+          "Tristana"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Lulu",
+          "Karma",
+          "Malzahar"
+        ],
+        "T1": [
+          "Nami",
+          "TahmKench",
+          "Zyra",
+          "Thresh"
+        ],
+        "T2": [
+          "Braum",
+          "Bard"
+        ]
+      }
+    },
+    "patch_ordinal": 707
+  },
+  {
+    "id": "S7_MSI",
+    "season": "S7",
+    "year": 2017,
+    "order_in_season": 3,
+    "stage_name": "2017 巴西 MSI 季中冠军赛",
+    "patch": "7.8",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "MSI_BRACKET_AND_POOL1",
+    "event_disabled": [
+      "Xayah",
+      "Rakan"
+    ],
+    "observed_nuclear_bans": [
+      "Leblanc",
+      "Lulu",
+      "Ivern"
+    ],
+    "landmark_notes": "【防串台重点】霞、洛虽在7.8客户端上线，但在本届MSI官方全局禁用！首次引入MSI入围赛；WE兮夜中单卢锡安单杀Faker、GAM Levi五分钟6级梦魇名震赛场。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Fizz",
+          "Galio",
+          "Shen",
+          "Gragas"
+        ],
+        "T1": [
+          "Rumble",
+          "Kennen",
+          "Fiora",
+          "Jayce"
+        ],
+        "T2": [
+          "Kled",
+          "Camille",
+          "Nautilus"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "LeeSin",
+          "Ivern",
+          "Graves",
+          "Elise"
+        ],
+        "T1": [
+          "Olaf",
+          "Khazix",
+          "Nunu"
+        ],
+        "T2": [
+          "Nocturne",
+          "Gragas"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Leblanc",
+          "Syndra",
+          "Orianna",
+          "Karma"
+        ],
+        "T1": [
+          "Ahri",
+          "Fizz",
+          "Taliyah",
+          "Lucian",
+          "Viktor"
+        ],
+        "T2": [
+          "Jayce",
+          "Ryze",
+          "Cassiopeia"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Ashe",
+          "Caitlyn",
+          "Varus"
+        ],
+        "T1": [
+          "Twitch",
+          "Ezreal",
+          "KogMaw",
+          "Kalista"
+        ],
+        "T2": [
+          "Lucian",
+          "Jhin",
+          "Ziggs"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Lulu",
+          "Karma",
+          "TahmKench"
+        ],
+        "T1": [
+          "Thresh",
+          "Zyra",
+          "Braum",
+          "Nami"
+        ],
+        "T2": [
+          "Malzahar",
+          "Bard",
+          "Janna"
+        ]
+      }
+    },
+    "patch_ordinal": 708
+  },
+  {
+    "id": "S7_SUMMER_REG",
+    "season": "S7",
+    "year": 2017,
+    "order_in_season": 4,
+    "stage_name": "2017 夏季常规赛 & 高雄洲际赛",
+    "patch": "7.13",
+    "draft_rule": "10ban",
+    "series_default": "BO3",
+    "draw_script": "NONE_NATIVE_GROUP",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Zac",
+      "Caitlyn",
+      "Kalista"
+    ],
+    "landmark_notes": "霞洛正式解禁登场；7.9坦克大改（猪妹、大树、打包大招扎克）实装；首届亚洲洲际系列赛开启（LPL四大教练合议盲选接力BO5击败LCK夺冠！皇子加里奥克烈冲阵盛行）。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "JarvanIV",
+          "Renekton",
+          "Galio",
+          "Kled"
+        ],
+        "T1": [
+          "Gnar",
+          "Rumble",
+          "Gragas",
+          "Shen",
+          "Fiora"
+        ],
+        "T2": [
+          "Camille",
+          "Kennen",
+          "Jax"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Zac",
+          "Elise",
+          "LeeSin",
+          "RekSai"
+        ],
+        "T1": [
+          "Gragas",
+          "Sejuani",
+          "Khazix"
+        ],
+        "T2": [
+          "Ivern",
+          "Olaf"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Galio",
+          "Syndra",
+          "Taliyah",
+          "Corki"
+        ],
+        "T1": [
+          "Orianna",
+          "Cassiopeia",
+          "Lucian",
+          "Leblanc",
+          "Karma"
+        ],
+        "T2": [
+          "Kassadin",
+          "Vladimir",
+          "Malzahar"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Caitlyn",
+          "Kalista",
+          "Xayah",
+          "Varus"
+        ],
+        "T1": [
+          "Ashe",
+          "Tristana",
+          "KogMaw",
+          "Twitch"
+        ],
+        "T2": [
+          "Jhin",
+          "Sivir"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Thresh",
+          "Rakan",
+          "Braum",
+          "TahmKench"
+        ],
+        "T1": [
+          "Blitzcrank",
+          "Lulu",
+          "Karma",
+          "Alistar"
+        ],
+        "T2": [
+          "Zyra",
+          "Bard",
+          "Janna"
+        ]
+      }
+    },
+    "patch_ordinal": 713
+  },
+  {
+    "id": "S7_SUMMER_PO",
+    "season": "S7",
+    "year": 2017,
+    "order_in_season": 5,
+    "stage_name": "2017 夏季季后赛 & 选拔冒泡赛",
+    "patch": "7.16",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "SUMMER_PO_AND_WORLDS_GAUNTLET",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Kalista",
+      "Zac",
+      "JarvanIV"
+    ],
+    "landmark_notes": "炽热香炉开始全面统治下路；石像鬼板甲大虫子一口秒C；7.15重做散弹膝盖厄加特与7.14凯隐上线；LPL已取消降级制度，三号种子需准备打世界赛入围赛。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Chogath",
+          "Maokai",
+          "JarvanIV",
+          "Gnar"
+        ],
+        "T1": [
+          "Shen",
+          "Renekton",
+          "Rumble",
+          "Camille"
+        ],
+        "T2": [
+          "Kled",
+          "Jax",
+          "Jayce",
+          "Urgot"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Sejuani",
+          "Gragas",
+          "Zac",
+          "JarvanIV"
+        ],
+        "T1": [
+          "Maokai",
+          "RekSai",
+          "Elise",
+          "Kayn"
+        ],
+        "T2": [
+          "Khazix",
+          "LeeSin"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Orianna",
+          "Syndra",
+          "Lucian",
+          "Galio"
+        ],
+        "T1": [
+          "Corki",
+          "Taliyah",
+          "Cassiopeia",
+          "Leblanc"
+        ],
+        "T2": [
+          "Kassadin",
+          "Karma",
+          "Ekko"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kalista",
+          "Tristana",
+          "Xayah",
+          "KogMaw"
+        ],
+        "T1": [
+          "Twitch",
+          "Varus",
+          "Sivir"
+        ],
+        "T2": [
+          "Ashe",
+          "Caitlyn",
+          "Vayne"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Janna",
+          "Lulu",
+          "Rakan",
+          "Alistar"
+        ],
+        "T1": [
+          "Thresh",
+          "TahmKench",
+          "Taric",
+          "Braum"
+        ],
+        "T2": [
+          "Karma",
+          "Blitzcrank",
+          "Morgana"
+        ]
+      }
+    },
+    "patch_ordinal": 716
+  },
+  {
+    "id": "S7_WORLDS",
+    "season": "S7",
+    "year": 2017,
+    "order_in_season": 6,
+    "stage_name": "S7 全球总决赛（中国鸟巢）",
+    "patch": "7.18",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "WORLDS_DRAW_AND_KNOCKOUT",
+    "event_disabled": [
+      "Ornn"
+    ],
+    "observed_nuclear_bans": [
+      "Kalista",
+      "Janna",
+      "Sejuani"
+    ],
+    "landmark_notes": "【终极香炉怪版本 7.18】ADC出门圣物之盾保软辅速裸香炉；奥恩（7.17上线）在本届世界赛规则书明文全局禁用！卡莉丝塔正赛红方100%必Ban级威慑；MSF曾用战争热诚日女强破香炉！",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Chogath",
+          "Shen",
+          "Maokai",
+          "Jayce"
+        ],
+        "T1": [
+          "Gnar",
+          "JarvanIV",
+          "Trundle",
+          "Galio"
+        ],
+        "T2": [
+          "Camille",
+          "Rumble",
+          "Yasuo",
+          "Nasus"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Sejuani",
+          "JarvanIV",
+          "Gragas"
+        ],
+        "T1": [
+          "RekSai",
+          "Ezreal",
+          "Khazix",
+          "Elise"
+        ],
+        "T2": [
+          "Nocturne",
+          "LeeSin",
+          "Ivern"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Galio",
+          "Ryze",
+          "Orianna",
+          "Syndra"
+        ],
+        "T1": [
+          "Taliyah",
+          "Corki",
+          "Cassiopeia",
+          "Malzahar",
+          "Leblanc"
+        ],
+        "T2": [
+          "Kassadin",
+          "Lucian",
+          "Fizz",
+          "Karma"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kalista",
+          "Tristana",
+          "Xayah",
+          "Varus"
+        ],
+        "T1": [
+          "KogMaw",
+          "Twitch",
+          "Caitlyn"
+        ],
+        "T2": [
+          "Vayne",
+          "Sivir",
+          "Ashe"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Janna",
+          "Lulu",
+          "Rakan",
+          "Taric"
+        ],
+        "T1": [
+          "Karma",
+          "Soraka",
+          "Alistar",
+          "TahmKench"
+        ],
+        "T2": [
+          "Leona",
+          "Blitzcrank",
+          "Thresh",
+          "Braum"
+        ]
+      }
+    },
+    "patch_ordinal": 718
+  },
+  {
+    "id": "S8_SPRING_REG",
+    "season": "S8",
+    "year": 2018,
+    "order_in_season": 1,
+    "stage_name": "2018 春季常规赛",
+    "patch": "8.4",
+    "draft_rule": "10ban",
+    "series_default": "BO3",
+    "draw_script": "NONE_NATIVE_GROUP",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Zoe",
+      "Kalista",
+      "Gangplank"
+    ],
+    "landmark_notes": "新符文重铸元年（行窃预兆偷钱、秒表联盟、启封的秘籍）；【8.4重大变革】正式删除绿色追踪者打野刀，韩式全图视野运营瓦解，同时号令之旗魔免大龙炮车肆虐；新英雄佐伊、奥恩、重做乌鸦登场；LPL开启14队东西部分区。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Gangplank",
+          "Camille",
+          "Ornn",
+          "Sion"
+        ],
+        "T1": [
+          "Gnar",
+          "Vladimir",
+          "Chogath",
+          "Fiora"
+        ],
+        "T2": [
+          "Swain",
+          "Shen",
+          "Jayce",
+          "Maokai"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Sejuani",
+          "Zac",
+          "Skarner",
+          "JarvanIV"
+        ],
+        "T1": [
+          "Khazix",
+          "Olaf",
+          "Jax",
+          "Rengar"
+        ],
+        "T2": [
+          "LeeSin",
+          "Camille",
+          "Evelynn"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Zoe",
+          "Ryze",
+          "Azir",
+          "Galio"
+        ],
+        "T1": [
+          "Taliyah",
+          "Orianna",
+          "Swain",
+          "Cassiopeia",
+          "Sion"
+        ],
+        "T2": [
+          "Corki",
+          "Kassadin",
+          "Malzahar",
+          "Vladimir"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kalista",
+          "Varus",
+          "Xayah",
+          "Ezreal"
+        ],
+        "T1": [
+          "Caitlyn",
+          "Tristana",
+          "KogMaw"
+        ],
+        "T2": [
+          "Sivir",
+          "Ashe",
+          "Jhin"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Braum",
+          "TahmKench",
+          "Alistar",
+          "Rakan"
+        ],
+        "T1": [
+          "Taric",
+          "Shen",
+          "Janna",
+          "Thresh"
+        ],
+        "T2": [
+          "Lulu",
+          "Morgana",
+          "Leona"
+        ]
+      }
+    },
+    "patch_ordinal": 804
+  },
+  {
+    "id": "S8_SPRING_PO",
+    "season": "S8",
+    "year": 2018,
+    "order_in_season": 2,
+    "stage_name": "2018 春季季后赛",
+    "patch": "8.6",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "LPL_LCK_PLAYOFF_BRACKET",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Swain",
+      "Kaisa",
+      "Olaf"
+    ],
+    "landmark_notes": "8.5新英雄虚空之女·卡莎上线即巅峰！8.6新增核心战士符文【征服者】；LPL东西部前四交叉冒泡BO5（第3名打异部第4名仍自带1:0领先）。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Ornn",
+          "Sion",
+          "Gangplank",
+          "Swain"
+        ],
+        "T1": [
+          "Camille",
+          "Vladimir",
+          "Shen",
+          "Chogath",
+          "Fiora"
+        ],
+        "T2": [
+          "Gnar",
+          "Darius",
+          "Rumble"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Olaf",
+          "Trundle",
+          "Skarner",
+          "Sejuani"
+        ],
+        "T1": [
+          "Zac",
+          "Khazix",
+          "Nocturne",
+          "Gragas"
+        ],
+        "T2": [
+          "Camille",
+          "LeeSin",
+          "RekSai"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Swain",
+          "Ryze",
+          "Azir",
+          "Cassiopeia"
+        ],
+        "T1": [
+          "Karma",
+          "Galio",
+          "Taliyah",
+          "Zoe",
+          "Orianna"
+        ],
+        "T2": [
+          "Sion",
+          "Anivia",
+          "Vladimir"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kaisa",
+          "Xayah",
+          "Varus",
+          "Caitlyn"
+        ],
+        "T1": [
+          "KogMaw",
+          "Ezreal",
+          "Jhin",
+          "Ashe"
+        ],
+        "T2": [
+          "Tristana",
+          "Kalista"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "TahmKench",
+          "Braum",
+          "Rakan",
+          "Morgana"
+        ],
+        "T1": [
+          "Thresh",
+          "Alistar",
+          "Janna",
+          "Shen"
+        ],
+        "T2": [
+          "Karma",
+          "Lulu",
+          "Taric"
+        ]
+      }
+    },
+    "patch_ordinal": 806
+  },
+  {
+    "id": "S8_MSI",
+    "season": "S8",
+    "year": 2018,
+    "order_in_season": 3,
+    "stage_name": "2018 巴黎 MSI 季中冠军赛",
+    "patch": "8.8",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "MSI_BRACKET_AND_POOL1",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Kaisa",
+      "Rakan",
+      "Irelia"
+    ],
+    "landmark_notes": "【MSI新规】小组第一首次拥有在半决赛主动挑选第3或第4名的权利！8.7重做比翼双刀刀妹与8.8回调瞬发妖姬登场；双女神泪魔切大天使EZ、卡莎与Letme羊来奥恩统治赛场。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Ornn",
+          "Camille",
+          "Vladimir",
+          "Gangplank"
+        ],
+        "T1": [
+          "Sion",
+          "Chogath",
+          "Shen",
+          "Yasuo"
+        ],
+        "T2": [
+          "Irelia",
+          "Gnar",
+          "Illaoi"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Graves",
+          "Trundle",
+          "Olaf",
+          "Skarner"
+        ],
+        "T1": [
+          "Khazix",
+          "Zac",
+          "Sejuani"
+        ],
+        "T2": [
+          "LeeSin",
+          "Camille"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Irelia",
+          "Zoe",
+          "Taliyah",
+          "Vladimir"
+        ],
+        "T1": [
+          "Karma",
+          "Swain",
+          "Sion",
+          "Ryze",
+          "Yasuo",
+          "Leblanc"
+        ],
+        "T2": [
+          "Malzahar",
+          "Galio",
+          "Corki"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kaisa",
+          "Ezreal",
+          "KogMaw",
+          "Xayah"
+        ],
+        "T1": [
+          "Caitlyn",
+          "Varus",
+          "Jhin"
+        ],
+        "T2": [
+          "Ashe",
+          "Sivir",
+          "Tristana"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Rakan",
+          "TahmKench",
+          "Morgana",
+          "Braum"
+        ],
+        "T1": [
+          "Janna",
+          "Soraka",
+          "Karma",
+          "Alistar"
+        ],
+        "T2": [
+          "Shen",
+          "Taric",
+          "Thresh"
+        ]
+      }
+    },
+    "patch_ordinal": 808
+  },
+  {
+    "id": "S8_SUMMER_REG",
+    "season": "S8",
+    "year": 2018,
+    "order_in_season": 4,
+    "stage_name": "2018 夏季常规赛 & 大连洲际赛",
+    "patch": "8.13",
+    "draft_rule": "10ban",
+    "series_default": "BO3",
+    "draw_script": "NONE_NATIVE_GROUP",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Taliyah",
+      "Aatrox",
+      "Zoe"
+    ],
+    "landmark_notes": "【8.11下路地震版本】传统暴击ADC集体崩盘，法核下路（吸血鬼、乌鸦、铁男、亚索、大头）与宝石剑圣/男枪布隆【野核漏斗】横行（8.14才加补刀惩罚！）；8.11派克与8.13重做天神下凡剑魔上线；洲际赛Doinb中单克烈名场面。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Aatrox",
+          "DrMundo",
+          "Darius",
+          "Gangplank"
+        ],
+        "T1": [
+          "Camille",
+          "Ornn",
+          "Kennen",
+          "Rumble"
+        ],
+        "T2": [
+          "Jayce",
+          "Gnar",
+          "Singed"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Taliyah",
+          "Nocturne",
+          "Camille",
+          "Trundle"
+        ],
+        "T1": [
+          "Kindred",
+          "Graves",
+          "XinZhao",
+          "Sejuani"
+        ],
+        "T2": [
+          "MasterYi",
+          "Karthus",
+          "Nunu"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Zoe",
+          "Irelia",
+          "Talon",
+          "Yasuo"
+        ],
+        "T1": [
+          "Galio",
+          "Kled",
+          "Lulu",
+          "Taric",
+          "Leblanc"
+        ],
+        "T2": [
+          "Braum",
+          "Orianna",
+          "Syndra"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Swain",
+          "Vladimir",
+          "Lucian",
+          "Kaisa"
+        ],
+        "T1": [
+          "Ezreal",
+          "Heimerdinger",
+          "Yasuo",
+          "Xayah",
+          "Mordekaiser"
+        ],
+        "T2": [
+          "Varus",
+          "Draven",
+          "Darius"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Rakan",
+          "Shen",
+          "Alistar",
+          "Morgana"
+        ],
+        "T1": [
+          "Pyke",
+          "Fiddlesticks",
+          "TahmKench",
+          "Ornn"
+        ],
+        "T2": [
+          "Gragas",
+          "Braum",
+          "Soraka"
+        ]
+      }
+    },
+    "patch_ordinal": 813
+  },
+  {
+    "id": "S8_SUMMER_PO",
+    "season": "S8",
+    "year": 2018,
+    "order_in_season": 5,
+    "stage_name": "2018 夏季季后赛 & 选拔冒泡赛",
+    "patch": "8.16",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "SUMMER_PO_AND_WORLDS_GAUNTLET",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Akali",
+      "Aatrox",
+      "Ryze"
+    ],
+    "landmark_notes": "8.14【野怪猎人】补刀惩罚实装终结野核漏斗；8.15重做霞阵真隐身阿卡丽登场！暴击装回调使卡莎、霞、韦鲁斯重夺下路主导权，与中上重装刺客形成冲阵对抗。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Aatrox",
+          "Urgot",
+          "Ornn",
+          "Gangplank"
+        ],
+        "T1": [
+          "Camille",
+          "Chogath",
+          "Ryze",
+          "Kennen"
+        ],
+        "T2": [
+          "Sion",
+          "Jax",
+          "Fiora",
+          "Hecarim"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Gragas",
+          "Olaf",
+          "Kindred",
+          "Camille"
+        ],
+        "T1": [
+          "Trundle",
+          "Sejuani",
+          "Nocturne",
+          "XinZhao"
+        ],
+        "T2": [
+          "LeeSin",
+          "Taliyah"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Akali",
+          "Irelia",
+          "Ryze",
+          "Zoe"
+        ],
+        "T1": [
+          "Leblanc",
+          "Galio",
+          "Syndra",
+          "Cassiopeia",
+          "Malzahar"
+        ],
+        "T2": [
+          "Orianna",
+          "Velkoz",
+          "Lissandra"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kaisa",
+          "Varus",
+          "Xayah"
+        ],
+        "T1": [
+          "Ashe",
+          "Ezreal",
+          "Jhin",
+          "Tristana"
+        ],
+        "T2": [
+          "Twitch",
+          "Sivir",
+          "Vayne"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Alistar",
+          "Braum",
+          "TahmKench",
+          "Rakan"
+        ],
+        "T1": [
+          "Shen",
+          "Leona",
+          "Galio",
+          "Morgana"
+        ],
+        "T2": [
+          "Pyke",
+          "Thresh"
+        ]
+      }
+    },
+    "patch_ordinal": 816
+  },
+  {
+    "id": "S8_WORLDS",
+    "season": "S8",
+    "year": 2018,
+    "order_in_season": 6,
+    "stage_name": "S8 全球总决赛（仁川登峰造极）",
+    "patch": "8.19",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "WORLDS_DRAW_AND_KNOCKOUT",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Aatrox",
+      "Akali",
+      "Urgot"
+    ],
+    "landmark_notes": "【个人操作与中上打架巅峰版本 8.19】剑魔（带复活）、厄加特、刀妹（带缴械减魔伤）、阿卡丽（防塔真隐身）、妖姬、杰斯主宰单人线；偷钱冰拳维克托后期开发康特重装上单；大发明家成G2绝活核弹。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Aatrox",
+          "Urgot",
+          "Irelia",
+          "Viktor"
+        ],
+        "T1": [
+          "Sion",
+          "Ornn",
+          "Jayce",
+          "Akali",
+          "Shen"
+        ],
+        "T2": [
+          "Fiora",
+          "Hecarim",
+          "Camille",
+          "Kennen"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "XinZhao",
+          "Camille",
+          "Nocturne",
+          "Taliyah"
+        ],
+        "T1": [
+          "LeeSin",
+          "Gragas",
+          "Olaf",
+          "Kindred"
+        ],
+        "T2": [
+          "JarvanIV",
+          "Zac",
+          "Elise"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Leblanc",
+          "Akali",
+          "Irelia",
+          "Syndra"
+        ],
+        "T1": [
+          "Lissandra",
+          "Ryze",
+          "Galio",
+          "Swain",
+          "Zoe"
+        ],
+        "T2": [
+          "Jayce",
+          "Azir",
+          "Ekko",
+          "Heimerdinger"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kaisa",
+          "Xayah",
+          "Sivir"
+        ],
+        "T1": [
+          "Lucian",
+          "Tristana",
+          "Varus",
+          "Heimerdinger"
+        ],
+        "T2": [
+          "Draven",
+          "Ezreal",
+          "Jhin"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Alistar",
+          "Rakan",
+          "Leona",
+          "Braum"
+        ],
+        "T1": [
+          "Thresh",
+          "TahmKench",
+          "Shen",
+          "Gragas"
+        ],
+        "T2": [
+          "Pyke",
+          "Nautilus",
+          "Janna"
+        ]
+      }
+    },
+    "patch_ordinal": 819
+  },
+  {
+    "id": "S9_SPRING_REG",
+    "season": "S9",
+    "year": 2019,
+    "order_in_season": 1,
+    "stage_name": "2019 春季常规赛",
+    "patch": "9.4",
+    "draft_rule": "10ban",
+    "series_default": "BO3",
+    "draw_script": "NONE_NATIVE_GROUP",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Lucian",
+      "Lissandra",
+      "Sylas"
+    ],
+    "landmark_notes": "【8.23防御塔五层镀层实装】前期线权吃镀层滚雪球价值飙升；9.2偷大招塞拉斯与妮蔻登场；9.3正式砍掉青钢影打野眩晕、刀妹缴械与阿卡丽防塔隐身；LPL进入16队不分组单循环时代。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Jayce",
+          "Sion",
+          "Yorick",
+          "Urgot"
+        ],
+        "T1": [
+          "Vladimir",
+          "Sylas",
+          "Aatrox",
+          "Kennen",
+          "Viktor"
+        ],
+        "T2": [
+          "Riven",
+          "Jax",
+          "Karma",
+          "Neeko"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "LeeSin",
+          "RekSai",
+          "JarvanIV",
+          "Olaf"
+        ],
+        "T1": [
+          "Gragas",
+          "XinZhao",
+          "Karthus",
+          "Elise"
+        ],
+        "T2": [
+          "Nocturne",
+          "Sejuani",
+          "Khazix"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Lissandra",
+          "Zoe",
+          "Leblanc",
+          "Sylas"
+        ],
+        "T1": [
+          "Ryze",
+          "Syndra",
+          "Galio",
+          "Akali",
+          "Yasuo"
+        ],
+        "T2": [
+          "Corki",
+          "Cassiopeia",
+          "Irelia"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Lucian",
+          "Ezreal",
+          "Kaisa"
+        ],
+        "T1": [
+          "Kalista",
+          "Sivir",
+          "Vayne",
+          "Varus"
+        ],
+        "T2": [
+          "Xayah",
+          "Draven",
+          "Ashe",
+          "Sona"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Galio",
+          "Braum",
+          "Alistar",
+          "TahmKench"
+        ],
+        "T1": [
+          "Thresh",
+          "Rakan",
+          "Nautilus",
+          "Morgana"
+        ],
+        "T2": [
+          "Taric",
+          "Shen",
+          "Gragas"
+        ]
+      }
+    },
+    "patch_ordinal": 904
+  },
+  {
+    "id": "S9_SPRING_PO",
+    "season": "S9",
+    "year": 2019,
+    "order_in_season": 2,
+    "stage_name": "2019 春季季后赛",
+    "patch": "9.6",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "LPL_LCK_PLAYOFF_BRACKET",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Sylas",
+      "Jayce",
+      "Kalista"
+    ],
+    "landmark_notes": "9.5登神长阶新版天使上线；攻速流破败飓风妮蔻上单与【琴女+宝石】下路偷钱永动机体系席卷季后赛；LPL前8名双半区阶梯BO5（取消首轮1:0让分，全部实打）。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Jayce",
+          "Ryze",
+          "Sylas",
+          "Kennen"
+        ],
+        "T1": [
+          "Hecarim",
+          "Vladimir",
+          "Kayle",
+          "Neeko",
+          "Gangplank"
+        ],
+        "T2": [
+          "Irelia",
+          "Sion",
+          "Chogath",
+          "Swain"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "RekSai",
+          "JarvanIV",
+          "Hecarim",
+          "LeeSin"
+        ],
+        "T1": [
+          "Gragas",
+          "Kindred",
+          "Elise",
+          "Olaf"
+        ],
+        "T2": [
+          "Karthus",
+          "Skarner"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Ryze",
+          "Zoe",
+          "Lissandra",
+          "Sylas"
+        ],
+        "T1": [
+          "Leblanc",
+          "Akali",
+          "Corki",
+          "Orianna",
+          "Syndra"
+        ],
+        "T2": [
+          "Morgana",
+          "Irelia",
+          "Nautilus"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kalista",
+          "Varus",
+          "Lucian",
+          "Sona"
+        ],
+        "T1": [
+          "Vayne",
+          "Kaisa",
+          "Ezreal",
+          "Xayah"
+        ],
+        "T2": [
+          "Ashe",
+          "Draven",
+          "Tristana"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Galio",
+          "TahmKench",
+          "Braum",
+          "Taric"
+        ],
+        "T1": [
+          "Alistar",
+          "Nautilus",
+          "Thresh",
+          "Morgana"
+        ],
+        "T2": [
+          "Rakan",
+          "Shen"
+        ]
+      }
+    },
+    "patch_ordinal": 906
+  },
+  {
+    "id": "S9_MSI",
+    "season": "S9",
+    "year": 2019,
+    "order_in_season": 3,
+    "stage_name": "2019 河内/台北 MSI 季中冠军赛",
+    "patch": "9.8",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "MSI_BRACKET_AND_POOL1",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Sylas",
+      "Jayce",
+      "RekSai"
+    ],
+    "landmark_notes": "塞拉斯创下MSI正赛100% BP率！G2展现极致艺术摇摆（上单/中单/辅助三摇摆派克、法核下路）；9.8仍是剑魔无条件开R复活最后一舞；魔法猫咪·悠米（9.10）尚未上线！",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Sylas",
+          "Jayce",
+          "Akali",
+          "Ryze"
+        ],
+        "T1": [
+          "Irelia",
+          "Kennen",
+          "Vladimir",
+          "Pyke",
+          "Neeko",
+          "Aatrox"
+        ],
+        "T2": [
+          "Gangplank",
+          "Hecarim",
+          "Viktor"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "RekSai",
+          "JarvanIV",
+          "LeeSin"
+        ],
+        "T1": [
+          "Elise",
+          "Hecarim",
+          "Kindred",
+          "Olaf"
+        ],
+        "T2": [
+          "Skarner",
+          "Ivern",
+          "Gragas"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Sylas",
+          "Akali",
+          "Irelia",
+          "Ryze"
+        ],
+        "T1": [
+          "Leblanc",
+          "Azir",
+          "Zoe",
+          "Lissandra",
+          "Corki"
+        ],
+        "T2": [
+          "Nautilus",
+          "Morgana",
+          "Taliyah"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Varus",
+          "Kalista",
+          "Lucian",
+          "Kaisa"
+        ],
+        "T1": [
+          "Xayah",
+          "Sona",
+          "Ezreal"
+        ],
+        "T2": [
+          "Vayne",
+          "Draven",
+          "Yasuo",
+          "Syndra"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Galio",
+          "Braum",
+          "Nautilus",
+          "Taric"
+        ],
+        "T1": [
+          "Rakan",
+          "TahmKench",
+          "Alistar",
+          "Pyke"
+        ],
+        "T2": [
+          "Morgana",
+          "Lux",
+          "Thresh"
+        ]
+      }
+    },
+    "patch_ordinal": 908
+  },
+  {
+    "id": "S9_SUMMER_REG",
+    "season": "S9",
+    "year": 2019,
+    "order_in_season": 4,
+    "stage_name": "2019 夏季常规赛 & 首尔洲际赛",
+    "patch": "9.13",
+    "draft_rule": "10ban",
+    "series_default": "BO3",
+    "draw_script": "NONE_NATIVE_GROUP",
+    "event_disabled": [
+      "Qiyana"
+    ],
+    "observed_nuclear_bans": [
+      "Yuumi",
+      "Karma",
+      "Aatrox"
+    ],
+    "landmark_notes": "9.10魔法猫咪·悠米与9.12轮回绝境铁男登场！9.9剑魔改为参与击杀刷新复活；9.13正式砍掉单人线派克清兵（洲际赛奇亚娜刚上线默认禁用，卡尔玛100%三路摇摆）。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Aatrox",
+          "Karma",
+          "Neeko",
+          "Mordekaiser"
+        ],
+        "T1": [
+          "Jayce",
+          "Kennen",
+          "Renekton",
+          "Sylas",
+          "Camille"
+        ],
+        "T2": [
+          "Gangplank",
+          "Rumble",
+          "Vladimir",
+          "Kled"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Sejuani",
+          "Olaf",
+          "Sylas",
+          "JarvanIV"
+        ],
+        "T1": [
+          "RekSai",
+          "LeeSin",
+          "Elise",
+          "Trundle"
+        ],
+        "T2": [
+          "Gragas",
+          "Skarner",
+          "XinZhao"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Karma",
+          "Azir",
+          "Corki",
+          "Sylas"
+        ],
+        "T1": [
+          "Yasuo",
+          "Akali",
+          "Irelia",
+          "Neeko",
+          "TwistedFate"
+        ],
+        "T2": [
+          "Nautilus",
+          "Rumble",
+          "Zoe",
+          "Leblanc"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Sivir",
+          "Xayah",
+          "Kaisa",
+          "Ezreal"
+        ],
+        "T1": [
+          "Kalista",
+          "Lucian",
+          "Sona",
+          "Caitlyn"
+        ],
+        "T2": [
+          "Varus",
+          "Yasuo",
+          "Garen"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Yuumi",
+          "Lux",
+          "Nautilus",
+          "TahmKench"
+        ],
+        "T1": [
+          "Rakan",
+          "Karma",
+          "Braum",
+          "Taric"
+        ],
+        "T2": [
+          "Alistar",
+          "Pyke",
+          "Veigar"
+        ]
+      }
+    },
+    "patch_ordinal": 913
+  },
+  {
+    "id": "S9_SUMMER_PO",
+    "season": "S9",
+    "year": 2019,
+    "order_in_season": 5,
+    "stage_name": "2019 夏季季后赛 & 选拔冒泡赛",
+    "patch": "9.16",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "SUMMER_PO_AND_WORLDS_GAUNTLET",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Qiyana",
+      "Yuumi",
+      "Aatrox"
+    ],
+    "landmark_notes": "奇亚娜全面解禁成中野大杀器；9.14正式移除剑魔大招复活；9.16重做举盾免伤潘森上线；盖伦+悠米黑科技与FPX式泰坦/兰博四包二席卷赛场。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Aatrox",
+          "Gangplank",
+          "Renekton",
+          "Mordekaiser"
+        ],
+        "T1": [
+          "Kled",
+          "Akali",
+          "Karma",
+          "Kennen",
+          "Camille"
+        ],
+        "T2": [
+          "Vladimir",
+          "Jax",
+          "Jayce",
+          "Pantheon"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "Sejuani",
+          "Gragas",
+          "Sylas",
+          "Qiyana"
+        ],
+        "T1": [
+          "JarvanIV",
+          "Olaf",
+          "Elise",
+          "LeeSin"
+        ],
+        "T2": [
+          "Skarner",
+          "RekSai",
+          "Nocturne"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Qiyana",
+          "Akali",
+          "Corki",
+          "Azir"
+        ],
+        "T1": [
+          "Sylas",
+          "Nautilus",
+          "Rumble",
+          "Kled",
+          "Zoe"
+        ],
+        "T2": [
+          "Ryze",
+          "Karma",
+          "Syndra",
+          "Pantheon"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Xayah",
+          "Kaisa"
+        ],
+        "T1": [
+          "Ezreal",
+          "Lucian",
+          "Sivir",
+          "Caitlyn"
+        ],
+        "T2": [
+          "Garen",
+          "Varus",
+          "Yasuo"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Yuumi",
+          "Nautilus",
+          "Rakan"
+        ],
+        "T1": [
+          "TahmKench",
+          "Braum",
+          "Volibear",
+          "Thresh"
+        ],
+        "T2": [
+          "Alistar",
+          "Leona",
+          "Shen",
+          "Pyke"
+        ]
+      }
+    },
+    "patch_ordinal": 916
+  },
+  {
+    "id": "S9_WORLDS",
+    "season": "S9",
+    "year": 2019,
+    "order_in_season": 6,
+    "stage_name": "S9 全球总决赛（巴黎涅槃）",
+    "patch": "9.19",
+    "draft_rule": "10ban",
+    "series_default": "BO5",
+    "draw_script": "WORLDS_DRAW_AND_KNOCKOUT",
+    "event_disabled": [],
+    "observed_nuclear_bans": [
+      "Pantheon",
+      "Qiyana",
+      "Yuumi"
+    ],
+    "landmark_notes": "【9.19经典版本】新版潘森在正赛创下77Ban 0Pick的100%封锁率！S9顺位反转：LPL三号种子首次免打入围赛直通Pool 2，LCK三号种子DWG掉入围赛！下路霞与卡莎绝对二人转，中单泰坦/瑞兹/兰博游走体系登顶世界之巅（赛娜、厄斐琉斯尚未上线）。",
+    "tiers": {
+      "Top": {
+        "T0": [
+          "Pantheon",
+          "Renekton",
+          "Gangplank",
+          "Kayle"
+        ],
+        "T1": [
+          "Ornn",
+          "Vladimir",
+          "Akali",
+          "Jayce",
+          "Camille"
+        ],
+        "T2": [
+          "Kled",
+          "Ryze",
+          "Mordekaiser",
+          "Sion",
+          "Gnar"
+        ]
+      },
+      "Jungle": {
+        "T0": [
+          "LeeSin",
+          "Gragas",
+          "Qiyana",
+          "Elise"
+        ],
+        "T1": [
+          "RekSai",
+          "Olaf",
+          "JarvanIV",
+          "Taliyah"
+        ],
+        "T2": [
+          "Ekko",
+          "Nocturne",
+          "Karthus"
+        ]
+      },
+      "Mid": {
+        "T0": [
+          "Pantheon",
+          "Akali",
+          "Ryze",
+          "Qiyana"
+        ],
+        "T1": [
+          "Syndra",
+          "Orianna",
+          "Nautilus",
+          "Kayle",
+          "Rumble",
+          "Leblanc"
+        ],
+        "T2": [
+          "Yasuo",
+          "Tristana",
+          "TwistedFate",
+          "Galio",
+          "Pyke"
+        ]
+      },
+      "ADC": {
+        "T0": [
+          "Kaisa",
+          "Xayah"
+        ],
+        "T1": [
+          "Ezreal",
+          "Yasuo",
+          "Garen",
+          "Syndra"
+        ],
+        "T2": [
+          "Lucian",
+          "Caitlyn",
+          "Vayne",
+          "Heimerdinger",
+          "Veigar"
+        ]
+      },
+      "Support": {
+        "T0": [
+          "Rakan",
+          "Nautilus",
+          "Thresh",
+          "Yuumi"
+        ],
+        "T1": [
+          "Leona",
+          "TahmKench",
+          "Gragas",
+          "Blitzcrank"
+        ],
+        "T2": [
+          "Pyke",
+          "Alistar",
+          "Morgana",
+          "Fiddlesticks",
+          "Shen"
+        ]
+      }
+    },
+    "patch_ordinal": 919
+  }
+]

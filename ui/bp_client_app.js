@@ -1,0 +1,956 @@
+/**
+ * 1:1 还原《英雄联盟》客户端的可视化下棋式 BP 主界面控制器
+ * 支持：
+ * 1. 时间线 24 赛段版本切换（自动联动 6Ban/10Ban、未上线隐藏、赛事禁用、重做形态与阶段T表）
+ * 2. 世界书格式的双方教练 BP 风格与五人英雄池查看/编辑
+ * 3. 玩家执子 vs 线上大模型 API 专职扮演对手下棋对弈
+ * 4. 终局分路交换落位 + 一键生成并发送「酒馆角色卡 BP 画面正文描写指令」
+ */
+
+import { buildStageChampionPool } from '../engine/timeline_rules.js';
+import { playBanSound, playHoverSound, playPickSound } from './bp_sound.js';
+import { groupWorldbookPresets, isPresetAvailable } from '../engine/worldbook_presets.js';
+import {
+  ROLES,
+  ROLE_LABELS_CN,
+  createBPBoardState,
+  getCurrentTurn,
+  isChampionSelectable,
+  toggleHoverSelection,
+  syncHoverToSlots,
+  commitTurnAction,
+  swapSideChampions,
+  applyAiFinalAssignment,
+  completeBPBoard,
+} from '../engine/bp_board_state.js';
+import {
+  requestOpponentMove,
+  requestOpponentFinalSwap,
+  computeSmartFallbackMove,
+} from '../engine/opponent_ai_client.js';
+import { buildTavernBPDirective } from '../engine/directive_builder.js';
+import { requestSessionDecision } from '../engine/session_opponent.js';
+
+import { getStageSignatures, getStageWorldbook } from '../engine/stage_team_profile.js';
+import { bindCommittedSearch, copyText, escapeHtml, withoutApiKeys } from './client_util.js';
+
+import { bindLegacySetup, renderLegacySetup } from './legacy_setup.js';
+
+const STORAGE_KEY = 'st_miccheck_v2_config';
+
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+export class LoLClientBPApp {
+  constructor({ championsDict, timelineStages, worldbookPresets, mountRoot = document.body, sessionOpponentAvailable = false, startSessionOpponent = false }) {
+    this.championsDict = championsDict;
+    this.timelineStages = timelineStages;
+    this.worldbookPresets = worldbookPresets;
+    this.mountRoot = mountRoot;
+    this.sessionOpponentAvailable = sessionOpponentAvailable;
+    this.coachRequest = null;
+    this.modelRequest = null;
+    this.searchComposing = false;
+    this.pendingCoachRender = false;
+
+    // 读取持久化配置（仅存轻量 API 设置与最近摆盘选择）
+    const saved = this.loadSavedConfig();
+    let mode = saved.api?.mode || 'openai_compat';
+    if (sessionOpponentAvailable && startSessionOpponent) mode = 'session_bridge';
+    if (!sessionOpponentAvailable && mode === 'session_bridge') mode = 'local_smart';
+    this.config = {
+      stageId: saved.stageId || 'S7_WORLDS',
+      showCrossEraPresets: saved.showCrossEraPresets === true,
+      userSide: saved.userSide || 'RED',
+      povRole: saved.povRole || 'Mid',
+      blueTeam: saved.blueTeam || deepClone(worldbookPresets.find((p) => p.preset_id === 'S7_SKT') || worldbookPresets[0]),
+      redTeam: saved.redTeam || deepClone(worldbookPresets.find((p) => p.preset_id === 'S7_RNG') || worldbookPresets[1]),
+      api: {
+        mode,
+        baseUrl: saved.api?.baseUrl || 'https://api.openai.com/v1',
+        apiKey: '',
+        model: saved.api?.model || 'gpt-4o-mini',
+        temperature: saved.api?.temperature ?? 0.6,
+      },
+    };
+
+    // UI 状态
+    this.filterRole = 'ALL';
+    this.filterTag = 'ALL'; // 'ALL' | 'META' | 'ENEMY_SIG' | 'MY_SIG'
+    this.searchQuery = '';
+    this.inspectedChampId = null;
+    this.swapSourceIndex = null;
+    this.activeModal = null; // null | 'SETUP' | 'SCOUTING' | 'EXPORT'
+    this.setupDraft = null;
+    this.aiBusy = false;
+    this.aiError = '';
+    this.exportEndingMode = 'STOP_AT_HANDSHAKE';
+    this.exportViewMode = 'MATCH';
+    this.exportExtraNote = '';
+    this.fetchedModels = [];
+    this.matchEpoch = 0;
+
+    this.overlayEl = null;
+    this.initNewGame(false);
+  }
+
+  loadSavedConfig() {
+    try {
+      const original = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {};
+      const clean = withoutApiKeys(original);
+      if (JSON.stringify(original) !== JSON.stringify(clean)) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(clean)); } catch { /* Still never use the old key. */ }
+      }
+      return clean;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  saveConfig() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(withoutApiKeys(this.config)));
+    } catch (_) {
+      // 忽略无痕窗口存储限制
+    }
+  }
+
+  abortModelRequest() {
+    this.modelRequest?.abort();
+    this.modelRequest = null;
+  }
+
+  renderCoachUpdate() {
+    if (this.activeModal === 'SETUP') return;
+    if (this.searchComposing) { this.pendingCoachRender = true; return; }
+    this.pendingCoachRender = false;
+    const input = this.overlayEl?.querySelector?.('#mc-search-box');
+    const selection = input && globalThis.document?.activeElement === input ? [input.selectionStart, input.selectionEnd] : null;
+    this.render();
+    if (selection) {
+      const next = this.overlayEl.querySelector('#mc-search-box');
+      next?.focus({ preventScroll: true });
+      next?.setSelectionRange(...selection);
+    }
+  }
+
+  abortCoachRequest() {
+    this.coachRequest?.abort();
+    this.coachRequest = null;
+  }
+
+  initNewGame(triggerAiIfFirst = true) {
+    this.abortCoachRequest();
+    this.matchEpoch += 1;
+    this.aiBusy = false;
+    this.aiError = '';
+    this.swapSourceIndex = null;
+
+    const stageMeta =
+      this.timelineStages.find((s) => s.id === this.config.stageId) || this.timelineStages[0];
+    const stagePool = buildStageChampionPool(this.championsDict, stageMeta);
+
+    this.board = createBPBoardState({
+      stagePool,
+      userSide: this.config.userSide,
+      blueTeam: deepClone(this.config.blueTeam),
+      redTeam: deepClone(this.config.redTeam),
+      povRole: this.config.povRole,
+    });
+
+    this.render();
+    if (triggerAiIfFirst) {
+      this.maybeRunOpponentTurn();
+    }
+  }
+
+  mountLauncherButton() {
+    if (document.getElementById('mc-launcher-fab')) return;
+    const fab = document.createElement('button');
+    fab.id = 'mc-launcher-fab';
+    fab.className = 'mc-launcher-fab';
+    fab.innerHTML = `<span>⚔️ 赛场 BP 棋盘</span>`;
+    fab.addEventListener('click', () => this.open());
+    this.mountRoot.appendChild(fab);
+  }
+
+  ensureOverlay() {
+    if (this.overlayEl) return;
+    const el = document.createElement('div');
+    el.id = 'mc-client-overlay';
+    el.className = 'mc-overlay mc-hidden';
+    this.mountRoot.appendChild(el);
+    this.overlayEl = el;
+  }
+
+  open() {
+    this.ensureOverlay();
+    this.overlayEl.classList.remove('mc-hidden');
+    this.render();
+    this.maybeRunOpponentTurn();
+  }
+
+  close() {
+    if (this.overlayEl) {
+      this.overlayEl.classList.add('mc-hidden');
+      this.abortModelRequest();
+    }
+  }
+
+  // ==================== 对手 AI 自动行棋闭环 ====================
+  async maybeRunOpponentTurn() {
+    if (!this.overlayEl || this.overlayEl.classList.contains('mc-hidden')) return;
+    if (this.activeModal === 'SETUP' || this.aiBusy) return;
+
+    const turn = getCurrentTurn(this.board);
+    if (!turn || turn.side !== this.board.aiSide) return;
+
+    const currentEpoch = this.matchEpoch;
+    const bridge = this.config.api.mode === 'session_bridge';
+    const request = new AbortController();
+    const { signal } = request;
+    this.coachRequest = request;
+    const stale = () => currentEpoch !== this.matchEpoch || signal.aborted;
+    this.aiBusy = true;
+    this.aiError = '';
+    this.renderCoachUpdate();
+
+    try {
+      // 如果使用线上 API 但尚未填 Key，直接给出清晰引导（允许一键切换离线模拟或打开设置填 Key）
+      if (this.config.api.mode === 'openai_compat' && !this.config.api.apiKey.trim()) {
+        throw new Error('尚未填写线上大模型 API Key（可点击右上角【对局摆盘 & API】配置，或使用右侧兜底落子）');
+      }
+
+      const move = bridge ? await requestSessionDecision(this.board, signal) : await requestOpponentMove(this.board, this.config.api, { signal });
+      if (stale()) return;
+
+      // 拟真客户端体验：先在对手槽位短暂预亮 450ms，再正式锁定
+      syncHoverToSlots(this.board, turn, move.championIds);
+      this.renderCoachUpdate();
+      await new Promise((r) => setTimeout(r, 450));
+      if (stale()) return;
+      this.coachRequest = null;
+
+      const aiCommitType = getCurrentTurn(this.board)?.type;
+      commitTurnAction(this.board, {
+        championIds: move.championIds,
+        hiddenCoachReasoning: move.coachReasoning,
+      });
+      if (aiCommitType === 'BAN') playBanSound();
+      else if (aiCommitType === 'PICK') playPickSound();
+      this.aiBusy = false;
+
+      if (this.board.phase === 'SWAP') {
+        await this.runOpponentSwapResolution(currentEpoch);
+      } else {
+        this.renderCoachUpdate();
+        this.maybeRunOpponentTurn();
+      }
+    } catch (err) {
+      if (stale()) return;
+      this.coachRequest = null;
+      this.aiBusy = false;
+      this.aiError = err.message || '请求对手失败';
+      this.renderCoachUpdate();
+    }
+  }
+
+  async runOpponentSwapResolution(expectedEpoch, useLocal = false) {
+    const bridge = this.config.api.mode === 'session_bridge';
+    const request = useLocal ? null : new AbortController();
+    const signal = request?.signal;
+    this.coachRequest = request;
+    const stale = () => expectedEpoch !== this.matchEpoch || signal?.aborted;
+    this.aiBusy = true;
+    this.renderCoachUpdate();
+    let res;
+    if (bridge && request) {
+      try {
+        const move = await requestSessionDecision(this.board, signal);
+        res = {
+          roleMap: Object.fromEntries(ROLES.map((role, index) => [role, move.championIds[index]])),
+          swapExplanation: move.coachReasoning,
+        };
+      } catch {
+        if (stale()) return;
+        this.coachRequest = null;
+      }
+    }
+    if (stale()) return;
+    if (!res) {
+      try {
+        res = await requestOpponentFinalSwap(this.board, bridge || useLocal ? { mode: 'local_smart' } : this.config.api, { signal });
+      } catch (error) {
+        if (stale()) return;
+        this.coachRequest = null;
+        this.aiBusy = false;
+        this.aiError = error.message || '对手未能完成分路';
+        this.renderCoachUpdate();
+        return;
+      }
+      if (bridge) res.swapExplanation = `本机策略代为落位：${res.swapExplanation}`;
+    }
+    if (stale()) return;
+    this.coachRequest = null;
+    applyAiFinalAssignment(this.board, res.roleMap, res.swapExplanation);
+    this.aiBusy = false;
+    this.renderCoachUpdate();
+  }
+
+  executeEmergencyFallbackTurn() {
+    if (this.board.phase === 'SWAP') {
+      this.abortCoachRequest();
+      this.aiError = '';
+      this.runOpponentSwapResolution(this.matchEpoch, true);
+      return;
+    }
+    const turn = getCurrentTurn(this.board);
+    if (!turn || turn.side !== this.board.aiSide) return;
+    this.abortCoachRequest();
+    this.aiBusy = false;
+    this.aiError = '';
+    const fbCommitType = getCurrentTurn(this.board)?.type;
+    const move = computeSmartFallbackMove(this.board);
+    commitTurnAction(this.board, {
+      championIds: move.championIds,
+      hiddenCoachReasoning: this.config.api.mode === 'session_bridge' ? `本机策略代为落子：${move.coachReasoning}` : move.coachReasoning,
+    });
+    if (fbCommitType === 'BAN') playBanSound();
+    else if (fbCommitType === 'PICK') playPickSound();
+    if (this.board.phase === 'SWAP') {
+      this.runOpponentSwapResolution(this.matchEpoch);
+    } else {
+      this.render();
+      this.maybeRunOpponentTurn();
+    }
+  }
+
+  // ==================== 玩家交互事件 ====================
+  handleTileClick(champId) {
+    this.inspectedChampId = champId;
+    const turn = getCurrentTurn(this.board);
+    if (turn && turn.side === this.board.userSide && !this.aiBusy) {
+      toggleHoverSelection(this.board, champId);
+      playHoverSound();
+    }
+    this.render();
+  }
+
+  async handleUserCommit() {
+    const turn = getCurrentTurn(this.board);
+    if (!turn || turn.side !== this.board.userSide || this.aiBusy) return;
+    if (this.board.pendingSelections.length !== turn.slots.length) return;
+
+    const commitType = turn.type;
+    commitTurnAction(this.board, {
+      championIds: [...this.board.pendingSelections],
+      publicNote: this.board.pendingNote,
+    });
+    if (commitType === 'BAN') playBanSound();
+    else if (commitType === 'PICK') playPickSound();
+
+    if (this.board.phase === 'SWAP') {
+      await this.runOpponentSwapResolution(this.matchEpoch);
+    } else {
+      this.render();
+      this.maybeRunOpponentTurn();
+    }
+  }
+
+  handleSwapClick(slotIdx) {
+    if (this.board.phase !== 'SWAP') return;
+    if (this.swapSourceIndex === null) {
+      this.swapSourceIndex = slotIdx;
+    } else if (this.swapSourceIndex === slotIdx) {
+      this.swapSourceIndex = null;
+    } else {
+      swapSideChampions(this.board, this.board.userSide, this.swapSourceIndex, slotIdx);
+      this.swapSourceIndex = null;
+    }
+    this.render();
+  }
+
+  handleFinishAndOpenExport() {
+    completeBPBoard(this.board);
+    this.activeModal = 'EXPORT';
+    this.render();
+  }
+
+  // ==================== 指令预览与手动导出 ====================
+  getCurrentDirectiveText() {
+    const customBox = this.overlayEl?.querySelector('#mc-directive-preview');
+    if (customBox && customBox.dataset.dirty === '1') {
+      return customBox.value;
+    }
+    return buildTavernBPDirective(this.board, {
+      endingMode: this.exportEndingMode,
+        viewMode: this.exportViewMode,
+      extraContextNote: this.exportExtraNote,
+    });
+  }
+
+  isTurnHuman(turn) { return Boolean(turn && turn.side === this.board.userSide); }
+  viewSide() { return this.board.userSide; }
+  isPovSide(side) { return side === this.board.userSide; }
+  canSwapSide(side) { return side === this.board.userSide && !this.aiBusy; }
+  isSwapSource(side, index) { return this.swapSourceIndex === index; }
+  finishSwapMarkup() { return `<button id="mc-finish-swap-btn" class="mc-lock-btn is-gold-cta" ${this.aiBusy ? 'disabled' : ''}>确认最终分路 · 生成酒馆指令</button>`; }
+  revealSideRoles(side) { return side !== this.board.aiSide || this.board.phase !== 'DRAFTING'; }
+  sideSeatLabel(side) { return side === this.board.userSide ? ' (你)' : ' (AI)'; }
+  stageControlMarkup() { return ''; }
+  coachReasoningMarkup() { return ''; }
+  isWaitingForCoach() { return this.coachRequest && this.config.api.mode !== 'local_smart'; }
+  coachWaitingMessage() { return this.config.api.mode === 'session_bridge' ? (this.board.phase === 'SWAP' ? '等待大肥龙确认分路' : '当前回合已交给本机回合桥，等待大肥龙落子') : '等待对手响应，可取消并改用本机策略'; }
+
+  renderHeroGridHtml() {
+    const blueView = this.viewSide() === 'BLUE';
+    const userTeam = blueView ? this.board.blueTeam : this.board.redTeam;
+    const enemyTeam = blueView ? this.board.redTeam : this.board.blueTeam;
+
+    const mySignatures = new Set(Object.values(userTeam.players || {}).flatMap((p) => getStageSignatures(this.board.stagePool, p.signatures)));
+    const enemySignatures = new Set(Object.values(enemyTeam.players || {}).flatMap((p) => getStageSignatures(this.board.stagePool, p.signatures)));
+
+    // 过滤中央英雄池网格（包含正常可用 + 官方赛事禁用，未上线英雄物理隐藏）
+    const displayList = [...this.board.stagePool.available, ...this.board.stagePool.eventDisabled].filter((c) => {
+      if (this.filterRole !== 'ALL' && !c.roles.includes(this.filterRole)) return false;
+      if (this.filterTag === 'META' && !['T0+', 'T0', 'T1'].includes(c.best_tier)) return false;
+      if (this.filterTag === 'ENEMY_SIG' && !enemySignatures.has(c.id)) return false;
+      if (this.filterTag === 'MY_SIG' && !mySignatures.has(c.id)) return false;
+      if (this.searchQuery.trim()) {
+        const q = this.searchQuery.trim().toLowerCase();
+        const hit =
+          c.id.toLowerCase().includes(q) ||
+          c.name_cn.toLowerCase().includes(q) ||
+          c.epithet_cn.toLowerCase().includes(q) ||
+          (c.aliases || []).some((a) => a.toLowerCase().includes(q));
+        if (!hit) return false;
+      }
+      return true;
+    });
+
+    const tierClassMap = { 'T0+': 'mc-tier-T0plus', T0: 'mc-tier-T0', T1: 'mc-tier-T1', T2: 'mc-tier-T2' };
+
+    return displayList
+      .map((c) => {
+        const isUsed = this.board.usedChampionIds.has(c.id);
+        const isEventDis = c.status === 'EVENT_DISABLED';
+        const isDisabled = isUsed || isEventDis;
+        const isSelected = this.board.pendingSelections.includes(c.id);
+        const badgeClass = tierClassMap[c.best_tier] || '';
+        const sigFlags = `${enemySignatures.has(c.id) ? '⚠️' : ''}${mySignatures.has(c.id) ? '★' : ''}`;
+
+        return `
+          <button type="button" class="mc-champ-tile ${isDisabled ? 'is-disabled' : ''} ${isSelected ? 'is-selected' : ''}"
+               data-champ-id="${escapeHtml(c.id)}" aria-pressed="${isSelected}" ${isDisabled ? 'disabled' : ''}
+               aria-label="${escapeHtml(c.name_cn)}"
+               title="${escapeHtml(`${c.epithet_cn}·${c.name_cn} | ${c.active_form}${c.active_form_note ? `：${c.active_form_note}` : ''}`)}">
+            <span class="mc-champ-icon-wrap">
+              <img src="${escapeHtml(c.icon_url)}" loading="lazy" alt="" />
+              ${badgeClass ? `<span class="mc-tier-badge ${badgeClass}">${escapeHtml(c.best_tier)}</span>` : ''}
+              ${sigFlags ? `<span class="mc-sig-marker">${sigFlags}</span>` : ''}
+              ${isUsed ? `<span class="mc-used-mask">已禁选</span>` : ''}
+              ${isEventDis ? `<span class="mc-used-mask is-event-ban">赛事禁用</span>` : ''}
+            </span>
+            <span class="mc-champ-label">${escapeHtml(c.name_cn)}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+  }
+
+  refreshHeroGrid() {
+    const grid = this.overlayEl?.querySelector('.mc-champ-grid');
+    if (grid) grid.innerHTML = this.renderHeroGridHtml();
+  }
+
+  // ==================== 界面渲染 ====================
+  render() {
+    if (!this.overlayEl) return;
+
+    const stage = this.board.stagePool.stage;
+    const turn = getCurrentTurn(this.board);
+    // 阶段主标题与进度条颜色
+    let phaseHeadline = '';
+    let barColorClass = 'is-gold';
+    if (this.board.phase === 'DRAFTING' && turn) {
+      barColorClass = turn.side === 'BLUE' ? 'is-blue' : 'is-red';
+      if (this.isTurnHuman(turn)) {
+        phaseHeadline = `${turn.label} · 请你执子 (${this.board.pendingSelections.length}/${turn.slots.length})`;
+      } else {
+        const aiCoach = (turn.side === 'BLUE' ? this.board.blueTeam : this.board.redTeam).coach_name;
+        phaseHeadline = this.aiBusy
+          ? `🤖 对手回合 · ${aiCoach} 正在推演 [${turn.label}]...`
+          : `等待对手回合 · [${turn.label}]`;
+      }
+    } else if (this.board.phase === 'SWAP') {
+      phaseHeadline = this.aiBusy
+        ? '对手正在确认最终五路分路落位...'
+        : '最后 20 秒分路落位 · 点击我方槽位 [⇄] 调整对位，完成后生成正文指令';
+    } else {
+      phaseHeadline = '赛场 BP 已全部落定 · 可随时导出酒馆正文描写指令';
+    }
+
+    // 渲染顶部 Ban 槽函数
+    const renderBanSlots = (side) => {
+      const bans = this.board.bans[side];
+      const is10Ban = bans.length === 5;
+      const orderedIndices = side === 'BLUE' ? bans.map((_, i) => i) : bans.map((_, i) => i).reverse();
+
+      const items = [];
+      orderedIndices.forEach((idx) => {
+        if (is10Ban && ((side === 'BLUE' && idx === 3) || (side === 'RED' && idx === 1))) {
+          items.push(`<div class="mc-ban-divider"></div>`);
+        }
+        const cid = bans[idx];
+        const champ = cid ? this.board.stagePool.byId[cid] : null;
+        const slotCode = `${side === 'BLUE' ? 'B' : 'R'}_BAN_${idx + 1}`;
+        const isActive = turn && turn.type === 'BAN' && turn.slots.includes(slotCode);
+        items.push(`
+          <div class="mc-ban-slot ${cid ? 'is-banned' : ''} ${isActive ? 'is-active-turn' : ''}" title="${champ ? escapeHtml(champ.name_cn) : `Ban ${idx + 1}`}">
+            ${champ ? `<img src="${escapeHtml(champ.icon_url)}" alt="${escapeHtml(champ.name_cn)}" />` : ''}
+          </div>
+        `);
+      });
+      return items.join('');
+    };
+
+    // 渲染左右两侧 5v5 选人纵列
+    const renderSideSlots = (side) => {
+      const revealRoles = this.revealSideRoles(side);
+
+      return this.board.slots[side]
+        .map((slot, idx) => {
+          const isActivePick = turn && turn.type === 'PICK' && turn.slots.includes(slot.pickSlotId);
+          const displayCid = slot.lockedChampId || slot.hoverChampId;
+          const champ = displayCid ? this.board.stagePool.byId[displayCid] : null;
+          const stateClass = slot.lockedChampId ? 'is-locked' : slot.hoverChampId ? 'is-hovering' : '';
+          const bgStyle = champ ? `style="background-image:url('${escapeHtml(champ.splash_url)}')"` : '';
+          const isPov = this.isPovSide(side) && slot.assignedRole === this.board.povRole;
+          const canSwap = this.board.phase === 'SWAP' && this.canSwapSide(side);
+
+          return `
+            <div class="mc-pick-slot ${stateClass} ${isActivePick ? 'is-active-pick' : ''}" ${bgStyle}>
+              <div class="mc-slot-avatar">
+                ${champ ? `<img src="${escapeHtml(champ.icon_url)}" alt="${escapeHtml(champ.name_cn)}" />` : `${side[0]}${idx + 1}`}
+              </div>
+              <div class="mc-slot-info">
+                <div class="mc-slot-champ-name">
+                  ${champ ? `${escapeHtml(champ.name_cn)}${slot.hoverChampId && !slot.lockedChampId ? ' (预亮)' : ''}` : isActivePick ? '正在选择...' : '待选'}
+                </div>
+                <div class="mc-slot-era-sub">
+                  ${champ ? escapeHtml(champ.active_form) : '&nbsp;'}
+                </div>
+                <div class="mc-slot-player-line">
+                  ${
+                    revealRoles
+                      ? `<span>[${ROLE_LABELS_CN[slot.assignedRole]}] ${escapeHtml(slot.ign)} (${slot.ovr})</span>`
+                      : `<span>${idx + 1}楼选人位（终局揭晓分路）</span>`
+                  }
+                  ${isPov ? `<span class="mc-pov-star">★主角</span>` : ''}
+                </div>
+              </div>
+              ${
+                canSwap
+                  ? `<button class="mc-swap-btn ${this.isSwapSource(side, idx) ? 'is-swap-source' : ''}" data-swap-idx="${idx}" data-swap-side="${side}">
+                      ${this.isSwapSource(side, idx) ? '取消' : '⇄ 换位'}
+                    </button>`
+                  : ''
+              }
+            </div>
+          `;
+        })
+        .join('');
+    };
+
+    // 底部英雄形态详情栏
+    const focusId =
+      this.board.pendingSelections[this.board.pendingSelections.length - 1] || this.inspectedChampId;
+    const focusChamp = focusId ? this.board.stagePool.byId[focusId] : null;
+    const inspectorHtml = focusChamp
+      ? `<strong>${escapeHtml(focusChamp.epithet_cn)} · ${escapeHtml(focusChamp.name_cn)}</strong>
+         <span>[${escapeHtml(focusChamp.active_form)}] ${escapeHtml(focusChamp.active_form_note || `分路: ${focusChamp.roles.map((r) => ROLE_LABELS_CN[r]).join('/')}`)}</span>`
+      : `<span>点击中央英雄头像预亮落子（角标说明：<b>T0+/T0</b> 版本强势 | <b>⚠️</b> 对手招牌绝活 | <b>★</b> 我方招牌绝活）</span>`;
+
+    // 底部主按钮渲染
+    let actionBtnHtml = '';
+    if (this.board.phase === 'DRAFTING' && turn) {
+      if (this.isTurnHuman(turn)) {
+        const ready = this.board.pendingSelections.length === turn.slots.length;
+        const btnCls = turn.type === 'BAN' ? (ready ? 'is-ban-ready' : '') : ready ? 'is-pick-ready' : '';
+        const btnText =
+          turn.type === 'BAN'
+            ? `禁用英雄 (${this.board.pendingSelections.length}/${turn.slots.length})`
+            : `锁定英雄 (${this.board.pendingSelections.length}/${turn.slots.length})`;
+        actionBtnHtml = `<button id="mc-commit-btn" class="mc-lock-btn ${btnCls}" ${ready ? '' : 'disabled'}>${btnText}</button>`;
+      } else {
+        actionBtnHtml = `<button class="mc-lock-btn" disabled>${this.aiBusy ? '🤖 对手思考落子中...' : '等待对手行动'}</button>`;
+      }
+    } else if (this.board.phase === 'SWAP') {
+      actionBtnHtml = this.finishSwapMarkup();
+    } else {
+      actionBtnHtml = `<button id="mc-open-export-btn" class="mc-lock-btn is-gold-cta">📜 查看 / 复制 BP 指令</button>`;
+    }
+
+    this.overlayEl.innerHTML = `
+      <div class="mc-client-shell ${this.isNativeCleanMode?.() ? 'is-native-clean' : ''}">
+        <!-- 顶部赛事状态与双方 Ban 位 -->
+        <header class="mc-top-bar">
+          <div class="mc-team-header mc-blue">
+            <div class="mc-team-title-row">
+              <span class="mc-team-badge">${escapeHtml(this.board.blueTeam.team_tag)} · 蓝色方${this.sideSeatLabel('BLUE')}</span>
+              <span class="mc-coach-tag">教练: ${escapeHtml(this.board.blueTeam.coach_name)}</span>
+            </div>
+            <div class="mc-ban-row">${renderBanSlots('BLUE')}</div>
+          </div>
+
+          <div class="mc-center-status">
+            <div class="mc-stage-pill" ${this.pureStage ? '' : 'id="mc-btn-open-setup" title="点击切换时间线版本、对阵战队与线上API"'}>
+              📅 ${stage.currentDate ? `${escapeHtml(stage.currentDate)} · ` : ''}${escapeHtml(stage.stage_name)} · Patch ${escapeHtml(stage.patch)} · ${stage.draft_rule === '6ban' ? '6-Ban' : '10-Ban'}
+            </div>
+            <div class="mc-phase-headline">${escapeHtml(phaseHeadline)}</div>
+            <div class="mc-turn-bar"><div class="mc-turn-bar-fill ${barColorClass}"></div></div>
+            <div class="mc-top-tools">
+              ${this.pureStage ? `<button class="mc-tool-btn" id="mc-back-to-hub">↩ 返回大厅</button>${this.stageControlMarkup()}<button class="mc-tool-btn" id="mc-stage-hide">✕ 收起</button>` : `
+              <button class="mc-tool-btn" id="mc-tool-setup">⚙️ 对局摆盘 & 线上API</button>
+              <button class="mc-tool-btn" id="mc-tool-scout">📖 双方教练&英雄池词条</button>
+              <button class="mc-tool-btn" id="mc-tool-restart">🔄 重开本局</button>
+              ${this.board.phase === 'COMPLETE' ? `<button class="mc-tool-btn" id="mc-tool-export">📜 导出正文指令</button>` : ''}
+              <button class="mc-tool-btn" id="mc-tool-close">✕ 收起</button>`}
+            </div>
+          </div>
+
+          <div class="mc-team-header mc-red">
+            <div class="mc-team-title-row">
+              <span class="mc-coach-tag">教练: ${escapeHtml(this.board.redTeam.coach_name)}</span>
+              <span class="mc-team-badge">${escapeHtml(this.board.redTeam.team_tag)} · 红色方${this.sideSeatLabel('RED')}</span>
+            </div>
+            <div class="mc-ban-row">${renderBanSlots('RED')}</div>
+          </div>
+        </header>
+
+        ${
+          this.aiError
+            ? `<div class="mc-error-strip">
+                <span>⚠️ 对手提示：${escapeHtml(this.aiError)}</span>
+                <div style="display:flex;gap:8px;flex-shrink:0;">
+                  <button class="mc-tool-btn" id="mc-retry-ai">重试</button>
+                  <button class="mc-tool-btn" id="mc-fallback-ai">本手改用战术兜底落子</button>
+                  ${this.pureStage ? '' : '<button class="mc-tool-btn" id="mc-err-open-api">配置对手</button>'}
+                </div>
+              </div>`
+            : this.isWaitingForCoach()
+              ? `<div class="mc-error-strip" id="mc-session-wait">
+                   <span role="status">🐉 ${escapeHtml(this.coachWaitingMessage())}</span>
+                   <button class="mc-tool-btn" id="mc-fallback-ai">跳过等待 · 本手由本机代下</button>
+                 </div>`
+              : ''
+        }
+
+        <!-- 主体三栏棋盘 -->
+        <div class="mc-board-body">
+          <aside class="mc-side-column mc-blue-col">${renderSideSlots('BLUE')}${this.coachReasoningMarkup('BLUE')}</aside>
+
+          <main class="mc-center-picker">
+            <div class="mc-landmark-banner">📌 <b>版本生态锚点：</b>${escapeHtml(stage.landmark_notes)}</div>
+
+            <div class="mc-filter-bar">
+              <div class="mc-role-tabs">
+                ${['ALL', ...ROLES]
+                  .map(
+                    (r) =>
+                      `<button class="mc-filter-chip ${this.filterRole === r ? 'is-active' : ''}" data-role="${r}">
+                        ${r === 'ALL' ? '全部位置' : ROLE_LABELS_CN[r]}
+                      </button>`
+                  )
+                  .join('')}
+              </div>
+
+              <div class="mc-tag-filters">
+                <button class="mc-filter-chip ${this.filterTag === 'ALL' ? 'is-active' : ''}" data-tag="ALL">全英雄 (${this.board.stagePool.availableCount})</button>
+                <button class="mc-filter-chip ${this.filterTag === 'META' ? 'is-active' : ''}" data-tag="META">版本 T0/T1</button>
+                <button class="mc-filter-chip ${this.filterTag === 'ENEMY_SIG' ? 'is-active' : ''}" data-tag="ENEMY_SIG">⚠️对手绝活</button>
+                <button class="mc-filter-chip ${this.filterTag === 'MY_SIG' ? 'is-active' : ''}" data-tag="MY_SIG">★我方绝活</button>
+              </div>
+
+              <input id="mc-search-box" class="mc-search-input" type="text" placeholder="搜索英雄 / 外号 (如: 滑板鞋)..." value="${escapeHtml(this.searchQuery)}" />
+            </div>
+
+            <div class="mc-champ-grid">${this.renderHeroGridHtml()}</div>
+          </main>
+
+          <aside class="mc-side-column mc-red-col">${renderSideSlots('RED')}${this.coachReasoningMarkup('RED')}</aside>
+        </div>
+
+        <!-- 底部操作台 -->
+        <footer class="mc-bottom-bar">
+          <div class="mc-champ-inspector">${inspectorHtml}</div>
+          ${
+            this.isTurnHuman(turn)
+              ? `<input id="mc-turn-note" class="mc-note-input" type="text" placeholder="可选：备注本手意图（如：摇摆骗对面二轮Ban）" value="${escapeHtml(this.board.pendingNote)}" />`
+              : ''
+          }
+          ${actionBtnHtml}
+        </footer>
+
+        ${this.renderSubmodal()}
+      </div>
+    `;
+
+    this.bindEvents();
+  }
+
+  openSetup() {
+    this.setupDraft = deepClone(this.config);
+    this.activeModal = 'SETUP';
+    this.render();
+  }
+
+  setupStage(stageId) {
+    return this.timelineStages.find((stage) => stage.id === stageId) || this.timelineStages[0];
+  }
+
+  renderPresetOptions(stage, showCrossEra) {
+    const groups = groupWorldbookPresets(this.worldbookPresets, stage, showCrossEra);
+    return `<option value="">${groups.length ? '— 载入战队预设 —' : '— 此赛段暂无预设 —'}</option>` +
+      groups.map(({ label, presets }) => `<optgroup label="${escapeHtml(label)}">${presets.map((p) =>
+        `<option value="${escapeHtml(p.preset_id)}">[${escapeHtml(p.season)}] ${escapeHtml(p.team_name)}</option>`,
+      ).join('')}</optgroup>`).join('');
+  }
+
+  setupPresetWarnings(stage, draft, showCrossEra) {
+    return ['blueTeam', 'redTeam'].map((side, i) => {
+      const team = draft[side];
+      const preset = this.worldbookPresets.find((p) => p.preset_id === team.preset_id) || team;
+      if (!preset.season || isPresetAvailable(preset, stage)) return '';
+      return `${i === 0 ? '蓝方' : '红方'} ${team.team_tag} 的阵容档案不属于此赛段。` +
+        (showCrossEra ? '已开启跨时代摆盘；英雄仍受当前版本限制。' : '请选择当前赛段的预设，或开启跨时代摆盘。');
+    });
+  }
+
+  // ==================== 二级弹窗渲染（摆盘&API、球探词条、导出正文指令） ====================
+  renderSubmodal() {
+    if (!this.activeModal) return '';
+
+    if (this.activeModal === 'SCOUTING') {
+      return `
+        <div class="mc-submodal">
+          <div class="mc-submodal-card">
+            <div class="mc-submodal-head">
+              <span>📖 赛前球探情报册（世界书格式词条 · 线上 AI 对手同步读取）</span>
+              <button class="mc-tool-btn" data-close-modal="1">✕ 关闭</button>
+            </div>
+            <div class="mc-submodal-body">
+              <div class="mc-grid-2">
+                ${['BLUE', 'RED']
+                  .map((side) => {
+                    const t = side === 'BLUE' ? this.board.blueTeam : this.board.redTeam;
+                    return `
+                      <div class="mc-field-box">
+                        <label>${side === 'BLUE' ? '🟦 蓝色方' : '🟥 红色方'}：${escapeHtml(t.team_name)}（教练：${escapeHtml(t.coach_name)}）</label>
+                        <div style="font-size:12px;color:#cbd5e1;white-space:pre-wrap;line-height:1.6;">${escapeHtml(getStageWorldbook(this.board.stagePool, t.worldbook_entry))}</div>
+                        <hr style="border-color:rgba(200,170,110,0.2);width:100%;" />
+                        <div style="font-size:11.5px;color:var(--mc-gold-main);">
+                          ${ROLES.map((r) => {
+                            const p = t.players[r];
+                            const sigCn = getStageSignatures(this.board.stagePool, p.signatures).map((id) => this.championsDict[id]?.name_cn || id).join(' / ');
+                            return `<div><b>${ROLE_LABELS_CN[r]} ${escapeHtml(p.ign)} (${p.ovr})</b>：${escapeHtml(sigCn || '均衡英雄池')}</div>`;
+                          }).join('')}
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+            <div class="mc-submodal-foot">
+              <button class="mc-tool-btn" id="mc-scout-to-edit">✏️ 去修改队伍/词条</button>
+              <button class="mc-lock-btn is-pick-ready" data-close-modal="1">返回 BP 棋盘</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.activeModal === 'EXPORT') {
+      const directiveText = buildTavernBPDirective(this.board, {
+        endingMode: this.exportEndingMode,
+        viewMode: this.exportViewMode,
+        extraContextNote: this.exportExtraNote,
+      });
+
+      return `
+        <div class="mc-submodal">
+          <div class="mc-submodal-card">
+            <div class="mc-submodal-head">
+              <span>📜 生成酒馆角色卡「赛场 BP 画面正文描写指令」</span>
+              <button class="mc-tool-btn" data-close-modal="1">✕ 返回棋盘</button>
+            </div>
+            <div class="mc-submodal-body">
+              <div class="mc-grid-2">
+                <div class="mc-field-box">
+                  <label>正文收尾节点控制</label>
+                  <select id="mc-export-ending" class="mc-select">
+                    <option value="STOP_AT_HANDSHAKE" ${this.exportEndingMode === 'STOP_AT_HANDSHAKE' ? 'selected' : ''}>停在教练握手退场（让卡专注把整场 BP 画面写透）</option>
+                    <option value="TRANSITION_TO_GAME_START" ${this.exportEndingMode === 'TRANSITION_TO_GAME_START' ? 'selected' : ''}>描写完 BP 全过程后顺势切入比赛开局</option>
+                  </select>
+                </div>
+                <div class="mc-field-box">
+                  <label>补充本局剧情情境备注（可选，如“BO5生死局2:2”）</label>
+                  <input id="mc-export-note" class="mc-input" type="text" placeholder="例如：S7鸟巢半决赛决胜局，全场山呼海啸..." value="${escapeHtml(this.exportExtraNote)}" />
+                </div>
+              </div>
+
+              <div class="mc-field-box">
+                <label for="mc-export-view">正文叙事视角</label>
+                <select id="mc-export-view" class="mc-select">
+                  ${[['MATCH', '对局指定视角'], ['AUDIENCE', '台下观众'], ['COMMENTARY', '赛事解说全知']].map(([id, label]) => `<option value="${id}" ${this.exportViewMode === id ? 'selected' : ''}>${label}</option>`).join('')}
+                </select>
+              </div>
+              <div class="mc-field-box">
+                <label for="mc-directive-preview">BP 正文指令预览（复制前可编辑）</label>
+                <textarea id="mc-directive-preview" class="mc-textarea" style="min-height:290px;">${escapeHtml(directiveText)}</textarea>
+              </div>
+            </div>
+            <div class="mc-submodal-foot">
+              <small role="status" id="mc-export-copy-status">复制后请手动粘贴进酒馆或你的剧情插件。</small>
+              <button type="button" class="mc-lock-btn is-gold-cta" id="mc-copy-directive">📋 复制指令</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    return renderLegacySetup.call(this);
+  }
+
+  // ==================== DOM 事件绑定 ====================
+  bindEvents() {
+    const root = this.overlayEl;
+    if (!root) return;
+
+    root.querySelector('#mc-tool-close')?.addEventListener('click', () => this.close());
+    root.querySelector('#mc-tool-restart')?.addEventListener('click', () => this.initNewGame(true));
+    root.querySelector('#mc-tool-setup')?.addEventListener('click', () => this.openSetup());
+    root.querySelector('#mc-btn-open-setup')?.addEventListener('click', () => this.openSetup());
+    root.querySelector('#mc-tool-scout')?.addEventListener('click', () => {
+      this.activeModal = 'SCOUTING';
+      this.render();
+    });
+    root.querySelector('#mc-tool-export')?.addEventListener('click', () => {
+      this.activeModal = 'EXPORT';
+      this.render();
+    });
+
+    // AI 异常恢复按钮
+    root.querySelector('#mc-retry-ai')?.addEventListener('click', () => {
+      if (this.board.phase === 'SWAP') { this.aiError = ''; this.runOpponentSwapResolution(this.matchEpoch); }
+      else this.maybeRunOpponentTurn();
+    });
+    root.querySelector('#mc-fallback-ai')?.addEventListener('click', () => this.executeEmergencyFallbackTurn());
+    root.querySelector('#mc-err-open-api')?.addEventListener('click', () => this.openSetup());
+
+    // 筛选与搜索
+    root.querySelectorAll('[data-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.filterRole = btn.dataset.role;
+        this.render();
+      });
+    });
+    root.querySelectorAll('[data-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.filterTag = btn.dataset.tag;
+        this.render();
+      });
+    });
+    const searchInput = root.querySelector('#mc-search-box');
+    if (searchInput) {
+      bindCommittedSearch(searchInput, (value) => { this.searchQuery = value; this.refreshHeroGrid(); });
+      searchInput.addEventListener('compositionstart', () => { this.searchComposing = true; });
+      searchInput.addEventListener('compositionend', () => {
+        this.searchComposing = false;
+        if (this.pendingCoachRender) queueMicrotask(() => this.pendingCoachRender && this.renderCoachUpdate());
+      });
+    }
+    root.querySelector('.mc-champ-grid')?.addEventListener('click', (event) => {
+      const tile = event.target.closest('.mc-champ-tile:not(:disabled)');
+      if (!tile) return;
+      const restoreFocus = document.activeElement === tile;
+      const championId = tile.dataset.champId;
+      this.handleTileClick(championId);
+      if (!restoreFocus) return;
+      const buttons = root.querySelectorAll('.mc-champ-tile:not(:disabled)');
+      [...buttons].find((button) => button.dataset.champId === championId)?.focus({ preventScroll: true });
+    });
+
+    // 本手意图备注与锁定按钮
+    root.querySelector('#mc-turn-note')?.addEventListener('input', (e) => {
+      this.board.pendingNote = e.target.value;
+    });
+    root.querySelector('#mc-commit-btn')?.addEventListener('click', () => this.handleUserCommit());
+
+    // 分路互换与终局确认
+    root.querySelectorAll('[data-swap-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handleSwapClick(Number(btn.dataset.swapIdx), btn.dataset.swapSide));
+    });
+    root.querySelector('#mc-finish-swap-btn')?.addEventListener('click', () => this.handleFinishAndOpenExport());
+    root.querySelector('#mc-open-export-btn')?.addEventListener('click', () => {
+      this.activeModal = 'EXPORT';
+      this.render();
+    });
+
+    // 二级弹窗通用关闭
+    root.querySelectorAll('[data-close-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.abortModelRequest();
+        this.setupDraft = null;
+        this.activeModal = null;
+        this.render();
+        this.maybeRunOpponentTurn();
+      });
+    });
+
+    root.querySelector('#mc-scout-to-edit')?.addEventListener('click', () => this.openSetup());
+
+    // EXPORT 弹窗事件
+    const confirmOverwriteDirective = () => {
+      const preview = root.querySelector('#mc-directive-preview');
+      if (preview?.dataset.dirty !== '1') return true;
+      return typeof globalThis.confirm !== 'function' || globalThis.confirm('你已手动编辑过指令文本，切换选项将重新生成并覆盖修改，是否继续？');
+    };
+    root.querySelector('#mc-export-ending')?.addEventListener('change', (e) => {
+      if (!confirmOverwriteDirective()) { e.target.value = this.exportEndingMode; return; }
+      this.exportEndingMode = e.target.value;
+      this.render();
+    });
+    root.querySelector('#mc-export-view')?.addEventListener('change', (event) => {
+      if (!confirmOverwriteDirective()) { event.target.value = this.exportViewMode; return; }
+      this.exportViewMode = event.target.value;
+      this.render();
+    });
+    root.querySelector('#mc-export-note')?.addEventListener('input', (e) => {
+      this.exportExtraNote = e.target.value;
+      const preview = root.querySelector('#mc-directive-preview');
+      if (preview && preview.dataset.dirty !== '1') {
+        preview.value = buildTavernBPDirective(this.board, {
+          endingMode: this.exportEndingMode,
+        viewMode: this.exportViewMode,
+          extraContextNote: this.exportExtraNote,
+        });
+      }
+    });
+    root.querySelector('#mc-directive-preview')?.addEventListener('input', (e) => {
+      e.target.dataset.dirty = '1';
+    });
+    root.querySelector('#mc-copy-directive')?.addEventListener('click', async () => {
+      const preview = root.querySelector('#mc-directive-preview');
+      const status = root.querySelector('#mc-export-copy-status');
+      const copied = await copyText(this.getCurrentDirectiveText());
+      if (!copied) preview?.select();
+      if (status) status.textContent = copied ? '已复制，请手动粘贴。' : '自动复制失败，已选中文本，请手动复制。';
+    });
+
+    bindLegacySetup.call(this, root);
+  }
+}

@@ -1,0 +1,8 @@
+node_modules/
+coverage/
+.env
+.env.*
+*.token
+*.log
+*.zip
+交流区/

@@ -1,0 +1,139 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+import { BRIDGE_PREFIX, createSessionBridge, readBridgeCredentials, sendJson, singleHeader } from './session_bridge.mjs';
+
+const ENTRY = fileURLToPath(import.meta.url);
+const ROOT = path.dirname(ENTRY);
+const MAX_ASSET_BYTES = 15 * 1024 * 1024;
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+};
+
+// Only these app resources are public. Project source, tests, dotfiles and credentials are not.
+const PUBLIC_ASSETS = new Set([
+  '/preview.html', '/index.js', '/style.css', '/manifest.json',
+  '/ui/bp_client_app.js', '/engine/bp_board_state.js', '/engine/directive_builder.js',
+  '/engine/opponent_ai_client.js', '/engine/session_opponent.js', '/engine/timeline_rules.js', '/engine/tournament_draw_scripts.js',
+  '/engine/worldbook_presets.js', '/engine/stage_team_profile.js', '/engine/draft_director.js', '/engine/ai_coach_client.js',
+  '/ui/client_util.js', '/ui/bp_sound.js', '/ui/team_logo.js', '/ui/legacy_setup.js', '/ui/app_shell.js', '/ui/pure_bp_stage.js', '/ui/tab_calendar_draw.js', '/ui/tab_lpl_teams.js', '/ui/tab_settings_launch.js',
+  '/engine/calendar_master.js', '/engine/roster_manager.js', '/engine/series_manager.js', '/data/calendar_config.json', '/data/lpl_schedule.json',
+  '/data/champions.json', '/data/timeline_meta.json', '/data/worldbook_presets.json', '/data/tournament_history.json',
+  '/audio/way_too_long.mp3',
+  '/audio/bp/01_way_too_long.mp3', '/audio/bp/02_high_jump.mp3', '/audio/bp/03_neon_anarchy.mp3',
+  '/audio/bp/04_dragon_of_the_west.mp3', '/audio/bp/05_level_up.mp3', '/audio/bp/06_viper.mp3',
+  '/audio/bp/07_always_ready.mp3', '/audio/bp/08_aerolite.mp3', '/audio/bp/09_crossroads.mp3',
+  '/audio/anthems/s6_ignite.mp3', '/audio/anthems/s7_legends_never_die.mp3', '/audio/anthems/s8_rise.mp3',
+  '/audio/anthems/s9_phoenix.mp3', '/audio/anthems/s10_take_over.mp3', '/audio/anthems/s11_burn_it_all_down.mp3',
+  '/audio/anthems/s12_star_walkin.mp3', '/audio/anthems/s13_gods.mp3', '/audio/anthems/s14_heavy_is_the_crown.mp3',
+  '/audio/anthems/s15_sacrifice.mp3', '/audio/anthems/s16_know_my_name.mp3',
+]);
+
+const samePath = (a, b) => path.relative(a, b) === '';
+
+function requestOrigin(req, server) {
+  const host = singleHeader(req, 'host');
+  const port = server.address()?.port;
+  if (!port || (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)) return null;
+  return `http://${host}`;
+}
+
+async function serveAsset(req, res, urlPath, root, credentials) {
+  const publicPath = urlPath === '/' ? '/preview.html' : urlPath;
+  if (!PUBLIC_ASSETS.has(publicPath)) {
+    sendJson(res, 404, { error: 'Not found' }, true);
+    return;
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    sendJson(res, 405, { error: 'Method not allowed' }, true);
+    return;
+  }
+  const asset = path.join(root, publicPath.slice(1));
+  let handle;
+  try {
+    const canonical = await fs.promises.realpath(asset);
+    if (!samePath(asset, canonical) || credentials.paths.some((secretPath) => samePath(canonical, secretPath))) {
+      sendJson(res, 404, { error: 'Not found' });
+      return;
+    }
+    handle = await fs.promises.open(canonical, 'r');
+    const stat = await handle.stat({ bigint: true });
+    const secret = credentials.file;
+    const aliasesSecret = secret && stat.ino !== 0n && stat.ino === secret.ino && stat.dev === secret.dev;
+    if (!stat.isFile() || stat.size > BigInt(MAX_ASSET_BYTES) || aliasesSecret) {
+      sendJson(res, 404, { error: 'Not found' });
+      return;
+    }
+    if (res.destroyed) return;
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(asset)],
+      'Content-Length': Number(stat.size),
+      'Cross-Origin-Resource-Policy': 'same-origin',
+    });
+    if (req.method === 'HEAD' || !stat.size) res.end();
+    else await pipeline(fs.createReadStream(canonical, { fd: handle.fd, autoClose: false, end: Number(stat.size) - 1 }), res);
+  } catch {
+    if (!res.headersSent) sendJson(res, 404, { error: 'Not found' });
+    else if (!res.writableEnded && !res.destroyed) res.destroy();
+  } finally {
+    await handle?.close();
+  }
+}
+
+export function createPreviewServer({ root = ROOT, tokenFile = process.env.MICCHECK_BRIDGE_TOKEN_FILE, bridgeOptions = {} } = {}) {
+  const canonicalRoot = fs.realpathSync(root);
+  const credentials = readBridgeCredentials(tokenFile);
+  const bridge = createSessionBridge({ ...bridgeOptions, token: credentials.token });
+
+  const server = http.createServer({
+    maxHeaderSize: 8 * 1024,
+    requestTimeout: 10_000,
+    headersTimeout: 5_000,
+    keepAliveTimeout: 2_000,
+    connectionsCheckingInterval: 2_000,
+  }, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const origin = requestOrigin(req, server);
+    if (!origin) {
+      sendJson(res, 403, { error: 'Expected the bound loopback Host' }, true);
+      return;
+    }
+    // Split the raw origin-form target. Do not decode or normalize arbitrary filenames.
+    const raw = req.url || '';
+    const separator = raw.indexOf('?');
+    const urlPath = separator === -1 ? raw : raw.slice(0, separator);
+    const query = separator === -1 ? '' : raw.slice(separator + 1);
+    const response = urlPath === BRIDGE_PREFIX || urlPath.startsWith(`${BRIDGE_PREFIX}/`)
+      ? bridge(req, res, urlPath, query, origin)
+      : serveAsset(req, res, urlPath, canonicalRoot, credentials);
+    response.catch(() => {
+      if (!res.headersSent) sendJson(res, 500, { error: 'Preview request failed' }, true);
+      else if (!res.writableEnded && !res.destroyed) res.destroy();
+    });
+  });
+  server.maxConnections = 64;
+  server.maxRequestsPerSocket = 100;
+  return server;
+}
+
+if (process.argv[1] && samePath(ENTRY, path.resolve(process.argv[1]))) {
+  const configuredPort = process.env.PORT || '8787';
+  const port = Number(configuredPort);
+  if (!/^\d{1,5}$/.test(configuredPort) || !Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error('PORT must be an integer from 0 to 65535');
+  }
+  const server = createPreviewServer();
+  server.listen(port, '127.0.0.1', () => {
+    console.log(`MicCheck Preview Server running at http://127.0.0.1:${server.address().port}/preview.html`);
+  });
+}

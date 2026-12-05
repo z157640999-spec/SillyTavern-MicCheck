@@ -1,0 +1,1542 @@
+[
+  {
+    "id": "LPL_2016_SP_OPEN_1",
+    "date": "2016-01-14",
+    "time": "17:00",
+    "stageId": "S6_SPRING_REG",
+    "split": "SPRING",
+    "round": "春季赛揭幕战",
+    "format": "BO3",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "EDG",
+    "red": "RNG",
+    "summary": "2016 LPL 春季赛揭幕战：卫冕春季冠军 EDG 迎战 Looper/Mata 新援加盟的 RNG",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "RNG",
+      "score": "2:0"
+    }
+  },
+  {
+    "id": "LPL_2016_SP_OPEN_2",
+    "date": "2016-01-14",
+    "time": "19:00",
+    "stageId": "S6_SPRING_REG",
+    "split": "SPRING",
+    "round": "春季赛首日次战",
+    "format": "BO3",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "VG",
+    "red": "OMG",
+    "summary": "Easyhoon 领衔的 VG 对阵 Smlz 加盟后的全新 OMG",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "VG",
+      "score": "2:1"
+    }
+  },
+  {
+    "id": "LPL_2016_SP_FINAL",
+    "date": "2016-04-23",
+    "time": "17:00",
+    "stageId": "S6_SPRING_PO",
+    "split": "SPRING",
+    "round": "春季总决赛",
+    "format": "BO5",
+    "venue": "上海旗忠网球中心",
+    "blue": "RNG",
+    "red": "EDG",
+    "summary": "2016 LPL 春季总决赛：RNG 与 EDG 争夺上海 MSI 门票",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S6_SPRING_PO",
+      "matchId": "PO_FINAL"
+    },
+    "historicalResult": {
+      "winner": "RNG",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "MSI_2016_SF1",
+    "date": "2016-05-13",
+    "time": "13:30",
+    "stageId": "S6_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 半决赛一",
+    "format": "BO5",
+    "venue": "上海东方体育中心",
+    "blue": "RNG",
+    "red": "SKT",
+    "summary": "2016 上海 MSI 半决赛：小组第一 RNG 迎战第四名 SKT",
+    "bracketRef": {
+      "stageId": "S6_MSI",
+      "matchId": "MSI_SF1"
+    },
+    "historicalResult": {
+      "winner": "SKT",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "MSI_2016_SF2",
+    "date": "2016-05-14",
+    "time": "13:30",
+    "stageId": "S6_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 半决赛二",
+    "format": "BO5",
+    "venue": "上海东方体育中心",
+    "blue": "CLG",
+    "red": "FW",
+    "summary": "2016 上海 MSI 半决赛：北美 CLG 对阵 LMS 闪电狼 FW",
+    "bracketRef": {
+      "stageId": "S6_MSI",
+      "matchId": "MSI_SF2"
+    },
+    "historicalResult": {
+      "winner": "CLG",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "MSI_2016_FINAL",
+    "date": "2016-05-15",
+    "time": "13:30",
+    "stageId": "S6_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 总决赛",
+    "format": "BO5",
+    "venue": "上海东方体育中心",
+    "blue": "SKT",
+    "red": "CLG",
+    "summary": "2016 上海 MSI 总决赛：SKT 与 CLG 争夺季中冠军奖杯",
+    "bracketRef": {
+      "stageId": "S6_MSI",
+      "matchId": "MSI_FINAL"
+    },
+    "historicalResult": {
+      "winner": "SKT",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "LPL_2016_SU_OPEN_1",
+    "date": "2016-05-26",
+    "time": "17:00",
+    "stageId": "S6_SUMMER_REG",
+    "split": "SUMMER",
+    "round": "夏季赛揭幕战",
+    "format": "BO3",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "EDG",
+    "red": "NB",
+    "summary": "2016 LPL 夏季赛揭幕战：Scout 登场后的 EDG 对阵 NB",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "EDG",
+      "score": "2:0"
+    }
+  },
+  {
+    "id": "LPL_2016_SU_QF1",
+    "date": "2016-08-11",
+    "time": "14:00",
+    "stageId": "S6_SUMMER_PO",
+    "split": "SUMMER",
+    "round": "夏季季后赛四分之一决赛",
+    "format": "BO5",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "SS",
+    "red": "IM",
+    "summary": "SofM 领衔的 Snake 对决黑马升班马 IM",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S6_SUMMER_PO",
+      "matchId": "PO_QF_UPPER"
+    },
+    "historicalResult": {
+      "winner": "IM",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "LPL_2016_SU_QF2",
+    "date": "2016-08-12",
+    "time": "17:00",
+    "stageId": "S6_SUMMER_PO",
+    "split": "SUMMER",
+    "round": "夏季季后赛四分之一决赛",
+    "format": "BO5",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "WE",
+    "red": "VG",
+    "summary": "WE 与 VG 争夺夏季赛四强席位",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S6_SUMMER_PO",
+      "matchId": "PO_QF_LOWER"
+    },
+    "historicalResult": {
+      "winner": "WE",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "LPL_2016_SU_SF1",
+    "date": "2016-08-13",
+    "time": "14:00",
+    "stageId": "S6_SUMMER_PO",
+    "split": "SUMMER",
+    "round": "夏季季后赛半决赛",
+    "format": "BO5",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "EDG",
+    "red": "WE",
+    "summary": "常规赛全胜的 EDG 在半决赛迎战 WE",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S6_SUMMER_PO",
+      "matchId": "PO_SF_LOWER"
+    },
+    "historicalResult": {
+      "winner": "EDG",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "LPL_2016_SU_SF2",
+    "date": "2016-08-14",
+    "time": "17:00",
+    "stageId": "S6_SUMMER_PO",
+    "split": "SUMMER",
+    "round": "夏季季后赛半决赛",
+    "format": "BO5",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "RNG",
+    "red": "IM",
+    "summary": "Uzi 回归后的 RNG 在半决赛迎战 IM",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S6_SUMMER_PO",
+      "matchId": "PO_SF_UPPER"
+    },
+    "historicalResult": {
+      "winner": "RNG",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "LPL_2016_SU_FINAL",
+    "date": "2016-08-26",
+    "time": "17:00",
+    "stageId": "S6_SUMMER_PO",
+    "split": "SUMMER",
+    "round": "夏季总决赛",
+    "format": "BO5",
+    "venue": "广州国际体育演艺中心",
+    "blue": "EDG",
+    "red": "RNG",
+    "summary": "2016 LPL 夏季总决赛：全胜战绩的 EDG 与 RNG 再演猪狗大战",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S6_SUMMER_PO",
+      "matchId": "PO_FINAL"
+    },
+    "historicalResult": {
+      "winner": "EDG",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "LPL_2016_REG_R1",
+    "date": "2016-08-27",
+    "time": "13:00",
+    "stageId": "S6_SUMMER_PO",
+    "split": "S6 世界赛选拔赛（冒泡赛）",
+    "round": "S6 冒泡赛首轮",
+    "format": "BO5",
+    "venue": "广州国际体育演艺中心",
+    "blue": "SS",
+    "red": "VG",
+    "summary": "S6 LPL 全球总决赛冒泡赛首轮（4队阶梯赛），Snake 迎战 VG，胜者挑战 WE。",
+    "category": "LPL_REGIONAL",
+    "bracketRef": {
+      "stageId": "S6_SUMMER_PO",
+      "matchId": "REG_R1"
+    },
+    "historicalResult": {
+      "winner": "SS",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "LPL_2016_REG_R2",
+    "date": "2016-08-27",
+    "time": "18:00",
+    "stageId": "S6_SUMMER_PO",
+    "split": "S6 世界赛选拔赛（冒泡赛）",
+    "round": "S6 冒泡赛第二轮",
+    "format": "BO5",
+    "venue": "广州国际体育演艺中心",
+    "blue": "WE",
+    "red": "SS",
+    "summary": "S6 LPL 冒泡赛第二轮，WE 守擂迎战首轮胜者，胜者晋级决胜轮争夺三号种子。",
+    "category": "LPL_REGIONAL",
+    "bracketRef": {
+      "stageId": "S6_SUMMER_PO",
+      "matchId": "REG_R2"
+    },
+    "historicalResult": {
+      "winner": "WE",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "LPL_2016_REG_FINAL",
+    "date": "2016-08-28",
+    "time": "16:00",
+    "stageId": "S6_SUMMER_PO",
+    "split": "S6 世界赛选拔赛（冒泡赛）",
+    "round": "S6 冒泡赛决胜轮（三号种子之战）",
+    "format": "BO5",
+    "venue": "广州国际体育演艺中心",
+    "blue": "IM",
+    "red": "WE",
+    "summary": "S6 LPL 三号种子决胜轮，IM 守擂迎战 WE，胜者拿到 S6 全球总决赛最后一张门票。",
+    "category": "LPL_REGIONAL",
+    "bracketRef": {
+      "stageId": "S6_SUMMER_PO",
+      "matchId": "REG_FINAL"
+    },
+    "historicalResult": {
+      "winner": "IM",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "WORLDS_2016_QF1",
+    "date": "2016-10-13",
+    "time": "17:00 CDT",
+    "stageId": "S6_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "芝加哥剧院",
+    "blue": "SSG",
+    "red": "C9",
+    "summary": "S6 全球总决赛八强赛：三星 SSG 迎战北美 C9",
+    "bracketRef": {
+      "stageId": "S6_WORLDS",
+      "matchId": "WORLDS_QF1"
+    },
+    "historicalResult": {
+      "winner": "SSG",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "WORLDS_2016_QF2",
+    "date": "2016-10-14",
+    "time": "17:00 CDT",
+    "stageId": "S6_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "芝加哥剧院",
+    "blue": "SKT",
+    "red": "RNG",
+    "summary": "S6 全球总决赛八强赛：卫冕冠军 SKT 对决 RNG",
+    "bracketRef": {
+      "stageId": "S6_WORLDS",
+      "matchId": "WORLDS_QF2"
+    },
+    "historicalResult": {
+      "winner": "SKT",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2016_QF3",
+    "date": "2016-10-15",
+    "time": "17:00 CDT",
+    "stageId": "S6_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "芝加哥剧院",
+    "blue": "ROX",
+    "red": "EDG",
+    "summary": "S6 全球总决赛八强赛：LCK 一号种子 ROX 对阵 LPL 一号种子 EDG",
+    "bracketRef": {
+      "stageId": "S6_WORLDS",
+      "matchId": "WORLDS_QF3"
+    },
+    "historicalResult": {
+      "winner": "ROX",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2016_QF4",
+    "date": "2016-10-16",
+    "time": "17:00 CDT",
+    "stageId": "S6_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "芝加哥剧院",
+    "blue": "H2K",
+    "red": "ANX",
+    "summary": "S6 全球总决赛八强赛：欧洲 H2K 迎战外卡奇迹 ANX",
+    "bracketRef": {
+      "stageId": "S6_WORLDS",
+      "matchId": "WORLDS_QF4"
+    },
+    "historicalResult": {
+      "winner": "H2K",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "WORLDS_2016_SF1",
+    "date": "2016-10-21",
+    "time": "18:00 EDT",
+    "stageId": "S6_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛半决赛",
+    "format": "BO5",
+    "venue": "纽约麦迪逊广场花园",
+    "blue": "SKT",
+    "red": "ROX",
+    "summary": "S6 全球总决赛半决赛：SKT vs ROX 史诗五局大战（女枪辅助名场面）",
+    "bracketRef": {
+      "stageId": "S6_WORLDS",
+      "matchId": "WORLDS_SF1"
+    },
+    "historicalResult": {
+      "winner": "SKT",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "WORLDS_2016_SF2",
+    "date": "2016-10-22",
+    "time": "18:00 EDT",
+    "stageId": "S6_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛半决赛",
+    "format": "BO5",
+    "venue": "纽约麦迪逊广场花园",
+    "blue": "SSG",
+    "red": "H2K",
+    "summary": "S6 全球总决赛半决赛：SSG 迎战欧洲独苗 H2K",
+    "bracketRef": {
+      "stageId": "S6_WORLDS",
+      "matchId": "WORLDS_SF2"
+    },
+    "historicalResult": {
+      "winner": "SSG",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "WORLDS_2016_FINAL",
+    "date": "2016-10-29",
+    "time": "16:30 PDT",
+    "stageId": "S6_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛总决赛",
+    "format": "BO5",
+    "venue": "洛杉矶斯台普斯中心",
+    "blue": "SKT",
+    "red": "SSG",
+    "summary": "S6 全球总决赛冠亚军决战：SKT 与 SSG 五局鏖战",
+    "bracketRef": {
+      "stageId": "S6_WORLDS",
+      "matchId": "WORLDS_FINAL"
+    },
+    "historicalResult": {
+      "winner": "SKT",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "LPL_2017_SP_OPEN_1",
+    "date": "2017-01-19",
+    "time": "17:00",
+    "stageId": "S7_SPRING_REG",
+    "split": "SPRING",
+    "round": "春季赛揭幕战",
+    "format": "BO3",
+    "venue": "上海正大广场",
+    "blue": "RNG",
+    "red": "IM",
+    "summary": "2017 LPL 春季赛揭幕战（10-Ban 时代首战）：全华班 RNG 迎战 IM",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "IM",
+      "score": "2:0"
+    }
+  },
+  {
+    "id": "LPL_2017_SP_W4",
+    "date": "2017-03-05",
+    "time": "17:00",
+    "stageId": "S7_SPRING_REG",
+    "split": "SPRING",
+    "round": "春季常规赛第四周焦点战",
+    "format": "BO3",
+    "venue": "上海正大广场",
+    "blue": "EDG",
+    "red": "RNG",
+    "summary": "S7 春季常规赛焦点对决：EDG 对阵全华班 RNG",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "RNG",
+      "score": "2:0"
+    }
+  },
+  {
+    "id": "LPL_2017_SP_FINAL",
+    "date": "2017-04-29",
+    "time": "17:00",
+    "stageId": "S7_SPRING_PO",
+    "split": "SPRING",
+    "round": "春季总决赛",
+    "format": "BO5",
+    "venue": "南京奥体中心体育馆",
+    "blue": "WE",
+    "red": "RNG",
+    "summary": "2017 LPL 春季总决赛：WE 与 RNG 争夺首个联赛冠军与巴西 MSI 门票",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S7_SPRING_PO",
+      "matchId": "PO_FINAL"
+    },
+    "historicalResult": {
+      "winner": "WE",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "MSI_2017_SF1",
+    "date": "2017-05-19",
+    "time": "15:00 BRT",
+    "stageId": "S7_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 半决赛一",
+    "format": "BO5",
+    "venue": "巴西里约热内卢热内斯竞技场",
+    "blue": "SKT",
+    "red": "FW",
+    "summary": "2017 巴西 MSI 半决赛：头号种子 SKT 迎战闪电狼 FW",
+    "bracketRef": {
+      "stageId": "S7_MSI",
+      "matchId": "MSI_SF1"
+    },
+    "historicalResult": {
+      "winner": "SKT",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "MSI_2017_SF2",
+    "date": "2017-05-20",
+    "time": "15:00 BRT",
+    "stageId": "S7_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 半决赛二",
+    "format": "BO5",
+    "venue": "巴西里约热内卢热内斯竞技场",
+    "blue": "WE",
+    "red": "G2",
+    "summary": "2017 巴西 MSI 半决赛：LPL 春冠 WE 对阵欧洲冠军 G2",
+    "bracketRef": {
+      "stageId": "S7_MSI",
+      "matchId": "MSI_SF2"
+    },
+    "historicalResult": {
+      "winner": "G2",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "MSI_2017_FINAL",
+    "date": "2017-05-21",
+    "time": "15:00 BRT",
+    "stageId": "S7_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 总决赛",
+    "format": "BO5",
+    "venue": "巴西里约热内卢热内斯竞技场",
+    "blue": "SKT",
+    "red": "G2",
+    "summary": "2017 巴西 MSI 总决赛：SKT 与 G2 争夺季中冠军",
+    "bracketRef": {
+      "stageId": "S7_MSI",
+      "matchId": "MSI_FINAL"
+    },
+    "historicalResult": {
+      "winner": "SKT",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "LPL_2017_SU_OPEN_1",
+    "date": "2017-06-08",
+    "time": "17:00",
+    "stageId": "S7_SUMMER_REG",
+    "split": "SUMMER",
+    "round": "夏季赛揭幕战",
+    "format": "BO3",
+    "venue": "上海正大广场",
+    "blue": "RNG",
+    "red": "OMG",
+    "summary": "2017 LPL 夏季赛揭幕战：RNG 与 OMG 上演全华班对决",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "OMG",
+      "score": "2:0"
+    }
+  },
+  {
+    "id": "LPL_2017_SU_FINAL",
+    "date": "2017-09-01",
+    "time": "17:00",
+    "stageId": "S7_SUMMER_PO",
+    "split": "SUMMER",
+    "round": "夏季总决赛",
+    "format": "BO5",
+    "venue": "北京五棵松体育馆",
+    "blue": "EDG",
+    "red": "RNG",
+    "summary": "2017 LPL 夏季总决赛：北京五棵松六周年盛典，EDG 与 RNG 争夺 S7 一号种子",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S7_SUMMER_PO",
+      "matchId": "PO_FINAL"
+    },
+    "historicalResult": {
+      "winner": "EDG",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "LPL_2017_REG_R1",
+    "date": "2017-09-02",
+    "time": "16:00",
+    "stageId": "S7_SUMMER_PO",
+    "split": "SUMMER",
+    "round": "S7 冒泡赛首轮",
+    "format": "BO5",
+    "venue": "北京五棵松体育馆",
+    "blue": "iG",
+    "red": "OMG",
+    "summary": "2017 全球总决赛 LPL 选拔赛首轮：iG 对阵 OMG",
+    "category": "LPL_REGIONAL",
+    "bracketRef": {
+      "stageId": "S7_SUMMER_PO",
+      "matchId": "REG_R1"
+    },
+    "historicalResult": {
+      "winner": "iG",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "LPL_2017_REG_FINAL",
+    "date": "2017-09-03",
+    "time": "16:00",
+    "stageId": "S7_SUMMER_PO",
+    "split": "SUMMER",
+    "round": "S7 冒泡赛决胜轮",
+    "format": "BO5",
+    "venue": "北京五棵松体育馆",
+    "blue": "WE",
+    "red": "iG",
+    "summary": "2017 全球总决赛 LPL 三号种子生死战：WE 迎战 iG",
+    "category": "LPL_REGIONAL",
+    "bracketRef": {
+      "stageId": "S7_SUMMER_PO",
+      "matchId": "REG_FINAL"
+    },
+    "historicalResult": {
+      "winner": "WE",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "WORLDS_2017_QF1",
+    "date": "2017-10-19",
+    "time": "16:00",
+    "stageId": "S7_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "广州体育馆",
+    "blue": "LZ",
+    "red": "SSG",
+    "summary": "S7 全球总决赛八强赛：LCK 一号种子 LZ 内战 SSG",
+    "bracketRef": {
+      "stageId": "S7_WORLDS",
+      "matchId": "WORLDS_QF1"
+    },
+    "historicalResult": {
+      "winner": "SSG",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "WORLDS_2017_QF2",
+    "date": "2017-10-20",
+    "time": "16:00",
+    "stageId": "S7_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "广州体育馆",
+    "blue": "SKT",
+    "red": "MSF",
+    "summary": "S7 全球总决赛八强赛：SKT 迎战欧洲黑马兔子队 MSF（热诚蕾欧娜五局惊魂）",
+    "bracketRef": {
+      "stageId": "S7_WORLDS",
+      "matchId": "WORLDS_QF2"
+    },
+    "historicalResult": {
+      "winner": "SKT",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "WORLDS_2017_QF3",
+    "date": "2017-10-21",
+    "time": "16:00",
+    "stageId": "S7_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "广州体育馆",
+    "blue": "RNG",
+    "red": "FNC",
+    "summary": "S7 全球总决赛八强赛：全华班 RNG 广州迎战 FNC",
+    "bracketRef": {
+      "stageId": "S7_WORLDS",
+      "matchId": "WORLDS_QF3"
+    },
+    "historicalResult": {
+      "winner": "RNG",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2017_QF4",
+    "date": "2017-10-22",
+    "time": "16:00",
+    "stageId": "S7_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "广州体育馆",
+    "blue": "WE",
+    "red": "C9",
+    "summary": "S7 全球总决赛八强赛：WE 与 C9 鏖战五局争夺四强",
+    "bracketRef": {
+      "stageId": "S7_WORLDS",
+      "matchId": "WORLDS_QF4"
+    },
+    "historicalResult": {
+      "winner": "WE",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "WORLDS_2017_SF1",
+    "date": "2017-10-28",
+    "time": "15:30",
+    "stageId": "S7_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛半决赛",
+    "format": "BO5",
+    "venue": "上海东方体育中心",
+    "blue": "RNG",
+    "red": "SKT",
+    "summary": "S7 全球总决赛半决赛：上海东方体育中心 RNG vs SKT 五局史诗对决",
+    "bracketRef": {
+      "stageId": "S7_WORLDS",
+      "matchId": "WORLDS_SF1"
+    },
+    "historicalResult": {
+      "winner": "SKT",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "WORLDS_2017_SF2",
+    "date": "2017-10-29",
+    "time": "15:30",
+    "stageId": "S7_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛半决赛",
+    "format": "BO5",
+    "venue": "上海东方体育中心",
+    "blue": "WE",
+    "red": "SSG",
+    "summary": "S7 全球总决赛半决赛：WE 迎战状态火热的 SSG",
+    "bracketRef": {
+      "stageId": "S7_WORLDS",
+      "matchId": "WORLDS_SF2"
+    },
+    "historicalResult": {
+      "winner": "SSG",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2017_FINAL",
+    "date": "2017-11-04",
+    "time": "15:30",
+    "stageId": "S7_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛总决赛",
+    "format": "BO5",
+    "venue": "北京国家体育场（鸟巢）",
+    "blue": "SKT",
+    "red": "SSG",
+    "summary": "S7 全球总决赛鸟巢终局：SSG 复仇三冠王 SKT",
+    "bracketRef": {
+      "stageId": "S7_WORLDS",
+      "matchId": "WORLDS_FINAL"
+    },
+    "historicalResult": {
+      "winner": "SSG",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "LPL_2018_SP_OPEN_1",
+    "date": "2018-01-15",
+    "time": "17:00",
+    "stageId": "S8_SPRING_REG",
+    "split": "SPRING",
+    "round": "春季赛揭幕战",
+    "format": "BO3",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "iG",
+    "red": "RNG",
+    "summary": "2018 LPL 联盟化主客场时代揭幕战：JackeyLove 首秀 iG 对阵 RNG",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "RNG",
+      "score": "2:1"
+    }
+  },
+  {
+    "id": "LPL_2018_SP_FINAL",
+    "date": "2018-04-28",
+    "time": "17:00",
+    "stageId": "S8_SPRING_PO",
+    "split": "SPRING",
+    "round": "春季总决赛",
+    "format": "BO5",
+    "venue": "成都大魔方演艺中心",
+    "blue": "RNG",
+    "red": "EDG",
+    "summary": "2018 LPL 春季总决赛：RNG 与 EDG 成都决战巴黎 MSI 门票",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S8_SPRING_PO",
+      "matchId": "PO_FINAL"
+    },
+    "historicalResult": {
+      "winner": "RNG",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "MSI_2018_SF1",
+    "date": "2018-05-18",
+    "time": "18:00",
+    "stageId": "S8_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 半决赛一",
+    "format": "BO5",
+    "venue": "法国巴黎天顶体育馆",
+    "blue": "RNG",
+    "red": "FNC",
+    "summary": "2018 巴黎 MSI 半决赛：小组第一 RNG 挑选第四名 FNC 对决",
+    "bracketRef": {
+      "stageId": "S8_MSI",
+      "matchId": "MSI_SF1"
+    },
+    "historicalResult": {
+      "winner": "RNG",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "MSI_2018_SF2",
+    "date": "2018-05-19",
+    "time": "18:00",
+    "stageId": "S8_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 半决赛二",
+    "format": "BO5",
+    "venue": "法国巴黎天顶体育馆",
+    "blue": "FW",
+    "red": "KZ",
+    "summary": "2018 巴黎 MSI 半决赛：闪电狼 FW 迎战 LCK 霸主 KZ",
+    "bracketRef": {
+      "stageId": "S8_MSI",
+      "matchId": "MSI_SF2"
+    },
+    "historicalResult": {
+      "winner": "KZ",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "MSI_2018_FINAL",
+    "date": "2018-05-20",
+    "time": "18:00",
+    "stageId": "S8_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 总决赛",
+    "format": "BO5",
+    "venue": "法国巴黎天顶体育馆",
+    "blue": "RNG",
+    "red": "KZ",
+    "summary": "2018 巴黎 MSI 总决赛：金色雨之夜，RNG 与 KZ 巅峰对决",
+    "bracketRef": {
+      "stageId": "S8_MSI",
+      "matchId": "MSI_FINAL"
+    },
+    "historicalResult": {
+      "winner": "RNG",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "LPL_2018_SU_OPEN_1",
+    "date": "2018-06-11",
+    "time": "17:00",
+    "stageId": "S8_SUMMER_REG",
+    "split": "SUMMER",
+    "round": "夏季赛揭幕战",
+    "format": "BO3",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "iG",
+    "red": "JDG",
+    "summary": "2018 LPL 夏季赛揭幕战：完全体 iG 对阵强敌 JDG",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "iG",
+      "score": "2:1"
+    }
+  },
+  {
+    "id": "LPL_2018_SU_FINAL",
+    "date": "2018-09-14",
+    "time": "17:00",
+    "stageId": "S8_SUMMER_PO",
+    "split": "SUMMER",
+    "round": "夏季总决赛",
+    "format": "BO5",
+    "venue": "南京青奥体育公园体育馆",
+    "blue": "RNG",
+    "red": "iG",
+    "summary": "2018 LPL 夏季总决赛：RNG 与 iG 南京五局巅峰对决",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S8_SUMMER_PO",
+      "matchId": "PO_FINAL"
+    },
+    "historicalResult": {
+      "winner": "RNG",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "LPL_2018_REG_R1",
+    "date": "2018-09-15",
+    "time": "15:00",
+    "stageId": "S8_SUMMER_PO",
+    "split": "S8 世界赛选拔赛（冒泡赛）",
+    "round": "S8 冒泡赛首轮",
+    "format": "BO5",
+    "venue": "南京青奥体育公园体育馆",
+    "blue": "EDG",
+    "red": "JDG",
+    "summary": "S8 LPL 全球总决赛冒泡赛首轮，EDG 与 JDG 激战五局争夺决胜轮资格。",
+    "category": "LPL_REGIONAL",
+    "bracketRef": {
+      "stageId": "S8_SUMMER_PO",
+      "matchId": "REG_R1"
+    },
+    "historicalResult": {
+      "winner": "EDG",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "LPL_2018_REG_FINAL",
+    "date": "2018-09-16",
+    "time": "15:00",
+    "stageId": "S8_SUMMER_PO",
+    "split": "S8 世界赛选拔赛（冒泡赛）",
+    "round": "S8 冒泡赛决胜轮（三号种子之战）",
+    "format": "BO5",
+    "venue": "南京青奥体育公园体育馆",
+    "blue": "RW",
+    "red": "EDG",
+    "summary": "S8 LPL 三号种子决胜轮，RW 守擂迎战 EDG，胜者作为 LPL 三号种子出征仁川世界赛。",
+    "category": "LPL_REGIONAL",
+    "bracketRef": {
+      "stageId": "S8_SUMMER_PO",
+      "matchId": "REG_FINAL"
+    },
+    "historicalResult": {
+      "winner": "EDG",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2018_QF1",
+    "date": "2018-10-20",
+    "time": "12:00",
+    "stageId": "S8_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "釜山 BEXCO 会展中心",
+    "blue": "KT",
+    "red": "iG",
+    "summary": "S8 全球总决赛八强赛：KT vs iG 世纪换家五局史诗战",
+    "bracketRef": {
+      "stageId": "S8_WORLDS",
+      "matchId": "WORLDS_QF1"
+    },
+    "historicalResult": {
+      "winner": "iG",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "WORLDS_2018_QF2",
+    "date": "2018-10-20",
+    "time": "16:00",
+    "stageId": "S8_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "釜山 BEXCO 会展中心",
+    "blue": "RNG",
+    "red": "G2",
+    "summary": "S8 全球总决赛八强赛：夺冠热门 RNG 遭遇欧洲 G2",
+    "bracketRef": {
+      "stageId": "S8_WORLDS",
+      "matchId": "WORLDS_QF2"
+    },
+    "historicalResult": {
+      "winner": "G2",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "WORLDS_2018_QF3",
+    "date": "2018-10-21",
+    "time": "12:00",
+    "stageId": "S8_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "釜山 BEXCO 会展中心",
+    "blue": "AFS",
+    "red": "C9",
+    "summary": "S8 全球总决赛八强赛：LCK 二号种子 AFS 迎战北美 C9",
+    "bracketRef": {
+      "stageId": "S8_WORLDS",
+      "matchId": "WORLDS_QF3"
+    },
+    "historicalResult": {
+      "winner": "C9",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "WORLDS_2018_QF4",
+    "date": "2018-10-21",
+    "time": "16:00",
+    "stageId": "S8_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "釜山 BEXCO 会展中心",
+    "blue": "FNC",
+    "red": "EDG",
+    "summary": "S8 全球总决赛八强赛：欧洲冠军 FNC 对阵 EDG",
+    "bracketRef": {
+      "stageId": "S8_WORLDS",
+      "matchId": "WORLDS_QF4"
+    },
+    "historicalResult": {
+      "winner": "FNC",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2018_SF1",
+    "date": "2018-10-27",
+    "time": "16:00",
+    "stageId": "S8_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛半决赛",
+    "format": "BO5",
+    "venue": "光州女子大学体育馆",
+    "blue": "iG",
+    "red": "G2",
+    "summary": "S8 全球总决赛半决赛：iG 对阵 G2（TheShy 剑魔河道天神下凡）",
+    "bracketRef": {
+      "stageId": "S8_WORLDS",
+      "matchId": "WORLDS_SF1"
+    },
+    "historicalResult": {
+      "winner": "iG",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "WORLDS_2018_SF2",
+    "date": "2018-10-28",
+    "time": "16:00",
+    "stageId": "S8_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛半决赛",
+    "format": "BO5",
+    "venue": "光州女子大学体育馆",
+    "blue": "FNC",
+    "red": "C9",
+    "summary": "S8 全球总决赛半决赛：欧美大战 FNC 迎战 C9",
+    "bracketRef": {
+      "stageId": "S8_WORLDS",
+      "matchId": "WORLDS_SF2"
+    },
+    "historicalResult": {
+      "winner": "FNC",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "WORLDS_2018_FINAL",
+    "date": "2018-11-03",
+    "time": "15:30",
+    "stageId": "S8_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛总决赛",
+    "format": "BO5",
+    "venue": "韩国仁川文鹤竞技场",
+    "blue": "iG",
+    "red": "FNC",
+    "summary": "S8 全球总决赛仁川决战：iG 登峰造极斩获 LPL 首座世界冠军",
+    "bracketRef": {
+      "stageId": "S8_WORLDS",
+      "matchId": "WORLDS_FINAL"
+    },
+    "historicalResult": {
+      "winner": "iG",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "LPL_2019_SP_OPEN_1",
+    "date": "2019-01-14",
+    "time": "17:00",
+    "stageId": "S9_SPRING_REG",
+    "split": "SPRING",
+    "round": "春季赛揭幕战",
+    "format": "BO3",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "iG",
+    "red": "TOP",
+    "summary": "2019 LPL 春季赛揭幕战：新科世界冠军 iG 迎战 Knight 领衔的 TOP",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "iG",
+      "score": "2:0"
+    }
+  },
+  {
+    "id": "LPL_2019_SP_FINAL",
+    "date": "2019-04-21",
+    "time": "17:00",
+    "stageId": "S9_SPRING_PO",
+    "split": "SPRING",
+    "round": "春季总决赛",
+    "format": "BO5",
+    "venue": "佛山国际体育文化演艺中心",
+    "blue": "iG",
+    "red": "JDG",
+    "summary": "2019 LPL 春季总决赛：iG 对阵“黑八奇迹”JDG",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S9_SPRING_PO",
+      "matchId": "PO_FINAL"
+    },
+    "historicalResult": {
+      "winner": "iG",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "MSI_2019_SF1",
+    "date": "2019-05-17",
+    "time": "18:00",
+    "stageId": "S9_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 半决赛一",
+    "format": "BO5",
+    "venue": "台北和平篮球馆",
+    "blue": "iG",
+    "red": "TL",
+    "summary": "2019 台北 MSI 半决赛：9-1 小组第一 iG 挑选北美 TL",
+    "bracketRef": {
+      "stageId": "S9_MSI",
+      "matchId": "MSI_SF1"
+    },
+    "historicalResult": {
+      "winner": "TL",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "MSI_2019_SF2",
+    "date": "2019-05-18",
+    "time": "15:00",
+    "stageId": "S9_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 半决赛二",
+    "format": "BO5",
+    "venue": "台北和平篮球馆",
+    "blue": "SKT",
+    "red": "G2",
+    "summary": "2019 台北 MSI 半决赛：SKT 与 G2 五局史诗大战",
+    "bracketRef": {
+      "stageId": "S9_MSI",
+      "matchId": "MSI_SF2"
+    },
+    "historicalResult": {
+      "winner": "G2",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "MSI_2019_FINAL",
+    "date": "2019-05-19",
+    "time": "15:00",
+    "stageId": "S9_MSI",
+    "split": "MSI",
+    "category": "MSI",
+    "round": "MSI 总决赛",
+    "format": "BO5",
+    "venue": "台北和平篮球馆",
+    "blue": "G2",
+    "red": "TL",
+    "summary": "2019 台北 MSI 总决赛：欧美巅峰对决 G2 vs TL",
+    "bracketRef": {
+      "stageId": "S9_MSI",
+      "matchId": "MSI_FINAL"
+    },
+    "historicalResult": {
+      "winner": "G2",
+      "score": "3:0"
+    }
+  },
+  {
+    "id": "LPL_2019_SU_OPEN_1",
+    "date": "2019-06-01",
+    "time": "17:00",
+    "stageId": "S9_SUMMER_REG",
+    "split": "SUMMER",
+    "round": "夏季赛揭幕战",
+    "format": "BO3",
+    "venue": "上海虹桥天地演艺中心",
+    "blue": "EDG",
+    "red": "DMO",
+    "summary": "2019 LPL 夏季赛揭幕战：Jinoo 加盟的 EDG 迎战 DMO",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "EDG",
+      "score": "2:0"
+    }
+  },
+  {
+    "id": "LPL_2019_SU_OPEN_2",
+    "date": "2019-06-01",
+    "time": "19:00",
+    "stageId": "S9_SUMMER_REG",
+    "split": "SUMMER",
+    "round": "夏季赛首日焦点战",
+    "format": "BO3",
+    "venue": "北京 JDG 主场",
+    "blue": "JDG",
+    "red": "FPX",
+    "summary": "2019 LPL 夏季赛首日压轴：JDG 主场迎战 Doinb 领衔的 FPX",
+    "category": "LPL_REG",
+    "historicalResult": {
+      "winner": "FPX",
+      "score": "2:0"
+    }
+  },
+  {
+    "id": "LPL_2019_SU_FINAL",
+    "date": "2019-09-06",
+    "time": "17:00",
+    "stageId": "S9_SUMMER_PO",
+    "split": "SUMMER",
+    "round": "夏季总决赛",
+    "format": "BO5",
+    "venue": "上海梅赛德斯-奔驰文化中心",
+    "blue": "FPX",
+    "red": "RNG",
+    "summary": "2019 LPL 夏季总决赛：凤凰 FPX 与 RNG 梅奔决战 S9 一号种子",
+    "category": "LPL_PO",
+    "bracketRef": {
+      "stageId": "S9_SUMMER_PO",
+      "matchId": "PO_FINAL"
+    },
+    "historicalResult": {
+      "winner": "FPX",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "LPL_2019_REG_R1",
+    "date": "2019-09-07",
+    "time": "16:00",
+    "stageId": "S9_SUMMER_PO",
+    "split": "S9 世界赛选拔赛（冒泡赛）",
+    "round": "S9 冒泡赛首轮",
+    "format": "BO5",
+    "venue": "上海梅赛德斯-奔驰文化中心",
+    "blue": "iG",
+    "red": "JDG",
+    "summary": "S9 LPL 全球总决赛冒泡赛首轮，卫冕冠军 iG 迎战 JDG，胜者挑战守擂者 TES。",
+    "category": "LPL_REGIONAL",
+    "bracketRef": {
+      "stageId": "S9_SUMMER_PO",
+      "matchId": "REG_R1"
+    },
+    "historicalResult": {
+      "winner": "iG",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "LPL_2019_REG_FINAL",
+    "date": "2019-09-08",
+    "time": "16:00",
+    "stageId": "S9_SUMMER_PO",
+    "split": "S9 世界赛选拔赛（冒泡赛）",
+    "round": "S9 冒泡赛决胜轮（三号种子之战）",
+    "format": "BO5",
+    "venue": "上海梅赛德斯-奔驰文化中心",
+    "blue": "TES",
+    "red": "iG",
+    "summary": "S9 LPL 三号种子决胜轮，TES 守擂迎战 iG，胜者免打入围赛直通 S9 欧洲世界赛正赛。",
+    "category": "LPL_REGIONAL",
+    "bracketRef": {
+      "stageId": "S9_SUMMER_PO",
+      "matchId": "REG_FINAL"
+    },
+    "historicalResult": {
+      "winner": "iG",
+      "score": "3:2"
+    }
+  },
+  {
+    "id": "WORLDS_2019_QF1",
+    "date": "2019-10-26",
+    "time": "18:00",
+    "stageId": "S9_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "马德里维斯塔阿莱格里宫",
+    "blue": "GRF",
+    "red": "iG",
+    "summary": "S9 全球总决赛八强赛：LCK 二号种子 GRF 对决卫冕冠军 iG",
+    "bracketRef": {
+      "stageId": "S9_WORLDS",
+      "matchId": "WORLDS_QF1"
+    },
+    "historicalResult": {
+      "winner": "iG",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2019_QF2",
+    "date": "2019-10-26",
+    "time": "23:00",
+    "stageId": "S9_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "马德里维斯塔阿莱格里宫",
+    "blue": "FPX",
+    "red": "FNC",
+    "summary": "S9 全球总决赛八强赛：LPL 一号种子 FPX 迎战 FNC",
+    "bracketRef": {
+      "stageId": "S9_WORLDS",
+      "matchId": "WORLDS_QF2"
+    },
+    "historicalResult": {
+      "winner": "FPX",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2019_QF3",
+    "date": "2019-10-27",
+    "time": "19:00",
+    "stageId": "S9_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "马德里维斯塔阿莱格里宫",
+    "blue": "SKT",
+    "red": "SPY",
+    "summary": "S9 全球总决赛八强赛：SKT 迎战欧洲三号种子 SPY",
+    "bracketRef": {
+      "stageId": "S9_WORLDS",
+      "matchId": "WORLDS_QF3"
+    },
+    "historicalResult": {
+      "winner": "SKT",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2019_QF4",
+    "date": "2019-10-27",
+    "time": "23:00",
+    "stageId": "S9_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛八强赛",
+    "format": "BO5",
+    "venue": "马德里维斯塔阿莱格里宫",
+    "blue": "DWG",
+    "red": "G2",
+    "summary": "S9 全球总决赛八强赛：新锐 DWG 对决主场作战的 G2",
+    "bracketRef": {
+      "stageId": "S9_WORLDS",
+      "matchId": "WORLDS_QF4"
+    },
+    "historicalResult": {
+      "winner": "G2",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2019_SF1",
+    "date": "2019-11-02",
+    "time": "19:00",
+    "stageId": "S9_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛半决赛",
+    "format": "BO5",
+    "venue": "马德里维斯塔阿莱格里宫",
+    "blue": "iG",
+    "red": "FPX",
+    "summary": "S9 全球总决赛半决赛：LPL 巅峰内战 iG 对阵 FPX",
+    "bracketRef": {
+      "stageId": "S9_WORLDS",
+      "matchId": "WORLDS_SF1"
+    },
+    "historicalResult": {
+      "winner": "FPX",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2019_SF2",
+    "date": "2019-11-03",
+    "time": "19:00",
+    "stageId": "S9_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛半决赛",
+    "format": "BO5",
+    "venue": "马德里维斯塔阿莱格里宫",
+    "blue": "G2",
+    "red": "SKT",
+    "summary": "S9 全球总决赛半决赛：G2 与 SKT 马德里再演恩怨对决",
+    "bracketRef": {
+      "stageId": "S9_WORLDS",
+      "matchId": "WORLDS_SF2"
+    },
+    "historicalResult": {
+      "winner": "G2",
+      "score": "3:1"
+    }
+  },
+  {
+    "id": "WORLDS_2019_FINAL",
+    "date": "2019-11-10",
+    "time": "20:00",
+    "stageId": "S9_WORLDS",
+    "split": "WORLDS",
+    "category": "WORLDS",
+    "round": "全球总决赛总决赛",
+    "format": "BO5",
+    "venue": "巴黎雅高酒店竞技场",
+    "blue": "FPX",
+    "red": "G2",
+    "summary": "S9 全球总决赛巴黎决战：FPX 凤凰涅槃为 LPL 实现两连冠",
+    "bracketRef": {
+      "stageId": "S9_WORLDS",
+      "matchId": "WORLDS_FINAL"
+    },
+    "historicalResult": {
+      "winner": "FPX",
+      "score": "3:0"
+    }
+  }
+]

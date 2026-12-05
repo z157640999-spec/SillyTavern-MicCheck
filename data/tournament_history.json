@@ -1,0 +1,45 @@
+{
+  "lpl": {
+    "S6_SPRING_REG": { "groupA": ["QG", "WE", "SS", "LGD", "EPA", "M3"], "groupB": ["RNG", "EDG", "VG", "iG", "OMG", "HYG"] },
+    "S6_SUMMER_REG": { "groupA": ["EDG", "SS", "GT", "iG", "NB", "SAT"], "groupB": ["RNG", "WE", "IM", "VG", "LGD", "OMG"] },
+    "S7_SPRING_REG": { "groupA": ["RNG", "OMG", "iG", "IM", "SS", "LGD"], "groupB": ["WE", "EDG", "QG", "NB", "VG", "GT"] },
+    "S7_SUMMER_REG": { "groupA": ["EDG", "WE", "iG", "SS", "IM", "DAN"], "groupB": ["RNG", "OMG", "NB", "SNG", "JDG", "LGD"] },
+    "S8_SPRING_REG": { "east": ["iG", "RW", "RNG", "JDG", "SNG", "LGD", "TOP"], "west": ["EDG", "SS", "BLG", "WE", "FPX", "OMG", "VG"] },
+    "S8_SUMMER_REG": { "east": ["iG", "RNG", "JDG", "SNG", "LGD", "BLG", "VG"], "west": ["RW", "EDG", "TOP", "FPX", "SS", "WE", "OMG"] },
+    "S9_SPRING_REG": { "table": ["FPX", "iG", "TOP", "RNG", "WE", "SDG", "EDG", "JDG", "BLG", "SN", "LGD", "SS", "V5", "OMG", "RW", "VG"] },
+    "S9_SUMMER_REG": { "table": ["FPX", "TES", "RNG", "BLG", "EDG", "iG", "LNG", "SN", "WE", "JDG", "DMO", "V5", "RW", "LGD", "VG", "OMG"] }
+  },
+  "lplPlaces": {
+    "S6": { "spring": { "RNG": 1, "EDG": 2, "WE": 3, "NB": 4, "SS": 5, "VG": 5, "iG": 7, "LGD": 7 }, "summer": { "EDG": 1, "RNG": 2, "IM": 3, "WE": 4, "SS": 5, "VG": 6, "GT": 7, "iG": 7 } },
+    "S7": { "spring": { "WE": 1, "RNG": 2, "EDG": 3, "OMG": 4, "IM": 5, "NB": 5, "QG": 7, "iG": 7 }, "summer": { "EDG": 1, "RNG": 2, "iG": 3, "WE": 4, "NB": 5, "OMG": 5, "SS": 7, "SNG": 7 } },
+    "S8": { "spring": { "RNG": 1, "EDG": 2, "RW": 3, "iG": 4, "BLG": 5, "SS": 5, "JDG": 7, "WE": 7 }, "summer": { "RNG": 1, "iG": 2, "JDG": 3, "RW": 4, "EDG": 5, "TOP": 5, "FPX": 7, "SNG": 7 } },
+    "S9": { "spring": { "iG": 1, "JDG": 2, "FPX": 3, "TES": 4, "RNG": 5, "DMO": 5, "EDG": 7, "WE": 7 }, "summer": { "FPX": 1, "RNG": 2, "TES": 3, "BLG": 4, "EDG": 5, "LNG": 5, "iG": 7, "SN": 7 } }
+  },
+  "msi": {
+    "S6": { "standings": ["LPL:RNG", "NA:CLG", "LMS:FW", "LCK:SKT", "EU:G2", "TCL:SUP"] },
+    "S7": { "standings": ["LCK:SKT", "LPL:WE", "EU:G2", "LMS:FW", "NA:TSM", "GPL:GAM"] },
+    "S8": { "standings": ["LPL:RNG", "LMS:FW", "LCK:KZ", "EU:FNC", "NA:TL", "VCS:EVOS"], "choice": "4" },
+    "S9": { "standings": ["LPL:iG", "LCK:SKT", "EU:G2", "NA:TL", "LMS:FW", "VCS:PVB"], "choice": "4" }
+  },
+  "worlds": {
+    "S6": {
+      "regional": { "LCK": ["ROX", "SKT", "SSG"], "LPL": ["EDG", "RNG", "IM"], "EU": ["G2", "H2K", "SPY"], "NA": ["TSM", "CLG", "C9"], "LMS": ["FW", "AHQ"], "IWC": ["LCL:ANX", "CBLOL:INTZ"] },
+      "main": [["LCK:ROX", "LPL:EDG", "NA:TSM", "LMS:FW"], ["EU:G2", "NA:CLG", "LCK:SKT", "LPL:IM", "EU:H2K", "LMS:AHQ", "LPL:RNG", "LCK:SSG"], ["LCL:ANX", "NA:C9", "CBLOL:INTZ", "EU:SPY"]]
+    },
+    "S7": {
+      "regional": { "LCK": ["LZ", "SKT", "SSG"], "LPL": ["EDG", "RNG", "WE"], "EU": ["G2", "MSF", "FNC"], "NA": ["TSM", "IMT", "C9"], "LMS": ["FW", "AHQ", "HKA"], "GAM_DIRECT": "GAM", "PLAYIN_POOL2": ["GPL:YG", "TCL:FB", "CBLOL:ONE", "LCL:GMB"], "PLAYIN_POOL3": ["LLN:LYN", "CLS:KLG", "OPL:DW", "LJL:RPG"] },
+      "playIn": [["LPL:WE", "LMS:HKA", "EU:FNC", "NA:C9"], ["GPL:YG", "TCL:FB", "CBLOL:ONE", "LCL:GMB"], ["LLN:LYN", "CLS:KLG", "OPL:DW", "LJL:RPG"]],
+      "main": [["LCK:LZ", "LPL:EDG", "EU:G2", "LMS:FW"], ["LCK:SKT", "LCK:SSG", "LPL:RNG", "EU:MSF", "NA:TSM", "NA:IMT", "LMS:AHQ", "GPL:GAM"], ["LPL:WE", "NA:C9", "EU:FNC", "TCL:FB"]]
+    },
+    "S8": {
+      "regional": { "LCK": ["KT", "AFS", "GEN"], "LPL": ["RNG", "iG", "EDG"], "EU": ["FNC", "VIT", "G2"], "NA": ["TL", "100T", "C9"], "LMS": ["FW", "MAD", "GRX"], "VCS": ["PVB"], "PLAYIN_POOL2": ["LLN:INF", "TCL:SUP", "CBLOL:KBM", "LCL:GMB"], "PLAYIN_POOL3": ["OPL:DW", "SEA:ASC", "LJL:DFM", "CLS:KLG"] },
+      "playIn": [["LPL:EDG", "EU:G2", "NA:C9", "LMS:GRX"], ["LLN:INF", "TCL:SUP", "CBLOL:KBM", "LCL:GMB"], ["OPL:DW", "SEA:ASC", "LJL:DFM", "CLS:KLG"]],
+      "main": [["LCK:KT", "LPL:RNG", "EU:FNC", "LMS:FW"], ["LCK:AFS", "LCK:GEN", "LPL:iG", "EU:VIT", "NA:TL", "NA:100T", "LMS:MAD", "VCS:PVB"], ["LPL:EDG", "NA:C9", "EU:G2", "LMS:GRX"]]
+    },
+    "S9": {
+      "regional": { "LCK": ["SKT", "GRF", "DWG"], "LPL": ["FPX", "RNG", "iG"], "EU": ["G2", "FNC", "SPY"], "NA": ["TL", "C9", "CG"], "LMS": ["JT", "AHQ", "HKA"], "VCS": ["GAM"], "PLAYIN_POOL2": ["LCL:UOL", "LLA:ISG", "VCS:LK", "TCL:RYL"], "PLAYIN_POOL3": ["OPL:MMM", "LJL:DFM", "LST:MEGA", "CBLOL:FLA"] },
+      "playIn": [["LCK:DWG", "EU:SPY", "NA:CG", "LMS:HKA"], ["LCL:UOL", "LLA:ISG", "VCS:LK", "TCL:RYL"], ["OPL:MMM", "LJL:DFM", "LST:MEGA", "CBLOL:FLA"]],
+      "main": [["LCK:SKT", "LPL:FPX", "EU:G2", "NA:TL"], ["LCK:GRF", "LPL:RNG", "LPL:iG", "EU:FNC", "NA:C9", "LMS:JT", "LMS:AHQ", "VCS:GAM"], ["LCK:DWG", "EU:SPY", "NA:CG", "LMS:HKA"]]
+    }
+  }
+}

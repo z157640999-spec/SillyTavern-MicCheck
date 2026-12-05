@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>传奇永不灭 · 1:1 赛场可视化 BP 棋盘独立预览台</title>
+  <link rel="stylesheet" href="./style.css" />
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0b101b;
+      color: #e2e8f0;
+      font-family: "Microsoft YaHei", sans-serif;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    .mc-preview-help { max-width: 920px; width: 92%; margin: 24px auto; }
+  </style>
+</head>
+<body>
+  <main class="mc-preview-help">
+    <h1>MicCheck 独立预览</h1>
+    <p>点右下角按钮打开大厅。赛前或终局指令可复制，再到目标聊天中手动粘贴。</p>
+    <label for="mc-preview-paste">在这里试粘贴（仅本页预览，不发送）</label>
+    <textarea id="mc-preview-paste" class="mc-textarea" rows="7"></textarea>
+  </main>
+
+  <script>window.__MICCHECK_SKIP_AUTOBOOT = true;</script>
+  <script type="module">
+    import { bootMicCheckExtension } from './index.js';
+    import { isSessionOpponentAvailable } from './engine/session_opponent.js';
+    const sessionOpponentAvailable = await isSessionOpponentAvailable();
+    const startSessionOpponent = new URLSearchParams(location.search).get('opponent') === 'dafeilong';
+    bootMicCheckExtension({ autoOpen: true, sessionOpponentAvailable, startSessionOpponent });
+  </script>
+</body>
+</html>

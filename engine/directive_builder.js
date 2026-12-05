@@ -1,0 +1,160 @@
+/**
+ * 酒馆角色卡「赛场 BP 画面正文描写指令」编译器 (Decoupled SillyTavern Narrative Directive Builder)
+ * 职责：在可视化下棋 BP 全部落位完成后，输出一段零串台、细节饱满的正文导演指令，
+ * 交由酒馆角色卡在主对话中生动描写本局赛场 BP 画面、队内交流、解说惊呼与教练博弈。
+ */
+
+import { ROLES, ROLE_LABELS_CN } from './bp_board_state.js';
+import { getStageSignatures } from './stage_team_profile.js';
+
+export function buildTavernBPDirective(state, options = {}) {
+  const {
+    endingMode = 'STOP_AT_HANDSHAKE', // 'STOP_AT_HANDSHAKE' | 'TRANSITION_TO_GAME_START'
+    extraContextNote = '',
+    viewMode = 'MATCH', // MATCH | AUDIENCE | COMMENTARY
+  } = options;
+
+  const stage = state.stagePool.stage;
+  const pov = state.povConfig ?? { enabled: true, side: state.userSide, role: state.povRole };
+  const focused = viewMode === 'MATCH' && pov.enabled;
+  const userTeam = pov.side === 'BLUE' ? state.blueTeam : state.redTeam;
+  const aiTeam = pov.side === 'BLUE' ? state.redTeam : state.blueTeam;
+  const povSlot = state.slots[pov.side]?.find((s) => s.assignedRole === pov.role);
+  const povPlayerIgn = povSlot?.ign || '主角';
+  const perspective = focused
+    ? `**第一人称/主视角锚点**：【${pov.side === 'BLUE' ? '蓝色方' : '红色方'} · ${userTeam.team_name}】${ROLE_LABELS_CN[pov.role]}选手 **${povPlayerIgn}**`
+    : viewMode === 'AUDIENCE' ? '**观众席视角**：从台下观摩双方交手，观众只知道公开信息；教练暗线由场景切换呈现。' : '**赛事解说全知视角**：平等呈现蓝红两队；解说只评论当时的公开信息，双方教练暗线以后台或场景切换呈现。';
+  const swapSummary = ['BLUE', 'RED'].map((side) => state.swapNotes?.[side] ? `${side === 'BLUE' ? '蓝方' : '红方'}：${state.swapNotes[side]}` : '').filter(Boolean).join('；') || state.opponentSwapNote;
+
+  const formatChamp = (cid) => {
+    const c = state.stagePool.byId[cid];
+    if (!c) return cid;
+    return `${c.name_cn}（${c.active_form}）`;
+  };
+
+  const formatChampShort = (cid) => state.stagePool.byId[cid]?.name_cn || cid;
+
+  // 逐步棋谱与教练暗线博弈复盘
+  const stepLines = state.history.map((h, idx) => {
+    const sideTeam = h.side === 'BLUE' ? state.blueTeam.team_tag : state.redTeam.team_tag;
+    const champNames = h.championIds.map(formatChampShort).join(' + ');
+    const actionWord = h.type === 'BAN' ? '禁用' : '锁定';
+    const notePart = h.publicNote
+      ? ` —— 【我方战术意图：${h.publicNote}】`
+      : h.hiddenCoachReasoning
+      ? ` —— 【${sideTeam}教练博弈算计：${h.hiddenCoachReasoning}】`
+      : '';
+    return `${idx + 1}. [${h.label}] ${sideTeam} ${actionWord}：**${champNames}**${notePart}`;
+  });
+
+  // 最终五路对位表
+  const matchupLines = ROLES.map((role, idx) => {
+    const bSlot = state.slots.BLUE[idx];
+    const rSlot = state.slots.RED[idx];
+    const isPovBlue = focused && pov.side === 'BLUE' && role === pov.role;
+    const isPovRed = focused && pov.side === 'RED' && role === pov.role;
+    const bTag = isPovBlue ? `⭐${bSlot.ign}(主角视角)` : bSlot.ign;
+    const rTag = isPovRed ? `⭐${rSlot.ign}(主角视角)` : rSlot.ign;
+    return `- **${ROLE_LABELS_CN[role]}**：[蓝方 ${state.blueTeam.team_tag}] ${bTag} 操刀 **${formatChamp(bSlot.lockedChampId)}**  VS  [红方 ${state.redTeam.team_tag}] ${rTag} 操刀 **${formatChamp(rSlot.lockedChampId)}**`;
+  });
+
+  const endingInstruction =
+    endingMode === 'TRANSITION_TO_GAME_START'
+      ? '描写完完整的赛场 BP 博弈、最后 20 秒分路交换揭晓、双方主教练握手离场与现场解说阵容点评后，顺势切入召唤师峡谷载入完成、十人买装出泉水的一级团前夕氛围。'
+      : '请将整段剧情聚焦于这场跌宕起伏的【赛场舞台 BP 全过程】，一直描写到最后 20 秒双方完成英雄分路互换揭晓最终对位、双方主教练在舞台中央握手退场、解说席高声总结双方阵容胜负手为止（暂不推进局内比赛胜负，留待下一轮展开）。';
+
+  return `[系统导演指令：赛场真实 BP 棋谱已落定 —— 请角色卡严格按以下事实渲染正文 BP 画面]
+
+### 一、 赛事时间线与版本防串台硬约束
+- **当前赛段**：${stage.currentDate ? `${stage.currentDate} · ` : ''}${stage.stage_name}（比赛版本：Patch ${stage.patch} | 赛制规则：${stage.draft_rule === '6ban' ? 'S6 经典 6-Ban 一阶段蛇形选人' : '两阶段 10-Ban 蛇形选人（二轮红方先禁先选）'}）
+- **版本上下文**：只依据当前补丁、下列禁选记录和英雄当期形态；不沿用实际历史赛事结果。
+- **防串台死命令**：严禁在解说词、队内语音或观众讨论中提及任何晚于 Patch ${stage.patch} 才诞生的新英雄或未实装机制！请准确按照下方标注的【英雄当期形态】描写技能与体系认知。
+
+### 二、 对阵双方席位与叙事视角
+- ${perspective}
+- **蓝色方（${state.blueTeam.team_name}）**：主教练 **${state.blueTeam.coach_name}** | 最终 Ban 位：[${state.bans.BLUE.map(formatChampShort).join('、')}]
+- **红色方（${state.redTeam.team_name}）**：主教练 **${state.redTeam.coach_name}** | 最终 Ban 位：[${state.bans.RED.map(formatChampShort).join('、')}]
+
+### 三、 真实对弈逐步 BP 过程（请严格按此先后顺序展开戏剧张力！）
+${stepLines.join('\n')}
+${swapSummary ? `- **最后 20 秒分路落位揭秘**：${swapSummary}` : ''}
+${extraContextNote.trim() ? `- **本局额外剧情备注**：${extraContextNote.trim()}` : ''}
+
+### 四、 最终锁定五人对位总表
+${matchupLines.join('\n')}
+
+### 五、 正文文学描写要求
+1. 请结合当前酒馆角色卡的人物性格、台词口癖与赛场氛围，**完整、具象地还原上述每一轮关键禁选的舞台画面**：包括大屏幕英雄原画亮起与锁定的音效光影、${focused ? `主角 **${povPlayerIgn}**、教练 ${userTeam.coach_name} 与队友在耳机里的战术沟通，对手席教练 ${aiTeam.coach_name} 的反应` : '蓝红双方各自的队内沟通与互不知情的教练算计'}，以及官方解说对摇摆位、针对 Ban 和尾楼 Counter 的拆解。
+2. **禁止擅自篡改任何已禁用或已选用的英雄与分路归属**。
+3. ${endingInstruction}`;
+}
+
+/**
+ * 酒馆角色卡「赛前开场 → 双方首发名单 → BP 开始前」正文生成标准指令编译器
+ */
+export function buildPreMatchDirective({
+  match,
+  stagePool,
+  blueTeam,
+  redTeam,
+  povConfig = null,
+  viewMode = 'MATCH',
+  extraContextNote = '',
+}) {
+  const stage = stagePool.stage;
+  const pov = povConfig ?? { enabled: false, side: 'BLUE', role: 'Mid' };
+  const focused = viewMode === 'MATCH' && pov.enabled;
+  const povTeam = pov.side === 'BLUE' ? blueTeam : redTeam;
+  const povPlayerIgn = povTeam?.players?.[pov.role]?.ign || '主角';
+  const perspective = focused
+    ? `**第一人称/主视角锚点**：【${pov.side === 'BLUE' ? '蓝色方' : '红色方'} · ${povTeam.team_name}】${ROLE_LABELS_CN[pov.role]}选手 **${povPlayerIgn}**`
+    : viewMode === 'AUDIENCE'
+      ? '**现场观众视角**：从场馆观众席感受开场灯光、战鼓应援、选手登场与大屏首发亮相。'
+      : '**官方解说与导播镜头视角**：平等刻画蓝红两队入场气场、教练神情、选手状态与赛前历史恩怨看点。';
+
+  const formatRoster = (sideLabel, team, sideKey) => {
+    const lines = ROLES.map((role) => {
+      const p = team.players?.[role] || {};
+      const sigs = getStageSignatures(stagePool, p.signatures)
+        .map((id) => stagePool.byId[id]?.name_cn || id)
+        .join(' / ');
+      const isPov = focused && pov.side === sideKey && pov.role === role;
+      const ignLabel = isPov ? `⭐${p.ign || role}(主角视角)` : (p.ign || role);
+      return `  - ${ROLE_LABELS_CN[role]}：**${ignLabel}**（OVR ${p.ovr ?? 85}${sigs ? `｜当期招牌：${sigs}` : ''}）`;
+    });
+    return `- **${sideLabel}：${team.team_name}（${team.team_tag}）**｜主教练：**${team.coach_name}**\n${lines.join('\n')}`;
+  };
+
+  const matchMeta = [
+    `${match.date}${match.time ? ` ${match.time}` : ''}`,
+    match.round || stage.stage_name,
+    match.format || 'BO3',
+    match.venue || '',
+  ].filter(Boolean).join(' · ');
+
+  return `[系统导演指令：LPL 赛前开场与首发名单播报 —— 请角色卡严格按以下事实与边界渲染赛前正文]
+
+### 一、 赛事时间线、场次信息与防串台硬约束
+- **真实赛程场次**：${matchMeta}
+- **所属赛段与版本**：${stage.stage_name}（比赛版本：Patch ${stage.patch}｜赛制规则：${stage.draft_rule === '6ban' ? 'S6 经典 6-Ban' : '两阶段 10-Ban'}）
+- **版本上下文**：以当前赛事和补丁为准；尚未开始的比赛不引用历史结果。
+- **本场对阵**：${blueTeam.team_name} 对阵 ${redTeam.team_name}（只使用赛前已知信息）
+- **防串台死命令**：严禁在解说词、选手对话或弹幕观众讨论中提及任何晚于 ${match.date}（Patch ${stage.patch}）才上线的新英雄、未来转会事件或未发生的赛果！
+
+### 二、 双方官方首发名单与教练席（请完整、准确播报）
+- ${perspective}
+${formatRoster('蓝色方', blueTeam, 'BLUE')}
+${formatRoster('红色方', redTeam, 'RED')}
+${extraContextNote.trim() ? `- **本场额外剧情情境备注**：${extraContextNote.trim()}` : ''}
+
+### 三、 正文文学描写要求与【严格截止红线】
+1. **必须涵盖的赛前流程**：
+   - 场馆开场倒计时、灯光舞美、现场粉丝应援与官方解说席开场预热；
+   - 双方主教练与十名首发选手从选手通道登场、鞠躬致意并坐上对战席；
+   - 导播大屏幕依次切出**蓝色方与红色方完整五人首发名单**及关键对位看点，选手调试键鼠耳机、主教练戴上语音耳麦准备就绪；
+   - 裁判确认设备无误，场馆灯光骤暗，大屏幕正式切入 BP 选禁界面、倒计时即将跳动的前一秒。
+2. **【严格禁止越界 — 仅写到 BP 开始前为止】**：
+   - **本轮正文必须在第一手禁用（B1 Ban）开始前严格收尾！**
+   - **严禁擅自编写任何 Ban/Pick 英雄选择、严禁提前剧透双方阵容、严禁推进到召唤师峡谷对局或比赛胜负！**
+   - 后续 BP 棋谱以使用者完成对弈后手动粘贴的指令为准。本段不自行补写 BP。`;
+}
