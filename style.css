@@ -2472,3 +2472,482 @@
   gap: 6px;
   margin-top: auto;
 }
+
+
+/* ==================== 手机端原生紧凑 BP 适配模式 (.is-mobile-bp & <=760px 自动生效) ==================== */
+.mc-client-shell.is-mobile-bp {
+  width: min(430px, 100vw);
+  height: min(880px, 100dvh);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 10%, #102440 0%, #06101f 55%, #020710 100%);
+}
+
+.mc-overlay.is-stage-fullscreen .mc-client-shell.is-mobile-bp {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* 顶部：紧凑对阵状态 + 双边 5 Ban 同行展示 */
+.mc-client-shell.is-mobile-bp .mc-top-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas:
+    "center center"
+    "blue red";
+  gap: 6px 8px;
+  padding: 8px 10px 6px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.mc-client-shell.is-mobile-bp .mc-center-status {
+  grid-area: center;
+  gap: 4px;
+}
+
+.mc-client-shell.is-mobile-bp .mc-stage-pill {
+  display: none;
+}
+
+.mc-client-shell.is-mobile-bp .mc-phase-headline {
+  font-size: 14px;
+  letter-spacing: 0.3px;
+  line-height: 1.25;
+}
+
+.mc-client-shell.is-mobile-bp .mc-top-tools {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  justify-content: flex-start;
+  gap: 5px;
+  max-width: 100%;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  opacity: 1 !important;
+}
+
+.mc-client-shell.is-mobile-bp .mc-top-tools::-webkit-scrollbar {
+  display: none;
+}
+
+.mc-client-shell.is-mobile-bp .mc-top-tools .mc-tool-btn {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  font-size: 11px;
+  min-height: 28px;
+  white-space: nowrap;
+}
+
+.mc-client-shell.is-mobile-bp .mc-team-header.mc-blue {
+  grid-area: blue;
+  align-items: flex-start;
+}
+
+.mc-client-shell.is-mobile-bp .mc-team-header.mc-red {
+  grid-area: red;
+  align-items: flex-end;
+}
+
+.mc-client-shell.is-mobile-bp .mc-team-title-row {
+  gap: 4px;
+  margin-bottom: 3px;
+}
+
+.mc-client-shell.is-mobile-bp .mc-team-badge {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+
+.mc-client-shell.is-mobile-bp .mc-coach-tag {
+  display: none;
+}
+
+.mc-client-shell.is-mobile-bp .mc-ban-row {
+  gap: 3px;
+}
+
+.mc-client-shell.is-mobile-bp .mc-ban-slot {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+
+.mc-client-shell.is-mobile-bp .mc-ban-divider {
+  width: 2px;
+  height: 16px;
+}
+
+/* 主体：蓝红双边 5 人选位收拢为顶部双排紧凑头像条，中间全留给可滑动英雄池 */
+.mc-client-shell.is-mobile-bp .mc-board-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+  padding: 6px 8px;
+  overflow: hidden;
+}
+
+.mc-client-shell.is-mobile-bp .mc-side-column {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.mc-client-shell.is-mobile-bp .mc-blue-col { order: 1; }
+.mc-client-shell.is-mobile-bp .mc-red-col  { order: 2; }
+.mc-client-shell.is-mobile-bp .mc-center-picker {
+  order: 3;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mc-client-shell.is-mobile-bp .mc-pick-slot {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 4px 2px;
+  min-height: 60px;
+  gap: 2px;
+  border-radius: 6px;
+  background-size: cover;
+  background-position: center top;
+}
+
+.mc-client-shell.is-mobile-bp .mc-red-col .mc-pick-slot {
+  flex-direction: column;
+  text-align: center;
+}
+
+.mc-client-shell.is-mobile-bp .mc-slot-avatar {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  font-size: 11px;
+}
+
+.mc-client-shell.is-mobile-bp .mc-slot-info {
+  width: 100%;
+  min-width: 0;
+}
+
+.mc-client-shell.is-mobile-bp .mc-slot-champ-name {
+  font-size: 10.5px;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-client-shell.is-mobile-bp .mc-slot-era-sub,
+.mc-client-shell.is-mobile-bp .mc-pov-star,
+.mc-client-shell.is-mobile-bp .mc-hub-coach-bubble {
+  display: none !important;
+}
+
+.mc-client-shell.is-mobile-bp .mc-slot-player-line {
+  font-size: 9.5px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+}
+
+.mc-client-shell.is-mobile-bp .mc-swap-btn {
+  padding: 1px 5px;
+  font-size: 9.5px;
+  margin-top: 2px;
+}
+
+/* 中央英雄池：单行可滑分路条 + 4 列大触控网格 */
+.mc-client-shell.is-mobile-bp .mc-landmark-banner,
+.mc-client-shell.is-mobile-bp .mc-tag-filters {
+  display: none !important;
+}
+
+.mc-client-shell.is-mobile-bp .mc-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 6px;
+  flex-shrink: 0;
+}
+
+.mc-client-shell.is-mobile-bp .mc-role-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 4px;
+  scrollbar-width: none;
+}
+
+.mc-client-shell.is-mobile-bp .mc-role-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.mc-client-shell.is-mobile-bp .mc-filter-chip {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  border-radius: 999px;
+}
+
+.mc-client-shell.is-mobile-bp .mc-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+
+.mc-client-shell.is-mobile-bp .mc-champ-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+  align-content: start;
+}
+
+.mc-client-shell.is-mobile-bp .mc-champ-grid > button.mc-champ-tile,
+.mc-client-shell.is-mobile-bp .mc-champ-tile {
+  padding: 4px;
+  width: 100%;
+  touch-action: manipulation;
+}
+
+.mc-client-shell.is-mobile-bp .mc-champ-label,
+.mc-client-shell.is-mobile-bp .mc-champ-name {
+  font-size: 11px;
+}
+
+/* 底部拇指锁定区 */
+.mc-client-shell.is-mobile-bp .mc-bottom-bar {
+  flex-shrink: 0;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  justify-content: center;
+  gap: 8px;
+}
+
+.mc-client-shell.is-mobile-bp .mc-champ-inspector,
+.mc-client-shell.is-mobile-bp .mc-note-input {
+  display: none !important;
+}
+
+.mc-client-shell.is-mobile-bp .mc-lock-btn {
+  width: 100%;
+  min-height: 44px;
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  border-radius: 999px;
+  touch-action: manipulation;
+}
+
+/* 手机窄屏自动启用原生手机端 BP 布局（无需手动开启，且不影响 .mc-hub-shell 主大厅） */
+@media (max-width: 760px) {
+  .mc-client-shell:not(.mc-hub-shell) {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-top-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas: "center center" "blue red";
+    gap: 6px 8px;
+    padding: 8px 10px 6px;
+    flex-shrink: 0;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-center-status { grid-area: center; gap: 4px; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-team-header.mc-blue { grid-area: blue; align-items: flex-start; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-team-header.mc-red { grid-area: red; align-items: flex-end; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-stage-pill,
+  .mc-client-shell:not(.mc-hub-shell) .mc-coach-tag,
+  .mc-client-shell:not(.mc-hub-shell) .mc-landmark-banner,
+  .mc-client-shell:not(.mc-hub-shell) .mc-tag-filters,
+  .mc-client-shell:not(.mc-hub-shell) .mc-champ-inspector,
+  .mc-client-shell:not(.mc-hub-shell) .mc-note-input,
+  .mc-client-shell:not(.mc-hub-shell) .mc-slot-era-sub { display: none !important; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-top-tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: flex-start;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-ban-slot { width: 24px; height: 24px; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-board-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    gap: 6px;
+    padding: 6px 8px;
+    overflow: hidden;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-side-column {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
+    flex-shrink: 0;
+    padding: 0;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-blue-col { order: 1; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-red-col  { order: 2; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-center-picker {
+    order: 3;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-pick-slot,
+  .mc-client-shell:not(.mc-hub-shell) .mc-red-col .mc-pick-slot {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 4px 2px;
+    min-height: 58px;
+    gap: 2px;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-slot-avatar { width: 32px; height: 32px; min-width: 32px; font-size: 11px; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-slot-champ-name { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-slot-player-line { font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-champ-grid {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 6px;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-champ-grid > button.mc-champ-tile {
+    padding: 4px;
+    width: 100%;
+    touch-action: manipulation;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-bottom-bar {
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    justify-content: center;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-lock-btn {
+    width: 100%;
+    min-height: 44px;
+    border-radius: 999px;
+  }
+}
+
+/* 手机横屏自动切回经典三栏紧凑横版 BP */
+@media (max-height: 500px) and (orientation: landscape) {
+  .mc-client-shell:not(.mc-hub-shell) .mc-board-body,
+  .mc-client-shell.is-mobile-bp .mc-board-body {
+    display: grid;
+    grid-template-columns: 128px minmax(0, 1fr) 128px;
+    gap: 6px;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-side-column,
+  .mc-client-shell.is-mobile-bp .mc-side-column {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-blue-col,
+  .mc-client-shell.is-mobile-bp .mc-blue-col { order: 1; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-center-picker,
+  .mc-client-shell.is-mobile-bp .mc-center-picker { order: 2; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-red-col,
+  .mc-client-shell.is-mobile-bp .mc-red-col { order: 3; }
+  .mc-client-shell:not(.mc-hub-shell) .mc-pick-slot,
+  .mc-client-shell.is-mobile-bp .mc-pick-slot {
+    flex-direction: row;
+    min-height: 36px;
+    padding: 3px 5px;
+    text-align: left;
+  }
+  .mc-client-shell:not(.mc-hub-shell) .mc-champ-grid,
+  .mc-client-shell.is-mobile-bp .mc-champ-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* === 常规赛实时积分榜（LPL_REG） === */
+.mc-cal-reg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+.mc-cal-reg-group h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: #f0e6d2;
+}
+.mc-points-table tr.is-playoffs {
+  background: rgba(56, 189, 248, 0.11);
+}
+.mc-points-table tr.is-relegation {
+  background: rgba(239, 68, 68, 0.10);
+}
+.mc-syscal-default-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(200, 155, 60, 0.14);
+  border: 1px solid rgba(200, 155, 60, 0.32);
+  color: #e2cfa2;
+}
+
+/* === 春季赛 / 夏季赛 / 全年总积分三榜切换 === */
+.mc-points-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.mc-points-tab {
+  appearance: none;
+  border: 1px solid rgba(200, 155, 60, 0.32);
+  background: rgba(10, 20, 40, 0.72);
+  color: #cdbe91;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.mc-points-tab:hover {
+  border-color: rgba(200, 155, 60, 0.7);
+  color: #f0e6d2;
+}
+.mc-points-tab.is-active {
+  background: rgba(200, 155, 60, 0.24);
+  border-color: #c89b3c;
+  color: #fff6dc;
+}

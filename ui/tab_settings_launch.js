@@ -147,6 +147,13 @@ export class SettingsTab {
                 </div>
               </label>
               <label class="mc-toggle-card">
+                <input type="checkbox" data-setting="mobileBpMode" ${bool(saved.mobileBpMode)}>
+                <div>
+                  <strong>📱 手机端紧凑 BP 布局模式</strong>
+                  <small>将蓝红五人选位收拢为顶部双排紧凑头像条、中央改为 4 列大触控网格与底部单手锁定按钮（手机窄屏自动生效，桌面端开启亦可体验竖屏紧凑布局）。</small>
+                </div>
+              </label>
+              <label class="mc-toggle-card">
                 <input type="checkbox" data-setting="soundEnabled" ${bool(soundOn)}>
                 <div>
                   <strong>🔊 全局音效总开关（Ban / Pick 音效 + 全部模式通用）</strong>

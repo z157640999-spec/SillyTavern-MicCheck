@@ -462,6 +462,8 @@ const KEY_CAREER_CATEGORIES = new Set(['LPL_PO', 'LPL_REGIONAL', 'MSI', 'WORLDS'
 export function isKeyCareerMatch(match, protagonistTeamTag = '') {
   if (!match) return false;
   if (KEY_CAREER_CATEGORIES.has(match.category)) return true;
+  // 常规赛未手动改写时默认按历史胜负计入积分榜，不阻断生涯时间轴推进。
+  if (match.category === 'LPL_REG') return false;
   if (protagonistTeamTag) {
     const tag = String(protagonistTeamTag).toLowerCase();
     if (String(match.blue || '').toLowerCase() === tag || String(match.red || '').toLowerCase() === tag) return true;

@@ -61,6 +61,7 @@ export class PureBPStage extends LoLClientBPApp {
     this.searchQuery = '';
     this.searchComposing = false;
     this.pendingCoachRender = false;
+    this.exportDirectiveDraft = null;
     this.exportExtraNote = '';
     this.exportEndingMode = 'STOP_AT_HANDSHAKE';
     this.exportViewMode = this.board.povConfig?.enabled ? 'MATCH' : 'COMMENTARY';
@@ -283,6 +284,7 @@ export class PureBPStage extends LoLClientBPApp {
   }
 
   isNativeCleanMode() { return this.settings?.nativeCleanMode === true; }
+  isMobileBpMode() { return this.settings?.mobileBpMode === true; }
   isSoundEnabled() { return isGlobalSoundEnabled() && this.settings?.soundEnabled !== false; }
   isBgmEnabled() { return this.isSoundEnabled() && this.settings?.bgmEnabled !== false; }
 
@@ -374,6 +376,13 @@ export class PureBPStage extends LoLClientBPApp {
     this.render();
   }
 
+  toggleMobileBpMode() {
+    if (!this.settings) return;
+    this.settings.mobileBpMode = !this.isMobileBpMode();
+    this.onSettingsChange?.({ mobileBpMode: this.settings.mobileBpMode });
+    this.render();
+  }
+
   toggleSoundEnabled() {
     if (!this.settings) return;
     const next = !this.isSoundEnabled();
@@ -421,10 +430,11 @@ export class PureBPStage extends LoLClientBPApp {
   stageControlMarkup() {
     const badge = this.seriesBadgeMarkup();
     const fsBtn = `<button type="button" class="mc-tool-btn mc-fs-btn ${this.isFullscreen ? 'is-pick-ready' : ''}" id="mc-toggle-fullscreen" title="一键切换全屏（适配桌面与手机端）">${this.isFullscreen ? '✕ 退出全屏' : '⛶ 全屏'}</button>`;
+    const mobileBtn = `<button type="button" class="mc-tool-btn ${this.isMobileBpMode() ? 'is-pick-ready' : ''}" id="mc-toggle-mobile-bp" title="切换手机端原生紧凑 BP 布局（竖屏单手友好，窄屏自动适配）">${this.isMobileBpMode() ? '📱 退出手机' : '📱 手机模式'}</button>`;
     const cleanBtn = `<button type="button" class="mc-tool-btn ${this.isNativeCleanMode() ? 'is-pick-ready' : ''}" id="mc-toggle-native-clean" title="隐藏版本锚点、绝活角标与教练备注，还原原版游戏 BP 界面">${this.isNativeCleanMode() ? '🎮 退出纯净' : '🎮 原生纯净'}</button>`;
     const trackTitle = this.currentGameBgmTrack?.title ? ` · 🎵 ${esc(this.currentGameBgmTrack.title)}` : '';
     const soundBtn = `<button type="button" class="mc-tool-btn" id="mc-toggle-sound" title="全局音效总开关${trackTitle}">${this.isSoundEnabled() ? `🔊 音效${this.isBgmEnabled() && this.currentGameBgmTrack ? ` · ${esc(this.currentGameBgmTrack.title)}` : ''}` : '🔇 静音'}</button>`;
-    const quickToggles = `${fsBtn}${cleanBtn}${soundBtn}`;
+    const quickToggles = `${fsBtn}${mobileBtn}${cleanBtn}${soundBtn}`;
     if (this.board.phase === 'COMPLETE') {
       if (this.series && this.series.phase === 'IN_GAME') {
         const blueTag = esc(this.board.blueTeam?.team_tag || '蓝方');
@@ -618,6 +628,7 @@ export class PureBPStage extends LoLClientBPApp {
     root.querySelector('#mc-back-to-hub')?.addEventListener('click', () => { this.hide(); this.onReturn?.(); });
     root.querySelector('#mc-stage-hide')?.addEventListener('click', () => this.hide());
     root.querySelector('#mc-toggle-fullscreen')?.addEventListener('click', () => this.toggleFullscreen());
+    root.querySelector('#mc-toggle-mobile-bp')?.addEventListener('click', () => this.toggleMobileBpMode());
     root.querySelector('#mc-toggle-native-clean')?.addEventListener('click', () => this.toggleNativeCleanMode());
     root.querySelector('#mc-toggle-sound')?.addEventListener('click', () => this.toggleSoundEnabled());
     root.querySelector('#mc-stage-again')?.addEventListener('click', () => this.start(this.settings, this.board.stagePool.stage));

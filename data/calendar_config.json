@@ -1,7 +1,15 @@
 {
   "stageStarts": {
+    "S6_SPRING_PO": "2016-04-13",
     "S6_SUMMER_REG": "2016-05-26",
-    "S6_SUMMER_PO": "2016-08-11"
+    "S6_SUMMER_PO": "2016-08-10",
+    "S7_SPRING_PO": "2017-04-18",
+    "S7_SUMMER_PO": "2017-08-22",
+    "S8_SPRING_PO": "2018-04-12",
+    "S8_SUMMER_PO": "2018-09-05",
+    "S9_SPRING_PO": "2019-04-04",
+    "S9_SUMMER_PO": "2019-08-22",
+    "S6_WORLDS": "2016-09-29"
   },
   "patchWindows": [],
   "lpl": {

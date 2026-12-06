@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>日历与抽签模块 · 独立调试台</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body style="margin:0;background:#010a13;">
+  <div id="cal-standalone-root" class="mc-overlay"></div>
+
+  <script type="module">
+    import { createCalendarMaster, DATE_MIN, DATE_MAX, DEFAULT_DATE, isCalendarDate } from './engine/calendar_master.js';
+    import { buildStageChampionPool } from './engine/timeline_rules.js';
+    import { CalendarTab } from './ui/tab_calendar_draw.js';
+    import { escapeHtml as esc } from './ui/client_util.js';
+
+    const load = (p) => fetch(p).then((r) => r.json());
+    const [champions, timelineStages, worldbookPresets, calendarData, lplSchedule, tournamentHistory] = await Promise.all([
+      load('./data/champions.json'),
+      load('./data/timeline_meta.json'),
+      load('./data/worldbook_presets.json'),
+      load('./data/calendar_config.json'),
+      load('./data/lpl_schedule.json'),
+      load('./data/tournament_history.json'),
+    ]);
+
+    const calendar = createCalendarMaster(timelineStages, worldbookPresets, calendarData, champions);
+    const state = {
+      currentDate: DEFAULT_DATE,
+      notice: '',
+      teamOverrides: {},
+      calendarDrawOverrides: {},
+      calendarDerivedDrawKeys: [],
+      calendarBracketBoards: {},
+      calendarSeasonPlaces: {},
+      calendarBracketWinners: {},
+      matchResults: {},
+      careerMode: null,
+    };
+
+    const tab = new CalendarTab({ timelineStages, worldbookPresets, lplSchedule, history: tournamentHistory });
+    const [initY, initM] = state.currentDate.split('-').map(Number);
+    tab.viewYear = initY;
+    tab.viewMonth = initM;
+    tab.selectedDate = state.currentDate;
+
+    const root = document.getElementById('cal-standalone-root');
+
+    function setDate(nextDate) {
+      if (!isCalendarDate(nextDate)) return false;
+      state.currentDate = nextDate;
+      render();
+      return true;
+    }
+
+    function render() {
+      tab.reconcileSchedule(state);
+      const sel = calendar.resolve(state.currentDate);
+      const stagePool = buildStageChampionPool(champions, sel.stage);
+      const dateControl = `<label class="mc-date-pill" for="mc-current-date"><span>跳转日期</span><input class="mc-date-pill-input" id="mc-current-date" type="date" min="${DATE_MIN}" max="${DATE_MAX}" value="${esc(sel.currentDate)}"></label>`;
+      const content = tab.render(sel.stage, stagePool, state.teamOverrides, sel.currentDate, state.calendarDrawOverrides, state.matchResults, state.careerMode, dateControl);
+
+      root.innerHTML = `<div class="mc-client-shell mc-hub-shell">
+        <header class="mc-hub-header">
+          <div><span class="mc-hub-brand">📅 日历与抽签独立调试台</span><span class="mc-hub-summary">${esc(sel.currentDate)} · ${esc(sel.stage.stage_name)} (Patch ${esc(sel.stage.patch)})</span></div>
+        </header>
+        <p class="mc-error-strip" role="status" ${state.notice ? '' : 'hidden'}>${esc(state.notice)}</p>
+        <main class="mc-hub-body">${content}</main>
+      </div>`;
+
+      const dateInput = root.querySelector('#mc-current-date');
+      if (dateInput) dateInput.onchange = () => { if (!setDate(dateInput.value)) dateInput.value = sel.currentDate; };
+
+      tab.bind(root, {
+        onStage: (id) => { const d = calendar.dateForStage(id); if (d) setDate(d); },
+        onDate: (d) => setDate(d),
+        onGoTeams: () => { state.notice = '（独立预览提示）触发了跳转战队页回调 onGoTeams'; render(); },
+        onLoadMatch: (b, r, opts) => { state.notice = `（独立预览提示）载入对阵席：${b} vs ${r} ${opts?.format || ''}`; render(); },
+        onOpenMatch: (m) => { state.notice = `（独立预览提示）点击了赛程卡片：${m.date} ${m.blue} vs ${m.red}`; render(); },
+        onDrawOverride: (stageId, pairs) => {
+          for (const [k, v] of Object.entries(pairs || {})) state.calendarDrawOverrides[`${stageId}:${k}`] = v;
+          state.notice = '已同步抽签对阵覆盖';
+          render();
+        },
+        onResetDrawOverride: (key) => { delete state.calendarDrawOverrides[key]; render(); },
+        onSetBracketBoard: (stageId, board) => { state.calendarBracketBoards[stageId] = board; render(); },
+        onBracketWinner: (stageId, slot, pair, winner, board) => {
+          if (board) state.calendarBracketBoards[stageId] = board;
+          if (!state.calendarBracketWinners[stageId]) state.calendarBracketWinners[stageId] = {};
+          state.calendarBracketWinners[stageId][slot] = { pair, winner };
+          render();
+        },
+        onSkipMatch: (m, choice) => {
+          const winner = choice?.winner || m.historicalResult?.winner || m.blue;
+          const loser = winner === m.blue ? m.red : m.blue;
+          const score = choice?.score || m.historicalResult?.score || '2:0';
+          state.matchResults[m.id] = {
+            blue: m.blue,
+            red: m.red,
+            winner,
+            loser,
+            score,
+            source: choice ? 'MANUAL_SKIP' : 'HISTORICAL_SKIP',
+          };
+          render();
+        },
+        onResetMatchResult: (id) => { delete state.matchResults[id]; render(); },
+        onAnthemNext: () => {},
+        onAnthemStop: () => {},
+        onRefresh: () => render(),
+      });
+    }
+
+    render();
+  </script>
+</body>
+</html>

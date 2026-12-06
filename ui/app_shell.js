@@ -72,12 +72,16 @@ export function makeHubConfig(options, storage) {
     enabledAnthems: Array.isArray(saved.enabledAnthems) ? saved.enabledAnthems.filter((id) => DEFAULT_ENABLED_ANTHEMS.includes(id)) : [...DEFAULT_ENABLED_ANTHEMS],
     customAnthemUrls: saved.customAnthemUrls && typeof saved.customAnthemUrls === 'object' ? saved.customAnthemUrls : {},
     nativeCleanMode: saved.nativeCleanMode === true,
+    mobileBpMode: saved.mobileBpMode === true,
     teamOverrides: saved.teamOverrides && typeof saved.teamOverrides === 'object' ? saved.teamOverrides : {},
     calendarDrawOverrides: saved.calendarDrawOverrides && typeof saved.calendarDrawOverrides === 'object' ? saved.calendarDrawOverrides : {},
     calendarDerivedDrawKeys: Array.isArray(saved.calendarDerivedDrawKeys) ? saved.calendarDerivedDrawKeys : [],
     calendarBracketBoards: saved.calendarBracketBoards && typeof saved.calendarBracketBoards === 'object' ? saved.calendarBracketBoards : {},
     calendarSeasonPlaces: saved.calendarSeasonPlaces && typeof saved.calendarSeasonPlaces === 'object' ? saved.calendarSeasonPlaces : {},
     calendarBracketWinners: saved.calendarBracketWinners && typeof saved.calendarBracketWinners === 'object' ? saved.calendarBracketWinners : {},
+    // null denotes an older save whose original Worlds decisions may need recovery.
+    calendarWorldsDecisions: saved.calendarWorldsDecisions && typeof saved.calendarWorldsDecisions === 'object'
+      && !Array.isArray(saved.calendarWorldsDecisions) ? saved.calendarWorldsDecisions : null,
     matchResults: saved.matchResults && typeof saved.matchResults === 'object' ? saved.matchResults : {},
     customProtagonist: saved.customProtagonist && typeof saved.customProtagonist === 'object' ? saved.customProtagonist : null,
     timelineLock: saved.timelineLock && typeof saved.timelineLock === 'object' ? saved.timelineLock : null,
@@ -111,6 +115,7 @@ export class AppShell {
     this.tabs.calendar.hydrateState({
       seasonPlaces: this.config.calendarSeasonPlaces,
       bracketWinners: this.config.calendarBracketWinners,
+      worldsDecisions: this.config.calendarWorldsDecisions,
     });
     this.tabs.calendar.reconcileSchedule(this.config);
     const [year, month] = this.selection.currentDate.split('-').map(Number);
@@ -368,6 +373,7 @@ export class AppShell {
       redTeam: clone(this.config.redTeam),
       viewMode: 'MATCH',
       extraNote: '',
+      directiveDraft: null,
     };
     this.persist();
     this.render();
@@ -547,7 +553,7 @@ export class AppShell {
     if (!this.preMatch) return '';
     const { match, stage, blueTeam, redTeam, viewMode, extraNote } = this.preMatch;
     const stagePool = buildStageChampionPool(this.champions, stage);
-    const directive = this.buildCurrentPreMatchDirective(stagePool);
+    const directive = this.preMatch.directiveDraft ?? this.buildCurrentPreMatchDirective(stagePool);
     const renderSideCard = (label, team, cls) => `<div class="mc-field-box mc-prematch-team ${cls}">
       <label class="mc-team-inline">${renderTeamLogo(team, { size: 24 })}<span>${label} · ${esc(team.team_name)}（教练：${esc(team.coach_name)}）</span></label>
       <div class="mc-prematch-roster">${ROLES.map((role) => {
@@ -583,7 +589,7 @@ export class AppShell {
           </div>
           <div class="mc-field-box">
             <label for="mc-prematch-directive">赛前正文指令（第一手 Ban 前截止，复制前可编辑）</label>
-            <textarea id="mc-prematch-directive" class="mc-textarea" style="min-height:240px;">${esc(directive)}</textarea>
+            <textarea id="mc-prematch-directive" class="mc-textarea" style="min-height:240px;">\n${esc(directive)}</textarea>
           </div>
         </div>
         <div class="mc-submodal-foot">
@@ -599,8 +605,9 @@ export class AppShell {
     if (!this.preMatch) return;
     const modal = root.querySelector('[data-prematch-modal]');
     if (!modal) return;
+    const preMatch = this.preMatch;
     const preview = modal.querySelector('#mc-prematch-directive');
-    const confirmOverwrite = () => preview?.dataset.dirty !== '1'
+    const confirmOverwrite = () => preMatch.directiveDraft == null
       || globalThis.confirm?.('此操作会重新生成赛前指令并覆盖手改内容。继续吗？') === true;
     const close = () => { this.preMatch = null; this.render(); };
     modal.querySelector('[data-prematch-close]')?.addEventListener('click', close);
@@ -609,23 +616,25 @@ export class AppShell {
     });
     modal.querySelector('[data-prematch-swap]')?.addEventListener('click', () => {
       if (!confirmOverwrite()) return;
-      [this.preMatch.blueTeam, this.preMatch.redTeam] = [this.preMatch.redTeam, this.preMatch.blueTeam];
+      [preMatch.blueTeam, preMatch.redTeam] = [preMatch.redTeam, preMatch.blueTeam];
+      preMatch.directiveDraft = null;
       this.render();
     });
     modal.querySelector('#mc-prematch-view')?.addEventListener('change', (e) => {
-      if (!confirmOverwrite()) { e.target.value = this.preMatch.viewMode; return; }
-      this.preMatch.viewMode = e.target.value;
-      if (preview) { preview.value = this.buildCurrentPreMatchDirective(); delete preview.dataset.dirty; }
+      if (!confirmOverwrite()) { e.target.value = preMatch.viewMode; return; }
+      preMatch.viewMode = e.target.value;
+      preMatch.directiveDraft = null;
+      if (preview) preview.value = this.buildCurrentPreMatchDirective();
     });
     modal.querySelector('#mc-prematch-note')?.addEventListener('input', (e) => {
-      this.preMatch.extraNote = e.target.value;
-      if (preview && preview.dataset.dirty !== '1') preview.value = this.buildCurrentPreMatchDirective();
+      preMatch.extraNote = e.target.value;
+      if (preview && preMatch.directiveDraft == null) preview.value = this.buildCurrentPreMatchDirective();
     });
-    preview?.addEventListener('input', (e) => { e.target.dataset.dirty = '1'; });
+    preview?.addEventListener('input', (e) => { preMatch.directiveDraft = e.target.value; });
     const status = modal.querySelector('[data-prematch-copy-status]');
     modal.querySelector('[data-prematch-copy]')?.addEventListener('click', async () => {
       if (!preview) return;
-      const copied = await copyText(preview.value);
+      const copied = await copyText(preMatch.directiveDraft ?? this.buildCurrentPreMatchDirective());
       if (!copied) preview.select?.();
       if (status) status.textContent = copied ? '已复制，请手动粘贴。' : '自动复制失败，已选中文本，请手动复制。';
     });

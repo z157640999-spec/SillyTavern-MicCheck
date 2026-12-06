@@ -1,9 +1,9 @@
-# SillyTavern-MicCheck v4.3.0 · 发布交接
+# SillyTavern-MicCheck v4.3.1 · 发布交接
 
 ## 给接手发布的人
 
 1. 把 ZIP 顶层 `SillyTavern-MicCheck` 里的**内容**放到 GitHub 仓库根目录。检查根目录直接有 [manifest.json](<manifest.json>)，不是再套一层目录；源码无需构建、不需要安装 npm 依赖。
-2. 用 Node.js 24 跑 `npm test`（支持 Node.js 22+ 的预览）；受工具沙箱约束时用 `node --test --test-isolation=none tests/*.test.mjs`。确认清单与包版本均为 `4.3.0`，再打 `v4.3.0` 标签。可将这个源码 ZIP 作为 GitHub Release 附件。
+2. 用 Node.js 24 跑 `npm test`（支持 Node.js 22+ 的预览）；受工具沙箱约束时用 `node --test --test-isolation=none tests/*.test.mjs`。确认清单与包版本均为 `4.3.1`，再打 `v4.3.1` 标签。可将这个源码 ZIP 作为 GitHub Release 附件。
 3. 公开仓库前由权利人确认代码、历史数据和图片相关许可；交付没有替项目添加任何未确认的许可证，没有打包原声音乐。勿提交 API Key、回合桥 Token、酒馆聊天或个人存档。
 4. 如要在酒馆扩展管理器显示仓库链接，发布方可在清单加入自己的 `homePage`，不要留占位地址；仓库发布后按 [README 的安装方式](<README.md#安装与预览方式>)验证实际安装。不要用编辑器/预览能打开来代替真酒馆验收。
 

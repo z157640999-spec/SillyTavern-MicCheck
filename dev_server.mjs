@@ -20,7 +20,7 @@ const MIME = {
 
 // Only these app resources are public. Project source, tests, dotfiles and credentials are not.
 const PUBLIC_ASSETS = new Set([
-  '/preview.html', '/index.js', '/style.css', '/manifest.json',
+  '/preview.html', '/calendar_preview.html', '/index.js', '/style.css', '/manifest.json',
   '/ui/bp_client_app.js', '/engine/bp_board_state.js', '/engine/directive_builder.js',
   '/engine/opponent_ai_client.js', '/engine/session_opponent.js', '/engine/timeline_rules.js', '/engine/tournament_draw_scripts.js',
   '/engine/worldbook_presets.js', '/engine/stage_team_profile.js', '/engine/draft_director.js', '/engine/ai_coach_client.js',

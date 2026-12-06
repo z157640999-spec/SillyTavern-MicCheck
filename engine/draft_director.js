@@ -186,7 +186,8 @@ export class DraftDirector {
         this.#emit();
       }
     }
-    if (moved && continuous && !this.paused && !this.#disposed) void this.advance();
+    // Playback may have been enabled while a single step was waiting for a coach.
+    if (moved && !this.paused && !this.#disposed) void this.advance();
     return moved;
   }
 }

@@ -45,15 +45,24 @@ export function resolveScheduledMatch(match, drawOverrides = {}, careerMode = nu
 // Link its known feeders by the historical advancing team (not QF/SF numbering).
 export function historicalMatchFeeders(match, earlier) {
   const key = match.bracketRef?.matchId || '';
+  const isThirdPlace = key === 'PO_3RD';
   const prefix = key === 'MSI_FINAL' ? 'MSI_SF'
     : key === 'WORLDS_FINAL' ? 'WORLDS_SF' : key.startsWith('WORLDS_SF') ? 'WORLDS_QF'
     : key === 'REG_FINAL' ? (earlier.some((m) => m.bracketRef?.matchId === 'REG_R2') ? 'REG_R2' : 'REG_R1')
-    : key === 'REG_R2' ? 'REG_R1' : key === 'PO_FINAL' ? 'PO_SF_'
-    : key.startsWith('PO_SF_') ? key.replace('PO_SF_', 'PO_QF_') : '';
+    : key === 'REG_R2' ? 'REG_R1' : (key === 'PO_FINAL' || isThirdPlace) ? 'PO_SF_'
+    : key.startsWith('PO_SF_') ? key.replace('PO_SF_', 'PO_QF_')
+    : key.startsWith('PO_QF_') ? key.replace('PO_QF_', 'PO_R1_') : '';
   if (!prefix) return {};
   return Object.fromEntries(['blue', 'red'].flatMap((side) => {
-    const source = earlier.find((row) => row.bracketRef?.matchId?.startsWith(prefix)
-      && teamTagKey(row.historicalResult?.winner) === teamTagKey(match[side]));
+    const sideKey = teamTagKey(match[side]);
+    const source = earlier.find((row) => {
+      if (!row.bracketRef?.matchId?.startsWith(prefix)) return false;
+      const winKey = teamTagKey(row.historicalResult?.winner);
+      if (isThirdPlace) {
+        return winKey && winKey !== sideKey && (teamTagKey(row.blue) === sideKey || teamTagKey(row.red) === sideKey);
+      }
+      return winKey === sideKey;
+    });
     return source ? [[side, source.id]] : [];
   }));
 }
@@ -225,6 +234,114 @@ export function classifyLCKPlayoffBracket(table) {
  * @param {Array<{teamId: string, region: string}>} groupStandings 长度6，按小组第1至第6排序
  * @param {string|null} firstPlacePickedTeamId 仅 S8/S9 有效：小组第1主动挑选第3名还是第4名
  */
+
+/**
+ * 根据 MSI 正赛小组赛（BO1 双循环）赛程与自定义胜负实时计算 6 队小组积分榜。
+ * LPL 赛区席位自动替换为当季春季赛冠军，其余 5 赛区固定为历史出征战队。
+ */
+export function buildMsiGroupStandings(stageId, lplSchedule, msiHistoryEntry, matchResults = {}, options = {}) {
+  const hasSpringChampionOpt = options && Object.prototype.hasOwnProperty.call(options, 'springChampion');
+  const { springChampion = null, originalChampion = null } = options || {};
+  if (hasSpringChampionOpt && !springChampion) return null;
+  const baseTeams = (msiHistoryEntry?.standings || []).map((token, idx) => {
+    const [region, rawTeamId] = String(token).split(':');
+    const isLpl = region === 'LPL';
+    const teamId = isLpl && springChampion ? springChampion : rawTeamId;
+    return { region, teamId, originalTeamId: rawTeamId, seedOrder: idx };
+  });
+  if (baseTeams.length < 6) return null;
+
+  const groupMatches = (lplSchedule || []).filter((m) => m.stageId === stageId && /^MSI_G\d+$/.test(m.bracketRef?.matchId || ''));
+  if (!groupMatches.length) return null;
+
+  const sub = (name) => (originalChampion && springChampion && teamTagKey(name) === teamTagKey(originalChampion) ? springChampion : name);
+  const stats = new Map(baseTeams.map((t) => [teamTagKey(t.teamId), { ...t, wins: 0, losses: 0, h2h: new Map() }]));
+  let settled = 0;
+  let overriddenCount = 0;
+
+  for (const m of groupMatches) {
+    const blue = sub(m.blue);
+    const red = sub(m.red);
+    const pair = { blue, red };
+    const custom = resultForMatch(pair, matchResults?.[m.id]);
+    let winner = null;
+    if (custom?.winner) {
+      winner = teamTagKey(custom.winner) === teamTagKey(blue) ? blue : red;
+      overriddenCount += 1;
+    } else if (m.historicalResult?.winner) {
+      const histWin = sub(m.historicalResult.winner);
+      winner = teamTagKey(histWin) === teamTagKey(blue) ? blue : (teamTagKey(histWin) === teamTagKey(red) ? red : null);
+    }
+    if (!winner) continue;
+    const loser = winner === blue ? red : blue;
+    const wRow = stats.get(teamTagKey(winner));
+    const lRow = stats.get(teamTagKey(loser));
+    if (!wRow || !lRow) continue;
+    wRow.wins += 1;
+    lRow.losses += 1;
+    wRow.h2h.set(teamTagKey(loser), (wRow.h2h.get(teamTagKey(loser)) || 0) + 1);
+    settled += 1;
+  }
+
+  const rows = [...stats.values()].sort((a, b) => {
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    const aKey = teamTagKey(a.teamId);
+    const bKey = teamTagKey(b.teamId);
+    const aVsB = a.h2h.get(bKey) || 0;
+    const bVsA = b.h2h.get(aKey) || 0;
+    if (aVsB !== bVsA) return bVsA - aVsB;
+    return a.seedOrder - b.seedOrder;
+  });
+
+  return {
+    stageId,
+    totalMatches: groupMatches.length,
+    settledMatches: settled,
+    overriddenCount,
+    rows,
+    standings: rows.map((r) => ({ region: r.region, teamId: r.teamId })),
+  };
+}
+
+const MAJOR_POOL1_REGIONS = Object.freeze(['LPL', 'LCK', 'EU', 'NA', 'LMS']);
+const DEFAULT_MSI_TOP4_REGIONS = Object.freeze({
+  S6: Object.freeze(['LCK', 'NA', 'LPL', 'LMS']), // S6上海MSI真实结果：G2第五导致EU失去Pool 1
+  S7: Object.freeze(['LCK', 'EU', 'LPL', 'LMS']), // S7巴西MSI真实结果：TSM第五导致NA失去Pool 1
+  S8: Object.freeze(['LPL', 'LCK', 'EU', 'LMS']), // S8巴黎MSI真实结果：TL第五导致NA失去Pool 1
+  S9: Object.freeze(['EU', 'NA', 'LPL', 'LCK']),  // S9台北MSI真实结果：G2/TL会师决赛，FW第五使LMS失去Pool 1
+});
+
+/**
+ * 规范化世界赛正赛 Pool 1（一号种子池）的 4 个赛区：
+ * - 仅从五大主要赛区（LPL/LCK/EU/NA/LMS）选取，自动过滤外卡赛区（如 VCS/TCL）避免 Pool 1 缺席导致 16 强抽签崩溃
+ * - 默认保障 LPL 始终拥有世界赛一号种子池，且严格凑满 4 个唯一赛区
+ */
+export function resolveWorldsPool1Regions(season, msiTop4Regions = null, { guaranteeLplPool1 = true } = {}) {
+  const fallback = DEFAULT_MSI_TOP4_REGIONS[season] || ['LPL', 'LCK', 'EU', 'NA'];
+  const raw = Array.isArray(msiTop4Regions) && msiTop4Regions.length ? msiTop4Regions : fallback;
+  const majorOnly = [];
+  for (const region of raw) {
+    if (MAJOR_POOL1_REGIONS.includes(region) && !majorOnly.includes(region)) {
+      majorOnly.push(region);
+    }
+  }
+  if (guaranteeLplPool1 && !majorOnly.includes('LPL')) {
+    if (majorOnly.length >= 4) majorOnly.splice(3, 1, 'LPL');
+    else majorOnly.push('LPL');
+  }
+  for (const region of fallback) {
+    if (majorOnly.length >= 4) break;
+    if (MAJOR_POOL1_REGIONS.includes(region) && !majorOnly.includes(region)) {
+      majorOnly.push(region);
+    }
+  }
+  for (const region of MAJOR_POOL1_REGIONS) {
+    if (majorOnly.length >= 4) break;
+    if (!majorOnly.includes(region)) majorOnly.push(region);
+  }
+  return majorOnly.slice(0, 4);
+}
+
 export function classifyMSIKnockoutAndPool1(season, groupStandings, firstPlacePickedTeamId = null) {
   if (!groupStandings || groupStandings.length < 6) {
     throw new Error('MSI 正赛小组榜需要 6 支战队排名');
@@ -254,8 +371,9 @@ export function classifyMSIKnockoutAndPool1(season, groupStandings, firstPlacePi
     semifinal1: { matchId: 'MSI_SF1', format: 'BO5', highSeed: seed1, lowSeed: sf1Opponent },
     semifinal2: { matchId: 'MSI_SF2', format: 'BO5', highSeed: seed2, lowSeed: sf2Opponent },
     grandFinal: { matchId: 'MSI_FINAL', format: 'BO5', fromWinners: ['MSI_SF1', 'MSI_SF2'] },
-    // 真实规则：打进 MSI 四强的 4 个赛区锁定当年全球总决赛小组赛一号种子池（Pool 1）！
-    worldsPool1Regions: [seed1.region, seed2.region, seed3.region, seed4.region],
+    // 真实规则：打进 MSI 四强的主要赛区锁定世界赛一号种子池（默认保障 LPL 拥有 Pool 1 且凑满 4 席）
+    rawTop4Regions: [seed1.region, seed2.region, seed3.region, seed4.region],
+    worldsPool1Regions: resolveWorldsPool1Regions(season, [seed1.region, seed2.region, seed3.region, seed4.region]),
   };
 }
 
@@ -292,6 +410,25 @@ const LPL_POINTS_TABLE = {
  * @param {Record<string, number>} springRanks  例如 { RNG: 1, EDG: 2, WE: 3, ... }（名次 1~8）
  * @param {Record<string, number>} summerRanks  例如 { EDG: 1, RNG: 2, IM: 3, WE: 4, ... }
  */
+const LPL_MIDSEASON_REBRANDS = Object.freeze({
+  S6: Object.freeze({ qg: 'NB', epa: 'GT', hyg: 'SAT' }),
+  S7: Object.freeze({ qg: 'JDG' }),
+  S8: Object.freeze({}),
+  S9: Object.freeze({ top: 'TES', ss: 'LNG', sdg: 'DMO' }),
+});
+
+function normalizeSeasonRanks(season, ranks = {}) {
+  const rebrands = LPL_MIDSEASON_REBRANDS[season] || {};
+  const out = {};
+  for (const [teamId, rank] of Object.entries(ranks || {})) {
+    const canonical = rebrands[teamTagKey(teamId)] || teamId;
+    const r = Number(rank);
+    if (!Number.isFinite(r) || r <= 0) continue;
+    out[canonical] = out[canonical] ? Math.min(out[canonical], r) : r;
+  }
+  return out;
+}
+
 export function classifyLPLWorldsQualification(season, springRanks, summerRanks) {
   const cfg = LPL_POINTS_TABLE[season];
   if (!cfg) throw new Error(`Invalid season: ${season}`);
@@ -299,13 +436,15 @@ export function classifyLPLWorldsQualification(season, springRanks, summerRanks)
     throw new Error('LPL 世界赛资格分类需要春季、夏季名次表（战队 ID 到名次）');
   }
 
-  const allTeams = new Set([...Object.keys(springRanks), ...Object.keys(summerRanks)]);
+  const normSpring = normalizeSeasonRanks(season, springRanks);
+  const normSummer = normalizeSeasonRanks(season, summerRanks);
+  const allTeams = new Set([...Object.keys(normSpring), ...Object.keys(normSummer)]);
   let seed1Team = null;
   const records = [];
 
   for (const teamId of allTeams) {
-    const spRank = springRanks[teamId] || 99;
-    const suRank = summerRanks[teamId] || 99;
+    const spRank = normSpring[teamId] || 99;
+    const suRank = normSummer[teamId] || 99;
     const spPts = cfg.spring[spRank] || 0;
 
     if (suRank === 1) {
@@ -440,9 +579,10 @@ export function buildLplSeasonPointsStandings(season, springRanks = {}, summerRa
     };
   }
 
+  const normSpring = normalizeSeasonRanks(season, springRanks);
   const qualification = classifyLPLWorldsQualification(season, springRanks, summerRanks);
   const seed1Id = qualification.seed1.teamId;
-  const seed1SpRank = Number(springRanks?.[seed1Id] || 0) || null;
+  const seed1SpRank = Number(normSpring?.[seed1Id] || 0) || null;
   const seed1SpPts = seed1SpRank ? (cfg.spring[seed1SpRank] || 0) : 0;
   const gauntletIds = qualification.gauntletContenders.map((item) => item.teamId);
 
@@ -559,13 +699,7 @@ export function derivePlayoffFinalRanks(bracket, winners = {}, fallbackRanks = {
  * - S9：历史顺位反转！LPL #3 免打入围赛直通正赛 Pool 2；LCK #3 掉入入围赛 Pool 1！
  */
 export function classifyWorldsPools(season, regionalSeeds, msiTop4Regions = null) {
-  const defaultMsiTop4 = {
-    S6: ['LCK', 'NA', 'LPL', 'LMS'], // S6上海MSI真实结果：G2第五导致EU失去Pool 1
-    S7: ['LCK', 'EU', 'LPL', 'LMS'], // S7巴西MSI真实结果：TSM第五导致NA失去Pool 1
-    S8: ['LPL', 'LCK', 'EU', 'LMS'], // S8巴黎MSI真实结果：TL第五导致NA失去Pool 1
-    S9: ['EU', 'NA', 'LPL', 'LCK'],  // S9台北MSI真实结果：G2/TL会师决赛，FW第五使LMS失去Pool 1
-  };
-  const pool1Regions = new Set(msiTop4Regions || defaultMsiTop4[season]);
+  const pool1Regions = new Set(resolveWorldsPool1Regions(season, msiTop4Regions));
 
   if (season === 'S6') {
     const mainPool1 = [];
@@ -898,4 +1032,429 @@ export function drawWorldsKnockoutBracket(mainGroupResults, rng = Math.random) {
     grandFinal: { matchId: 'WORLDS_FINAL', format: 'BO5', fromWinners: ['WORLDS_SF1', 'WORLDS_SF2'] },
     drawLog,
   };
+}
+
+/**
+ * 根据常规赛赛程、历史默认胜负与用户自定义胜负，实时计算 LPL 常规赛积分榜。
+ * 常规赛对阵不可自定义，但允许通过 matchResults 覆盖任意场次的胜者与比分；
+ * 未覆盖的场次在截至日期（或全赛季模式）内自动采用 historicalResult。
+ */
+export function buildLplRegularStandings(
+  stageId,
+  schedule = [],
+  historyGroups = null,
+  matchResults = {},
+  { currentDate = '', includeFutureHistorical = false } = {},
+) {
+  if (!stageId || !historyGroups || typeof historyGroups !== 'object') return null;
+  const stageMatches = (Array.isArray(schedule) ? schedule : []).filter(
+    (m) => m && m.stageId === stageId && m.category === 'LPL_REG',
+  );
+  if (!stageMatches.length) return null;
+
+  const season = String(stageId).slice(0, 2);
+  const groupKeys = Object.keys(historyGroups);
+  const canonicalByKey = new Map();
+  const baseOrder = new Map();
+  const stats = new Map();
+  const h2h = new Map();
+
+  for (const gKey of groupKeys) {
+    (historyGroups[gKey] || []).forEach((teamId, idx) => {
+      const tk = teamTagKey(teamId);
+      canonicalByKey.set(tk, teamId);
+      baseOrder.set(tk, idx);
+      stats.set(tk, {
+        teamId,
+        groupKey: gKey,
+        matchWins: 0,
+        matchLosses: 0,
+        gameWins: 0,
+        gameLosses: 0,
+        gameDiff: 0,
+        played: 0,
+      });
+    });
+  }
+
+  const parseScore = (scoreStr) => {
+    const m = /^(\d+)\s*[:：-]\s*(\d+)$/.exec(String(scoreStr || '').trim());
+    if (!m) return [2, 0];
+    const a = Number(m[1]), b = Number(m[2]);
+    return a >= b ? [a, b] : [b, a];
+  };
+
+  let settledMatches = 0;
+  let overriddenCount = 0;
+
+  for (const match of stageMatches) {
+    const blueKey = teamTagKey(match.blue);
+    const redKey = teamTagKey(match.red);
+    if (!stats.has(blueKey) || !stats.has(redKey)) continue;
+
+    const custom = resultForMatch(match, matchResults?.[match.id]);
+    let effective = null;
+    if (custom) {
+      effective = { winner: custom.winner, score: custom.score || match.historicalResult?.score || '2:0' };
+      const histWinner = match.historicalResult?.winner;
+      const histScore = match.historicalResult?.score;
+      if (
+        !histWinner
+        || teamTagKey(effective.winner) !== teamTagKey(histWinner)
+        || (histScore && effective.score && effective.score !== histScore)
+      ) {
+        overriddenCount += 1;
+      }
+    } else if (
+      match.historicalResult?.winner
+      && (includeFutureHistorical || !currentDate || match.date <= currentDate)
+    ) {
+      effective = match.historicalResult;
+    }
+
+    if (!effective) continue;
+    const winKey = teamTagKey(effective.winner);
+    if (winKey !== blueKey && winKey !== redKey) continue;
+    const loseKey = winKey === blueKey ? redKey : blueKey;
+    const [hi, lo] = parseScore(effective.score);
+
+    const wRow = stats.get(winKey);
+    const lRow = stats.get(loseKey);
+    wRow.matchWins += 1;
+    wRow.gameWins += hi;
+    wRow.gameLosses += lo;
+    wRow.gameDiff = wRow.gameWins - wRow.gameLosses;
+    wRow.played += 1;
+
+    lRow.matchLosses += 1;
+    lRow.gameWins += lo;
+    lRow.gameLosses += hi;
+    lRow.gameDiff = lRow.gameWins - lRow.gameLosses;
+    lRow.played += 1;
+
+    const pairKey = `${winKey}>${loseKey}`;
+    h2h.set(pairKey, (h2h.get(pairKey) || 0) + 1);
+    settledMatches += 1;
+  }
+
+  const groups = {};
+  const computedStandings = {};
+  const isSingleTable = groupKeys.length === 1 && groupKeys[0] === 'table';
+  const playoffCutoff = isSingleTable ? 8 : 4;
+  const hasRelegation = !isSingleTable && (season === 'S6' || season === 'S7');
+
+  for (const gKey of groupKeys) {
+    const rows = (historyGroups[gKey] || [])
+      .map((teamId) => stats.get(teamTagKey(teamId)))
+      .filter(Boolean)
+      .sort((a, b) => {
+        if (b.matchWins !== a.matchWins) return b.matchWins - a.matchWins;
+        if (b.gameDiff !== a.gameDiff) return b.gameDiff - a.gameDiff;
+        const ak = teamTagKey(a.teamId);
+        const bk = teamTagKey(b.teamId);
+        const h2hDiff = (h2h.get(`${bk}>${ak}`) || 0) - (h2h.get(`${ak}>${bk}`) || 0);
+        if (h2hDiff !== 0) return h2hDiff;
+        if (b.gameWins !== a.gameWins) return b.gameWins - a.gameWins;
+        return (baseOrder.get(ak) ?? 99) - (baseOrder.get(bk) ?? 99);
+      })
+      .map((row, idx) => {
+        const rank = idx + 1;
+        const qualifyZone = rank <= playoffCutoff
+          ? 'PLAYOFFS'
+          : (hasRelegation ? 'RELEGATION' : 'OUT');
+        const statusLabel = qualifyZone === 'PLAYOFFS'
+          ? '晋级季后赛'
+          : (qualifyZone === 'RELEGATION' ? '保级赛区' : '无缘季后赛');
+        return { ...row, rank, qualifyZone, statusLabel };
+      });
+    groups[gKey] = rows;
+    computedStandings[gKey] = rows.map((r) => r.teamId);
+  }
+
+  return {
+    stageId,
+    season,
+    totalMatches: stageMatches.length,
+    settledMatches,
+    overriddenCount,
+    cutoffDate: includeFutureHistorical ? '' : currentDate,
+    groups,
+    computedStandings,
+  };
+}
+
+/**
+ * 合并同一赛季春季与夏季常规赛实时战绩（支持席位改名继承，如 S6 QG→NB、EPA→GT、HYG→SAT），
+ * 生成全年常规赛春夏累计积分榜，与世界赛年度总积分榜并列展示。
+ */
+export function buildLplAnnualRegularStandings(
+  season,
+  schedule = [],
+  historyLpl = null,
+  matchResults = {},
+  { currentDate = '' } = {},
+) {
+  if (!season || !historyLpl) return null;
+  const springId = `${season}_SPRING_REG`;
+  const summerId = `${season}_SUMMER_REG`;
+  if (!historyLpl[springId] || !historyLpl[summerId]) return null;
+
+  const springBoard = buildLplRegularStandings(springId, schedule, historyLpl[springId], matchResults, {
+    currentDate,
+    includeFutureHistorical: !currentDate,
+  });
+  const summerBoard = buildLplRegularStandings(summerId, schedule, historyLpl[summerId], matchResults, {
+    currentDate,
+    includeFutureHistorical: !currentDate,
+  });
+  if (!springBoard || !summerBoard || springBoard.totalMatches < 10 || summerBoard.totalMatches < 10) return null;
+
+  const rebrands = LPL_MIDSEASON_REBRANDS[season] || {};
+  const mapTeam = (teamId) => rebrands[teamTagKey(teamId)] || teamId;
+  const combined = new Map();
+
+  const ensure = (teamId, alias = '') => {
+    const key = teamTagKey(teamId);
+    if (!combined.has(key)) {
+      combined.set(key, {
+        teamId,
+        springAlias: alias && teamTagKey(alias) !== key ? alias : '',
+        springMatchWins: 0,
+        springMatchLosses: 0,
+        springGameWins: 0,
+        springGameLosses: 0,
+        summerMatchWins: 0,
+        summerMatchLosses: 0,
+        summerGameWins: 0,
+        summerGameLosses: 0,
+        totalMatchWins: 0,
+        totalMatchLosses: 0,
+        totalGameWins: 0,
+        totalGameLosses: 0,
+        totalGameDiff: 0,
+        totalPlayed: 0,
+      });
+    } else if (alias && teamTagKey(alias) !== key && !combined.get(key).springAlias) {
+      combined.get(key).springAlias = alias;
+    }
+    return combined.get(key);
+  };
+
+  for (const row of Object.values(springBoard.groups).flat()) {
+    const canonical = mapTeam(row.teamId);
+    const entry = ensure(canonical, row.teamId);
+    entry.springMatchWins += row.matchWins;
+    entry.springMatchLosses += row.matchLosses;
+    entry.springGameWins += row.gameWins;
+    entry.springGameLosses += row.gameLosses;
+  }
+
+  for (const row of Object.values(summerBoard.groups).flat()) {
+    const entry = ensure(row.teamId);
+    entry.summerMatchWins += row.matchWins;
+    entry.summerMatchLosses += row.matchLosses;
+    entry.summerGameWins += row.gameWins;
+    entry.summerGameLosses += row.gameLosses;
+  }
+
+  const rows = [...combined.values()]
+    .map((e) => {
+      const totalMatchWins = e.springMatchWins + e.summerMatchWins;
+      const totalMatchLosses = e.springMatchLosses + e.summerMatchLosses;
+      const totalGameWins = e.springGameWins + e.summerGameWins;
+      const totalGameLosses = e.springGameLosses + e.summerGameLosses;
+      return {
+        ...e,
+        displayLabel: e.springAlias ? `${e.teamId}（原 ${e.springAlias}）` : e.teamId,
+        totalMatchWins,
+        totalMatchLosses,
+        totalGameWins,
+        totalGameLosses,
+        totalGameDiff: totalGameWins - totalGameLosses,
+        totalPlayed: totalMatchWins + totalMatchLosses,
+      };
+    })
+    .sort((a, b) => (
+      b.totalMatchWins - a.totalMatchWins
+      || b.totalGameDiff - a.totalGameDiff
+      || b.summerMatchWins - a.summerMatchWins
+      || b.totalGameWins - a.totalGameWins
+      || a.teamId.localeCompare(b.teamId)
+    ))
+    .map((row, idx) => ({ ...row, rank: idx + 1 }));
+
+  return {
+    season,
+    springSettled: springBoard.settledMatches,
+    springTotal: springBoard.totalMatches,
+    summerSettled: summerBoard.settledMatches,
+    summerTotal: summerBoard.totalMatches,
+    overriddenCount: springBoard.overriddenCount + summerBoard.overriddenCount,
+    rows,
+  };
+}
+
+const WORLDS_HISTORICAL_GROUP_ORDER = Object.freeze({
+  S6_WORLDS: Object.freeze({
+    A: Object.freeze(['ROX', 'ANX', 'CLG', 'G2']),
+    B: Object.freeze(['SKT', 'C9', 'IM', 'FW']),
+    C: Object.freeze(['H2K', 'EDG', 'AHQ', 'INTZ']),
+    D: Object.freeze(['SSG', 'RNG', 'TSM', 'SPY']),
+  }),
+  S7_WORLDS: Object.freeze({
+    A: Object.freeze(['SKT', 'C9', 'EDG', 'AHQ']),
+    B: Object.freeze(['LZ', 'FNC', 'GAM', 'IMT']),
+    C: Object.freeze(['RNG', 'SSG', 'G2', 'FB']),
+    D: Object.freeze(['WE', 'MSF', 'TSM', 'FW']),
+  }),
+  S8_WORLDS: Object.freeze({
+    A: Object.freeze(['AFS', 'G2', 'FW', 'PVB']),
+    B: Object.freeze(['RNG', 'C9', 'VIT', 'GEN']),
+    C: Object.freeze(['KT', 'EDG', 'TL', 'MAD']),
+    D: Object.freeze(['FNC', 'iG', '100T', 'GRX']),
+  }),
+  S9_WORLDS: Object.freeze({
+    A: Object.freeze(['GRF', 'G2', 'C9', 'HKA']),
+    B: Object.freeze(['FPX', 'SPY', 'JT', 'GAM']),
+    C: Object.freeze(['SKT', 'FNC', 'RNG', 'CG']),
+    D: Object.freeze(['DWG', 'iG', 'TL', 'AHQ']),
+  }),
+});
+
+/**
+ * 将已确认的世界赛 16 强分组（A/B/C/D 每组 4 队）按 groupSlots 一一映射填入日历小组赛 BO1 赛程。
+ * 仅作用于小组赛赛程（W_G[A-D]_xx），与淘汰赛八强抽签完全解耦。
+ */
+export function mapWorldsGroupsToScheduleOverrides(stageId, lplSchedule, drawnGroups) {
+  if (!drawnGroups || typeof drawnGroups !== 'object') return {};
+  const groupMatches = (lplSchedule || []).filter(
+    (m) => m.stageId === stageId && /^W_G([A-D])_\d+$/.test(m.bracketRef?.matchId || ''),
+  );
+  const out = {};
+  for (const m of groupMatches) {
+    const g = m.group || m.bracketRef.matchId.match(/^W_G([A-D])_/)?.[1];
+    const roster = drawnGroups[g];
+    if (!Array.isArray(roster) || roster.length < 4 || !Array.isArray(m.groupSlots)) continue;
+    const [bIdx, rIdx] = m.groupSlots;
+    const bItem = roster[bIdx];
+    const rItem = roster[rIdx];
+    const blue = typeof bItem === 'string' ? bItem : bItem?.teamId || '';
+    const red = typeof rItem === 'string' ? rItem : rItem?.teamId || '';
+    if (!blue || !red) continue;
+    const key = scheduledMatchKey(m);
+    if (key) out[key] = { blue, red };
+  }
+  return out;
+}
+
+/**
+ * 根据世界赛小组赛 BO1 赛程与自定义胜负实时计算 A/B/C/D 四组积分榜与各组前二晋级名单。
+ * 支持两种模式：1) 已写入自定义分组（drawnGroups）；2) 沿用历史分组并按实时 LPL 1/2/3 号种子自动替换。
+ */
+export function buildWorldsGroupStandings(stageId, lplSchedule, matchResults = {}, options = {}) {
+  const { drawnGroups = null, lplSeedMap = null } = options || {};
+  const groupMatches = (lplSchedule || []).filter(
+    (m) => m.stageId === stageId && /^W_G([A-D])_\d+$/.test(m.bracketRef?.matchId || ''),
+  );
+  if (!groupMatches.length) return null;
+
+  const subTeam = (name) => {
+    if (!lplSeedMap || !name) return name;
+    return lplSeedMap[teamTagKey(name)] ?? name;
+  };
+  const overrides = drawnGroups ? mapWorldsGroupsToScheduleOverrides(stageId, groupMatches, drawnGroups) : {};
+  const statsByGroup = { A: new Map(), B: new Map(), C: new Map(), D: new Map() };
+  const ensure = (g, teamId, slotOrder) => {
+    const k = teamTagKey(teamId);
+    if (!statsByGroup[g].has(k)) {
+      statsByGroup[g].set(k, { teamId, wins: 0, losses: 0, h2h: new Map(), slotOrder });
+    }
+    return statsByGroup[g].get(k);
+  };
+
+  let overriddenCount = 0;
+  let settledMatches = 0;
+  for (const m of groupMatches) {
+    const g = m.group || m.bracketRef.matchId.match(/^W_G([A-D])_/)?.[1];
+    if (!statsByGroup[g]) continue;
+    const key = scheduledMatchKey(m);
+    const ov = overrides[key];
+    const blue = ov ? ov.blue : subTeam(m.blue);
+    const red = ov ? ov.red : subTeam(m.red);
+    if (!blue || !red) continue;
+    const [bSlot = 0, rSlot = 1] = m.groupSlots || [0, 1];
+    ensure(g, blue, bSlot);
+    ensure(g, red, rSlot);
+
+    const pair = { blue, red };
+    const custom = resultForMatch(pair, matchResults?.[m.id]);
+    let winner = null;
+    if (custom?.winner) {
+      winner = teamTagKey(custom.winner) === teamTagKey(blue) ? blue : red;
+      overriddenCount += 1;
+    } else if (!ov && m.historicalResult?.winner) {
+      const histWin = subTeam(m.historicalResult.winner);
+      winner = teamTagKey(histWin) === teamTagKey(blue) ? blue : (teamTagKey(histWin) === teamTagKey(red) ? red : null);
+    }
+    if (!winner) continue;
+    const loser = winner === blue ? red : blue;
+    const wRow = statsByGroup[g].get(teamTagKey(winner));
+    const lRow = statsByGroup[g].get(teamTagKey(loser));
+    if (!wRow || !lRow) continue;
+    wRow.wins += 1;
+    lRow.losses += 1;
+    wRow.h2h.set(teamTagKey(loser), (wRow.h2h.get(teamTagKey(loser)) || 0) + 1);
+    settledMatches += 1;
+  }
+
+  const groupsOut = {};
+  const advancers = {};
+  const histOrderMap = WORLDS_HISTORICAL_GROUP_ORDER[stageId] || {};
+  for (const g of ['A', 'B', 'C', 'D']) {
+    const histOrder = (histOrderMap[g] || []).map((t) => teamTagKey(subTeam(t)));
+    const rows = [...statsByGroup[g].values()].sort((a, b) => {
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      const aKey = teamTagKey(a.teamId);
+      const bKey = teamTagKey(b.teamId);
+      const aVsB = a.h2h.get(bKey) || 0;
+      const bVsA = b.h2h.get(aKey) || 0;
+      if (aVsB !== bVsA) return bVsA - aVsB;
+      const aHist = histOrder.indexOf(aKey);
+      const bHist = histOrder.indexOf(bKey);
+      if (aHist >= 0 && bHist >= 0 && aHist !== bHist) return aHist - bHist;
+      return a.slotOrder - b.slotOrder;
+    });
+    groupsOut[g] = rows;
+    advancers[g] = rows.slice(0, 2).map((r) => r.teamId);
+  }
+
+  const advancersList = ['A', 'B', 'C', 'D'].map((g) => ({
+    group: g,
+    first: { teamId: advancers[g]?.[0] || '' },
+    second: { teamId: advancers[g]?.[1] || '' },
+  }));
+  const isComplete = groupMatches.length > 0
+    && settledMatches === groupMatches.length
+    && advancersList.every((item) => item.first.teamId && item.second.teamId);
+
+  return {
+    stageId,
+    totalMatches: groupMatches.length,
+    settledMatches,
+    overriddenCount,
+    isComplete,
+    groups: groupsOut,
+    advancers,
+    advancersList,
+    advancersSignature: isComplete ? JSON.stringify(advancers) : '',
+  };
+}
+
+/**
+ * 仅在小组赛全部完赛且 8 强名额完整时，自动导入四组前二执行八强同组半区分离抽签。
+ * 名额不完整时返回 null，绝不启动抽签（日历保持默认历史淘汰赛赛程）。
+ */
+export function drawConfirmedWorldsKnockout(groupStandings, rng = Math.random) {
+  if (!groupStandings || !groupStandings.isComplete) return null;
+  return drawWorldsKnockoutBracket(groupStandings.advancersList, rng);
 }

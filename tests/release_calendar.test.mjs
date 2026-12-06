@@ -41,7 +41,7 @@ test('2017 MSI: a saved result belongs to both teams; a side swap preserves it, 
   const stage = timelineStages.find((s) => s.id === 'S7_MSI');
   const html = tab.render(stage, {}, {}, sf.date, shell.config.calendarDrawOverrides, { [sf.id]: result(sf, 'WE') });
   assert.doesNotMatch(html, /已结算：<b>WE/);
-  assert.match(html, /跳过（手动选胜负）/);
+  assert.match(html, /自定义胜负/);
 
   assert.ok(shell.skipMatch(shell.calendarMatch(sf.id), { winner: 'G2' }));
   assert.deepEqual(pair(shell.calendarMatch(final.id)), ['SKT', 'G2']);

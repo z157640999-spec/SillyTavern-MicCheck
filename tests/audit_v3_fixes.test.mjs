@@ -452,12 +452,15 @@ test('v3 官方转会期强限制：非转会期拒绝跨队交易，转会期�
   assert.match(html, /2019-04-22 至 2019-05-23/);
 });
 
-test('v3 季后赛与 MSI 真实赛程接入抽签替换：覆盖 37 场真实对决，抽签替换后日历/赛前指令/BP 实时联动', async () => {
+test('v3 季后赛与 MSI 真实赛程接入抽签替换：淘汰赛全量落日历，抽签替换后日历/赛前指令/BP 实时联动', async () => {
   await withMockDom(async () => {
     const schedule = loadJson('../data/lpl_schedule.json');
-    assert.equal(schedule.length, 72);
-    assert.equal(schedule.filter((m) => m.category === 'WORLDS').length, 28);
-    assert.equal(schedule.filter((m) => m.category === 'MSI').length, 12);
+    assert.ok(schedule.length >= 72, '赛程至少覆盖 72 场季后赛/国际赛焦点场次（现已补全常规赛）');
+    assert.ok(schedule.some((m) => m.category === 'LPL_REG'), '应包含 LPL 常规赛赛程');
+    // 赛程补全小组赛后，这里只统计 BO5 淘汰赛：世界赛 7 场 × 4 届、MSI 3 场 × 4 届。
+    const knockout = (category) => schedule.filter((m) => m.category === category && m.format === 'BO5');
+    assert.equal(knockout('WORLDS').length, 28);
+    assert.equal(knockout('MSI').length, 12);
 
     // 验证 S8 MSI 半决赛默认是 2018-05-18 RNG vs FNC，接入抽签替换（如小组第一改挑第 3 名 KZ）后实时更新
     const rawMsi = schedule.find((m) => m.id === 'MSI_2018_SF1');
@@ -923,7 +926,7 @@ test('v3.7.0 BO赛制抛硬币选边、败者选边连打至决胜、日历跳�
 
   // 3. AppShell + PureBPStage 集成：从日历进 BO5 赛前抛硬币选边，以及日历跳过（历史自动结算 vs 抽签替换手动结算）
   await withMockDom(async () => {
-    const shell = new AppShell({ championsDict, timelineStages, worldbookPresets, calendarData: config, lplSchedule: schedule, mountRoot: document.body });
+    const shell = new AppShell({ championsDict, timelineStages, worldbookPresets, calendarData: config, lplSchedule: schedule, tournamentHistory, mountRoot: document.body });
     shell.config.controllers = { BLUE: 'HUMAN', RED: 'LOCAL_SMART' };
 
     // 3a. 真实历史场次跳过：S8 夏决 RNG vs iG -> 自动按历史 RNG 3:2 结算并写入对阵树胜者
@@ -954,9 +957,10 @@ test('v3.7.0 BO赛制抛硬币选边、败者选边连打至决胜、日历跳�
     assert.match(htmlSettled, /已结算：<b>KZ<\/b> 胜/);
     assert.match(htmlSettled, /重置赛果/);
     const htmlHistSkip = tab.render(s8MsiStage, buildStageChampionPool(championsDict, s8MsiStage), {}, '2018-05-19', {}, {});
-    assert.match(htmlHistSkip, /跳过（按历史：KZ 3:1）/);
+    assert.match(htmlHistSkip, /确认历史（KZ 3:1）/);
     const htmlManualSkip = tab.render(s8MsiStage, buildStageChampionPool(championsDict, s8MsiStage), {}, '2018-05-18', { 'S8_MSI:MSI_SF1': { blue: 'RNG', red: 'KZ' } }, {});
-    assert.match(htmlManualSkip, /跳过（手动选胜负）/);
+    assert.match(htmlManualSkip, /自定义胜负/);
+    assert.doesNotMatch(htmlManualSkip, /确认历史（/, '抽签替换后的非历史对阵不得提供按历史确认');
 
     // 3d. 从赛前弹窗进入 BO5：先停在抛硬币阶段 -> 抛硬币 -> 选边 -> 开始第1局 BP
     shell.openPreMatch(resolveScheduledMatch(s8Final, {}));
@@ -1249,12 +1253,23 @@ test('v3.9.0 自定义主角替补加盟、同位置队内互换、转会世界�
     assert.equal(promoted.team.bench[0].ign, 'Xiaohu');
 
     // 3. 在进入下一转会期（2018-04-29）之前（如 2018-04-20），自定义主角与世界书保持锁定
-    shell.setDate('2018-04-20');
+    //    生涯模式下春季季后赛需逐场结算：先按历史打完 04-12 首轮起的 4 场，才能推进到 2018-04-20
+    for (const m of schedule
+      .filter((x) => x.category === 'LPL_PO' && x.date >= '2018-03-10' && x.date < '2018-04-20')
+      .sort((a, b) => a.date.localeCompare(b.date))) {
+      shell.skipMatch(resolveScheduledMatch(m, {}));
+    }
+    assert.equal(shell.setDate('2018-04-20'), true);
     assert.equal(shell.config.customProtagonist?.ign, 'LinChen');
     assert.ok(shell.config.teamOverrides.S8_RNG_SPRING);
 
-    // 4. 生涯模式下先结算 2018-04-28 春决关键节点，再推进到下一个转会期（2018-04-29）：时间线自动修复校准，重置回真实历史
-    shell.skipMatch(resolveScheduledMatch(schedule.find((m) => m.id === 'LPL_2018_SP_FINAL'), {}));
+    // 4. 生涯模式下按时间顺序结算 2018 春季季后赛剩余节点（04-21 半决赛 → 04-24 季军赛 → 04-28 决赛），
+    //    再推进到下一个转会期（2018-04-29）：时间线自动修复校准，重置回真实历史
+    for (const m of schedule
+      .filter((x) => x.category === 'LPL_PO' && x.date >= '2018-04-21' && x.date <= '2018-04-28')
+      .sort((a, b) => a.date.localeCompare(b.date))) {
+      shell.skipMatch(resolveScheduledMatch(m, {}));
+    }
     assert.equal(shell.setDate('2018-04-29'), true);
     assert.equal(shell.config.customProtagonist, null);
     assert.deepEqual(shell.config.teamOverrides, {});
@@ -1333,12 +1348,28 @@ test('v4.0.0 生涯模式：注入自定义主角自动开启、时间轴单向�
     assert.equal(shell.config.currentDate, '2018-06-15');
     assert.match(shell.notice, /只能前进不能后退/);
 
-    // 4. 不可跳过未结算的关键比赛节点（试图从 2018-06-15 直跳 2018-09-20，会被 2018-09-14 夏决拦截）
+    // 4. 不可跳过未结算的关键比赛节点（试图从 2018-06-15 直跳 2018-09-20，会被最近的未结算季后赛拦截）
+    const careerKeyCategories = new Set(['LPL_PO', 'LPL_REGIONAL', 'MSI', 'WORLDS']);
+    const firstUnsettled = schedule
+      .filter((m) => m.date >= '2018-06-15' && m.date < '2018-09-20' && careerKeyCategories.has(m.category))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))[0];
+    assert.ok(firstUnsettled, '2018-06-15 至 2018-09-20 之间应存在未结算的关键赛点');
     assert.equal(shell.setDate('2018-09-20'), false);
     assert.equal(shell.config.currentDate, '2018-06-15');
-    assert.match(shell.notice, /禁止跳过未结算的关键比赛节点.*2018-09-14/);
+    assert.match(shell.notice, /禁止跳过未结算的关键比赛节点/);
+    assert.ok(shell.notice.includes(firstUnsettled.date), `应拦截在 ${firstUnsettled.date}`);
 
-    // 5. 推进到 2018-09-14（关键赛点当天允许到达），依次结算夏决 + 冒泡赛 2 场后方可推进到 2018-09-20
+    // 4b. 常规赛未手动改写时默认按历史胜负计入积分榜，不阻断生涯时间轴推进
+    assert.equal(shell.setDate('2018-07-10'), true);
+    assert.equal(shell.config.currentDate, '2018-07-10');
+
+    // 5. 先按历史逐场结算夏季季后赛（09-05 首轮 → 09-12 季军赛），再推进到 2018-09-14（决赛当天允许到达），
+    //    结算夏决 + 冒泡赛 2 场后方可推进到 2018-09-20
+    for (const m of schedule
+      .filter((x) => x.category === 'LPL_PO' && x.date >= '2018-06-15' && x.date < '2018-09-14')
+      .sort((a, b) => a.date.localeCompare(b.date))) {
+      shell.skipMatch(resolveScheduledMatch(m, {}));
+    }
     assert.equal(shell.setDate('2018-09-14'), true);
     shell.skipMatch(resolveScheduledMatch(schedule.find((m) => m.id === 'LPL_2018_SU_FINAL'), {}));
     assert.equal(shell.setDate('2018-09-15'), true);

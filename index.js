@@ -22,12 +22,13 @@ export async function bootMicCheckExtension({ autoOpen = false, sessionOpponentA
     return appInstance;
   }
 
-  const [championsDict, timelineStages, worldbookPresets, calendarData, lplSchedule] = await Promise.all([
+  const [championsDict, timelineStages, worldbookPresets, calendarData, lplSchedule, tournamentHistory] = await Promise.all([
     loadJsonAsset('./data/champions.json'),
     loadJsonAsset('./data/timeline_meta.json'),
     loadJsonAsset('./data/worldbook_presets.json'),
     loadJsonAsset('./data/calendar_config.json'),
-    loadJsonAsset('./data/lpl_schedule.json').catch(() => []),
+    loadJsonAsset('./data/lpl_schedule.json').catch(() => null),
+    loadJsonAsset('./data/tournament_history.json').catch(() => null),
   ]);
 
   appInstance = new AppShell({
@@ -36,6 +37,7 @@ export async function bootMicCheckExtension({ autoOpen = false, sessionOpponentA
     worldbookPresets,
     calendarData,
     lplSchedule,
+    tournamentHistory,
     sessionOpponentAvailable,
     startSessionOpponent,
     mountRoot: document.body,

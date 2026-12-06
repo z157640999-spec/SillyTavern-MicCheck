@@ -141,6 +141,7 @@ export class LoLClientBPApp {
   }
 
   initNewGame(triggerAiIfFirst = true) {
+    this.exportDirectiveDraft = null;
     this.abortCoachRequest();
     this.matchEpoch += 1;
     this.aiBusy = false;
@@ -379,13 +380,9 @@ export class LoLClientBPApp {
 
   // ==================== 指令预览与手动导出 ====================
   getCurrentDirectiveText() {
-    const customBox = this.overlayEl?.querySelector('#mc-directive-preview');
-    if (customBox && customBox.dataset.dirty === '1') {
-      return customBox.value;
-    }
-    return buildTavernBPDirective(this.board, {
+    return this.exportDirectiveDraft ?? buildTavernBPDirective(this.board, {
       endingMode: this.exportEndingMode,
-        viewMode: this.exportViewMode,
+      viewMode: this.exportViewMode,
       extraContextNote: this.exportExtraNote,
     });
   }
@@ -594,7 +591,7 @@ export class LoLClientBPApp {
     }
 
     this.overlayEl.innerHTML = `
-      <div class="mc-client-shell ${this.isNativeCleanMode?.() ? 'is-native-clean' : ''}">
+      <div class="mc-client-shell ${this.isNativeCleanMode?.() ? 'is-native-clean' : ''} ${this.isMobileBpMode?.() ? 'is-mobile-bp' : ''}">
         <!-- 顶部赛事状态与双方 Ban 位 -->
         <header class="mc-top-bar">
           <div class="mc-team-header mc-blue">
@@ -774,11 +771,7 @@ export class LoLClientBPApp {
     }
 
     if (this.activeModal === 'EXPORT') {
-      const directiveText = buildTavernBPDirective(this.board, {
-        endingMode: this.exportEndingMode,
-        viewMode: this.exportViewMode,
-        extraContextNote: this.exportExtraNote,
-      });
+      const directiveText = this.getCurrentDirectiveText();
 
       return `
         <div class="mc-submodal">
@@ -810,7 +803,7 @@ export class LoLClientBPApp {
               </div>
               <div class="mc-field-box">
                 <label for="mc-directive-preview">BP 正文指令预览（复制前可编辑）</label>
-                <textarea id="mc-directive-preview" class="mc-textarea" style="min-height:290px;">${escapeHtml(directiveText)}</textarea>
+                <textarea id="mc-directive-preview" class="mc-textarea" style="min-height:290px;">\n${escapeHtml(directiveText)}</textarea>
               </div>
             </div>
             <div class="mc-submodal-foot">
@@ -914,34 +907,27 @@ export class LoLClientBPApp {
     root.querySelector('#mc-scout-to-edit')?.addEventListener('click', () => this.openSetup());
 
     // EXPORT 弹窗事件
-    const confirmOverwriteDirective = () => {
-      const preview = root.querySelector('#mc-directive-preview');
-      if (preview?.dataset.dirty !== '1') return true;
-      return typeof globalThis.confirm !== 'function' || globalThis.confirm('你已手动编辑过指令文本，切换选项将重新生成并覆盖修改，是否继续？');
-    };
+    const confirmOverwriteDirective = () => this.exportDirectiveDraft == null
+      || globalThis.confirm?.('你已手动编辑过指令文本，切换选项将重新生成并覆盖修改，是否继续？') === true;
     root.querySelector('#mc-export-ending')?.addEventListener('change', (e) => {
       if (!confirmOverwriteDirective()) { e.target.value = this.exportEndingMode; return; }
       this.exportEndingMode = e.target.value;
+      this.exportDirectiveDraft = null;
       this.render();
     });
     root.querySelector('#mc-export-view')?.addEventListener('change', (event) => {
       if (!confirmOverwriteDirective()) { event.target.value = this.exportViewMode; return; }
       this.exportViewMode = event.target.value;
+      this.exportDirectiveDraft = null;
       this.render();
     });
     root.querySelector('#mc-export-note')?.addEventListener('input', (e) => {
       this.exportExtraNote = e.target.value;
       const preview = root.querySelector('#mc-directive-preview');
-      if (preview && preview.dataset.dirty !== '1') {
-        preview.value = buildTavernBPDirective(this.board, {
-          endingMode: this.exportEndingMode,
-        viewMode: this.exportViewMode,
-          extraContextNote: this.exportExtraNote,
-        });
-      }
+      if (preview && this.exportDirectiveDraft == null) preview.value = this.getCurrentDirectiveText();
     });
     root.querySelector('#mc-directive-preview')?.addEventListener('input', (e) => {
-      e.target.dataset.dirty = '1';
+      this.exportDirectiveDraft = e.target.value;
     });
     root.querySelector('#mc-copy-directive')?.addEventListener('click', async () => {
       const preview = root.querySelector('#mc-directive-preview');

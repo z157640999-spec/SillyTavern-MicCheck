@@ -76,7 +76,8 @@ test('v4.3.0 赛前不使用剧透摘要；红蓝互换时视角跟随生涯主�
 
 test('v4.3.0 赛前复制手改内容、给出异步反馈且不会碰宿主草稿', async (t) => {
   const clipboard = [];
-  withGlobals(t, { navigator: { clipboard: { writeText: async (text) => clipboard.push(text) } }, document: { querySelector: () => assert.fail('不应查找宿主聊天输入框') }, confirm: () => false });
+  let allowOverwrite = false;
+  withGlobals(t, { navigator: { clipboard: { writeText: async (text) => clipboard.push(text) } }, document: { querySelector: () => assert.fail('不应查找宿主聊天输入框') }, confirm: () => allowOverwrite });
   const app = new AppShell({ ...options, mountRoot: {} });
   app.openPreMatch(options.lplSchedule[0]);
   const root = new NodeStub(), modal = new NodeStub(), preview = new NodeStub(), copy = new NodeStub(), status = new NodeStub(), rotate = new NodeStub(), view = new NodeStub();
@@ -90,9 +91,23 @@ test('v4.3.0 赛前复制手改内容、给出异步反馈且不会碰宿主草�
   view.value = 'COMMENTARY'; view.dispatchEvent(new Event('change'));
   assert.equal(view.value, 'MATCH');
   assert.equal(app.preMatch.blueTeam, originalBlue);
-  await copy.click();
-  assert.deepEqual(clipboard, [preview.value]);
+  const edited = preview.value;
+  assert.match(app.renderPreMatchModal(), /仅复制这一版的手工编辑/);
+  // Simulate a fresh DOM after a render: no local dirty flag or original node.
+  const replacement = new NodeStub(), copyAfterRender = new NodeStub();
+  modal.selectors.set('#mc-prematch-directive', replacement);
+  modal.selectors.set('[data-prematch-copy]', copyAfterRender);
+  app.bindPreMatchModal(root);
+  await copyAfterRender.click();
+  assert.deepEqual(clipboard, [edited]);
   assert.equal(status.textContent, '已复制，请手动粘贴。');
+  allowOverwrite = true;
+  const regenerate = new NodeStub();
+  modal.selectors.set('#mc-prematch-view', regenerate);
+  app.bindPreMatchModal(root);
+  regenerate.value = 'COMMENTARY'; regenerate.dispatchEvent(new Event('change'));
+  assert.equal(app.preMatch.directiveDraft, null);
+  assert.doesNotMatch(app.renderPreMatchModal(), /仅复制这一版的手工编辑/);
 });
 
 test('v4.3.0 BO3 完成首局后复制，不关闭棋盘且可以登记胜负', async (t) => {
@@ -114,10 +129,17 @@ test('v4.3.0 BO3 完成首局后复制，不关闭棋盘且可以登记胜负', 
   }
   pure.handleFinishAndOpenExport();
   assert.equal(pure.activeModal, 'EXPORT');
-  const preview = new NodeStub(), copy = new NodeStub(), status = new NodeStub();
-  preview.dataset.dirty = '1'; preview.value = '编辑后的终局 BP';
-  pure.overlayEl.selectors = new Map([['#mc-directive-preview', preview], ['#mc-copy-directive', copy], ['#mc-export-copy-status', status]]);
+  const preview = new NodeStub();
+  pure.overlayEl.selectors = new Map([['#mc-directive-preview', preview]]);
   pure.bindEvents();
+  preview.value = '编辑后的终局 BP';
+  preview.dispatchEvent(new Event('input'));
+  const replacement = new NodeStub(), copy = new NodeStub(), status = new NodeStub();
+  pure.overlayEl.selectors = new Map();
+  pure.hide();
+  pure.overlayEl.selectors = new Map([['#mc-directive-preview', replacement], ['#mc-copy-directive', copy], ['#mc-export-copy-status', status]]);
+  assert.equal(pure.resume(), true);
+  assert.match(pure.overlayEl.innerHTML, /编辑后的终局 BP/);
   await copy.click();
   assert.deepEqual(clipboard, [preview.value]);
   assert.equal(status.textContent, '已复制，请手动粘贴。');

@@ -262,6 +262,7 @@ test('v4.2.1 P1-2 & P2-4 & P2-5：生涯模式拦截赛前弹窗绕过与锁史�
     worldbookPresets: presets,
     calendarData,
     lplSchedule: schedule,
+    tournamentHistory: history,
   });
   assert.equal(shell2.tabs.calendar.getDraft({ id: 'S8_SUMMER_PO' }).winners.REG_R1, regR1.blue);
 
