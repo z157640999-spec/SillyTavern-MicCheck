@@ -12,7 +12,8 @@
   <script type="module">
     import { createCalendarMaster, DATE_MIN, DATE_MAX, DEFAULT_DATE, isCalendarDate } from './engine/calendar_master.js';
     import { buildStageChampionPool } from './engine/timeline_rules.js';
-    import { CalendarTab } from './ui/tab_calendar_draw.js';
+    import { matchPairKey, resolveScheduledMatch, resultForMatch, scheduledMatchKey, teamTagKey } from './engine/tournament_draw_scripts.js';
+    import { CalendarTab, seriesStartingScore } from './ui/tab_calendar_draw.js';
     import { escapeHtml as esc } from './ui/client_util.js';
 
     const load = (p) => fetch(p).then((r) => r.json());
@@ -46,6 +47,13 @@
     tab.selectedDate = state.currentDate;
 
     const root = document.getElementById('cal-standalone-root');
+    root.addEventListener('error', (event) => {
+      const img = event.target;
+      if (img && img.classList?.contains('mc-team-logo-img')) {
+        img.style.display = 'none';
+        if (img.nextElementSibling) img.nextElementSibling.style.display = 'inline-block';
+      }
+    }, true);
 
     function setDate(nextDate) {
       if (!isCalendarDate(nextDate)) return false;
@@ -79,29 +87,101 @@
         onLoadMatch: (b, r, opts) => { state.notice = `（独立预览提示）载入对阵席：${b} vs ${r} ${opts?.format || ''}`; render(); },
         onOpenMatch: (m) => { state.notice = `（独立预览提示）点击了赛程卡片：${m.date} ${m.blue} vs ${m.red}`; render(); },
         onDrawOverride: (stageId, pairs) => {
-          for (const [k, v] of Object.entries(pairs || {})) state.calendarDrawOverrides[`${stageId}:${k}`] = v;
-          state.notice = '已同步抽签对阵覆盖';
+          let changed = false;
+          for (const [slot, pair] of Object.entries(pairs || {})) {
+            const key = `${stageId}:${slot}`;
+            const raw = lplSchedule.find((m) => scheduledMatchKey(m) === key);
+            if (!raw || !matchPairKey(pair)) continue;
+            const startingScore = seriesStartingScore(pair.startingScore, pair);
+            state.calendarDrawOverrides[key] = { blue: pair.blue, red: pair.red, ...(startingScore ? { startingScore } : {}) };
+            state.calendarDerivedDrawKeys = state.calendarDerivedDrawKeys.filter((entry) => entry !== key);
+            changed = true;
+          }
+          if (changed) {
+            state.notice = '已同步抽签对阵覆盖';
+            render();
+          }
+        },
+        onResetDrawOverride: (key) => {
+          delete state.calendarDrawOverrides[key];
+          state.notice = '已撤销该场次的手动替换，恢复按当前赛程计算。';
           render();
         },
-        onResetDrawOverride: (key) => { delete state.calendarDrawOverrides[key]; render(); },
-        onSetBracketBoard: (stageId, board) => { state.calendarBracketBoards[stageId] = board; render(); },
+        onSetBracketBoard: (stageId, board) => {
+          state.calendarBracketBoards[stageId] = board;
+          for (const key of Object.keys(state.calendarDrawOverrides)) {
+            if (key.startsWith(`${stageId}:`) && !key.startsWith(`${stageId}:REG_`)) delete state.calendarDrawOverrides[key];
+          }
+          return true;
+        },
+        onSetWorldsGroups: (stageId, draw) => {
+          tab.setWorldsGroups(stageId, draw, state);
+          tab.reconcileSchedule(state);
+        },
         onBracketWinner: (stageId, slot, pair, winner, board) => {
-          if (board) state.calendarBracketBoards[stageId] = board;
-          if (!state.calendarBracketWinners[stageId]) state.calendarBracketWinners[stageId] = {};
-          state.calendarBracketWinners[stageId][slot] = { pair, winner };
-          render();
+          const raw = lplSchedule.find((m) => scheduledMatchKey(m) === `${stageId}:${slot}`);
+          if (raw) {
+            if (!winner) {
+              delete state.matchResults[raw.id];
+              return;
+            }
+            tab.reconcileSchedule(state);
+            const effective = resolveScheduledMatch(raw, state.calendarDrawOverrides, state.careerMode, state.matchResults[raw.id]);
+            if (!effective || effective.pending || !resultForMatch(effective, { ...pair, winner })) return;
+            const tags = [effective.blue, effective.red];
+            const winnerTag = tags.find((t) => teamTagKey(t) === teamTagKey(winner));
+            state.matchResults[raw.id] = {
+              blue: effective.blue,
+              red: effective.red,
+              winner: winnerTag,
+              loser: tags.find((t) => t !== winnerTag),
+              score: '',
+              source: 'MANUAL_BRACKET',
+              at: Date.now(),
+            };
+            return;
+          }
+          const draft = tab.getDraft({ id: stageId });
+          if (board && !state.calendarBracketBoards[stageId]) state.calendarBracketBoards[stageId] = board;
+          if (!winner) delete draft.manualWinners[slot];
+          else if (resultForMatch(pair, { ...pair, winner })) draft.manualWinners[slot] = { ...pair, winner };
         },
         onSkipMatch: (m, choice) => {
-          const winner = choice?.winner || m.historicalResult?.winner || m.blue;
-          const loser = winner === m.blue ? m.red : m.blue;
-          const score = choice?.score || m.historicalResult?.score || '2:0';
+          if (!m?.id) return;
+          const original = lplSchedule.find((row) => row.id === m.id);
+          const historical = original?.historicalResult;
+          const isRealHistorical = Boolean(historical?.winner && matchPairKey(m) === matchPairKey(original));
+          if (isRealHistorical && !choice) {
+            const tags = [m.blue, m.red];
+            const winnerTag = tags.find((t) => teamTagKey(t) === teamTagKey(historical.winner));
+            if (!winnerTag) return;
+            state.matchResults[m.id] = {
+              blue: m.blue,
+              red: m.red,
+              winner: winnerTag,
+              loser: tags.find((t) => t !== winnerTag),
+              score: historical.score || '',
+              source: 'HISTORICAL_SKIP',
+              at: Date.now(),
+            };
+            render();
+            return;
+          }
+          if (!resultForMatch(m, { ...m, winner: choice?.winner, loser: null })) {
+            state.notice = '非历史原对阵（如抽签替换场次），请手动选择获胜方后再结算。';
+            render();
+            return;
+          }
+          const tags = [m.blue, m.red];
+          const winnerTag = tags.find((t) => teamTagKey(t) === teamTagKey(choice.winner));
           state.matchResults[m.id] = {
             blue: m.blue,
             red: m.red,
-            winner,
-            loser,
-            score,
-            source: choice ? 'MANUAL_SKIP' : 'HISTORICAL_SKIP',
+            winner: winnerTag,
+            loser: tags.find((t) => t !== winnerTag),
+            score: choice.score || '',
+            source: 'MANUAL_SKIP',
+            at: Date.now(),
           };
           render();
         },

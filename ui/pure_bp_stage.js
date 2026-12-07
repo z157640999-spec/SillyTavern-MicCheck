@@ -1,13 +1,15 @@
 import { LoLClientBPApp } from './bp_client_app.js';
 import { buildStageChampionPool } from '../engine/timeline_rules.js';
-import { commitTurnAction, createBPBoardState, getControllerForSide, getCurrentTurn, isSpectatorCricketMode, resolveMatchPerspective, swapSideChampions, toggleHoverSelection } from '../engine/bp_board_state.js';
+import { ROLE_LABELS_CN, commitTurnAction, createBPBoardState, getControllerForSide, getCurrentTurn, isSpectatorCricketMode, resolveMatchPerspective, swapSideChampions, toggleHoverSelection } from '../engine/bp_board_state.js';
 import { DraftDirector } from '../engine/draft_director.js';
 import { listEligibleBenchSubs, requestAICoachPostLossDecision, requestAICoachSideChoice } from '../engine/ai_coach_client.js';
-import { applySeriesTeamSubstitution, buildPublicSeriesContext, chooseSideForGame, createSeriesState, recordGameResult, tossCoin } from '../engine/series_manager.js';
+import { applySeriesTeamSubstitution, buildPublicSeriesContext, chooseSideForGame, createSeriesState, recordGameResult, tossCoin, updateLastGameReview } from '../engine/series_manager.js';
 import { escapeHtml as esc } from './client_util.js';
 import { isGlobalSoundEnabled, pickUniqueBpBgmTrack, playBanSound, playHoverSound, playPickSound, setGlobalSoundEnabled, startBpBgm, stopBpBgm } from './bp_sound.js';
 
 export class PureBPStage extends LoLClientBPApp {
+  #seriesCalendarSync = new WeakMap();
+
   constructor(options) {
     super(options);
     this.pureStage = true;
@@ -19,6 +21,8 @@ export class PureBPStage extends LoLClientBPApp {
     this.seriesUsedBgmIds = new Set();
     this.currentGameBgmTrack = null;
     this.isFullscreen = false;
+    this.stageToolsOpen = false;
+    this._onStageToolsResize = () => this.#positionStageTools();
     this._onFullscreenChange = () => {
       const fsEl = document?.fullscreenElement || document?.webkitFullscreenElement || null;
       if (fsEl !== this.overlayEl && this.isFullscreen && this._usedNativeFullscreen) {
@@ -43,8 +47,11 @@ export class PureBPStage extends LoLClientBPApp {
   #mountGameBoard(stage, autoPlay = true) {
     this.stop();
     const { controllers, povConfig, blueTeam, redTeam } = this.settings;
+    const effectiveStage = stage?.currentDate || !this.settings?.currentDate
+      ? stage
+      : { ...stage, currentDate: this.settings.currentDate };
     this.board = createBPBoardState({
-      stagePool: buildStageChampionPool(this.championsDict, stage),
+      stagePool: buildStageChampionPool(this.championsDict, effectiveStage),
       blueTeam,
       redTeam,
       controllers,
@@ -222,18 +229,55 @@ export class PureBPStage extends LoLClientBPApp {
     return assignment;
   }
 
-  finishSeriesGame(winningSide) {
+  finishSeriesGame(winningSide, summaryOverrides = null) {
     if (!this.series || this.series.phase !== 'IN_GAME') return null;
-    const fmtPicks = (side) => (this.board?.slots?.[side] || [])
-      .map((s) => s.lockedChampId)
+    const tierWeight = { 'T0+': 28, T0: 22, T1: 15, T2: 8, T3: 4 };
+    const roleCarryWeight = { Mid: 6, ADC: 6, Top: 5, Jungle: 5, Support: 3 };
+    const buildSideLineup = (side) => (this.board?.slots?.[side] || [])
+      .filter((s) => s.lockedChampId)
+      .map((s) => {
+        const c = this.board.stagePool?.byId?.[s.lockedChampId];
+        const isSig = Array.isArray(s.signatures) && s.signatures.includes(s.lockedChampId);
+        const impactScore = Number(s.ovr || 85)
+          + (isSig ? 18 : 0)
+          + (tierWeight[c?.best_tier] || 4)
+          + (roleCarryWeight[s.assignedRole] || 0);
+        return {
+          role: s.assignedRole,
+          ign: s.ign || '',
+          champId: s.lockedChampId,
+          champName: c?.name_cn || s.lockedChampId,
+          impactScore,
+        };
+      });
+    const blueLineup = buildSideLineup('BLUE');
+    const redLineup = buildSideLineup('RED');
+    const fmtBans = (side) => (this.board?.bans?.[side] || [])
       .filter(Boolean)
       .map((id) => this.board.stagePool?.byId?.[id]?.name_cn || id);
-    const result = recordGameResult(this.series, winningSide, {
-      bluePicks: fmtPicks('BLUE'),
-      redPicks: fmtPicks('RED'),
+
+    const series = this.series;
+    const result = recordGameResult(series, winningSide, {
+      bluePicks: blueLineup.map((x) => x.champName),
+      redPicks: redLineup.map((x) => x.champName),
+      blueLineup,
+      redLineup,
+      blueBans: fmtBans('BLUE'),
+      redBans: fmtBans('RED'),
+      ...(summaryOverrides && typeof summaryOverrides === 'object' ? summaryOverrides : {}),
     });
     if (result.finished) {
-      this.onSeriesComplete?.(this.series);
+      let receipt;
+      try {
+        receipt = this.onSeriesComplete?.(series);
+      } catch (error) {
+        // 日历回调失败不应阻止本地终局显示。
+        receipt = { message: error?.message };
+      }
+      if (series.matchId) {
+        const { status, message } = receipt ?? {};
+        this.#seriesCalendarSync.set(series, { status, message: typeof message === 'string' ? message.trim() : '' });
+      }
     }
     this.render();
     return result;
@@ -245,6 +289,7 @@ export class PureBPStage extends LoLClientBPApp {
 
   hide() {
     if (!this.overlayEl || this.overlayEl.classList.contains('mc-hidden')) return;
+    this.#showStageTools(false);
     this.abortSideSelection();
     stopBpBgm();
     if (this.isFullscreen) this.exitFullscreen();
@@ -267,6 +312,7 @@ export class PureBPStage extends LoLClientBPApp {
   }
 
   stop() {
+    this.#showStageTools(false);
     this.abortSideSelection();
     stopBpBgm();
     const director = this.director;
@@ -305,6 +351,7 @@ export class PureBPStage extends LoLClientBPApp {
     if (this._fsListenerAttached || typeof document?.addEventListener !== 'function') return;
     document.addEventListener('fullscreenchange', this._onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', this._onFullscreenChange);
+    globalThis.window?.addEventListener?.('resize', this._onStageToolsResize);
     this._fsListenerAttached = true;
   }
 
@@ -312,6 +359,7 @@ export class PureBPStage extends LoLClientBPApp {
     if (!this._fsListenerAttached || typeof document?.removeEventListener !== 'function') return;
     document.removeEventListener('fullscreenchange', this._onFullscreenChange);
     document.removeEventListener('webkitfullscreenchange', this._onFullscreenChange);
+    globalThis.window?.removeEventListener?.('resize', this._onStageToolsResize);
     this._fsListenerAttached = false;
   }
 
@@ -429,22 +477,63 @@ export class PureBPStage extends LoLClientBPApp {
 
   stageControlMarkup() {
     const badge = this.seriesBadgeMarkup();
-    const fsBtn = `<button type="button" class="mc-tool-btn mc-fs-btn ${this.isFullscreen ? 'is-pick-ready' : ''}" id="mc-toggle-fullscreen" title="一键切换全屏（适配桌面与手机端）">${this.isFullscreen ? '✕ 退出全屏' : '⛶ 全屏'}</button>`;
-    const mobileBtn = `<button type="button" class="mc-tool-btn ${this.isMobileBpMode() ? 'is-pick-ready' : ''}" id="mc-toggle-mobile-bp" title="切换手机端原生紧凑 BP 布局（竖屏单手友好，窄屏自动适配）">${this.isMobileBpMode() ? '📱 退出手机' : '📱 手机模式'}</button>`;
-    const cleanBtn = `<button type="button" class="mc-tool-btn ${this.isNativeCleanMode() ? 'is-pick-ready' : ''}" id="mc-toggle-native-clean" title="隐藏版本锚点、绝活角标与教练备注，还原原版游戏 BP 界面">${this.isNativeCleanMode() ? '🎮 退出纯净' : '🎮 原生纯净'}</button>`;
-    const trackTitle = this.currentGameBgmTrack?.title ? ` · 🎵 ${esc(this.currentGameBgmTrack.title)}` : '';
-    const soundBtn = `<button type="button" class="mc-tool-btn" id="mc-toggle-sound" title="全局音效总开关${trackTitle}">${this.isSoundEnabled() ? `🔊 音效${this.isBgmEnabled() && this.currentGameBgmTrack ? ` · ${esc(this.currentGameBgmTrack.title)}` : ''}` : '🔇 静音'}</button>`;
-    const quickToggles = `${fsBtn}${mobileBtn}${cleanBtn}${soundBtn}`;
+    const moreSettings = `<button type="button" class="mc-tool-btn mc-bp-options-trigger" id="mc-bp-options-trigger" aria-label="更多设置" title="更多设置" aria-controls="mc-bp-options-panel" aria-expanded="${this.stageToolsOpen}">⋯</button>`;
     if (this.board.phase === 'COMPLETE') {
       if (this.series && this.series.phase === 'IN_GAME') {
         const blueTag = esc(this.board.blueTeam?.team_tag || '蓝方');
         const redTag = esc(this.board.redTeam?.team_tag || '红方');
-        return `${badge}${quickToggles}<button type="button" class="mc-tool-btn is-pick-ready" id="mc-series-win-blue">🏆 本局蓝方 ${blueTag} 胜</button><button type="button" class="mc-tool-btn is-pick-ready" id="mc-series-win-red">🏆 本局红方 ${redTag} 胜</button><button type="button" class="mc-tool-btn" id="mc-tool-export">📜 导出正文指令</button>`;
+        return `${badge}${moreSettings}<button type="button" class="mc-tool-btn is-pick-ready" id="mc-series-win-blue">🏆 本局蓝方 ${blueTag} 胜</button><button type="button" class="mc-tool-btn is-pick-ready" id="mc-series-win-red">🏆 本局红方 ${redTag} 胜</button><button type="button" class="mc-tool-btn" id="mc-tool-export">📜 导出正文指令</button>`;
       }
-      return `${badge}${quickToggles}<button type="button" class="mc-tool-btn" id="mc-stage-again">🔄 再开一局</button><button type="button" class="mc-tool-btn" id="mc-tool-export">📜 导出正文指令</button>`;
+      return `${badge}${moreSettings}<button type="button" class="mc-tool-btn" id="mc-stage-again">🔄 再开一局</button><button type="button" class="mc-tool-btn" id="mc-tool-export">📜 导出正文指令</button>`;
     }
-    if (!isSpectatorCricketMode(this.board)) return `${badge}${quickToggles}`;
-    return `${badge}${quickToggles}<button type="button" class="mc-tool-btn" id="mc-duel-pause" ${this.director?.paused ? 'disabled' : ''}>⏸ 暂停</button><button type="button" class="mc-tool-btn" id="mc-duel-play" ${!this.director?.paused ? 'disabled' : ''}>▶ 继续</button><button type="button" class="mc-tool-btn" id="mc-duel-step" ${this.director?.busy ? 'disabled' : ''}>⏭ 单步</button>`;
+    if (!isSpectatorCricketMode(this.board)) return `${badge}${moreSettings}`;
+    return `${badge}${moreSettings}<button type="button" class="mc-tool-btn" id="mc-duel-pause" ${this.director?.paused ? 'disabled' : ''}>⏸ 暂停</button><button type="button" class="mc-tool-btn" id="mc-duel-play" ${!this.director?.paused ? 'disabled' : ''}>▶ 继续</button><button type="button" class="mc-tool-btn" id="mc-duel-step" ${this.director?.busy ? 'disabled' : ''}>⏭ 单步</button>`;
+  }
+
+  stageToolsPanelMarkup() {
+    const option = (id, label, on, hint) => `<button type="button" class="mc-bp-option" id="${id}" aria-pressed="${on}" title="${esc(hint)}"><span>${label}</span><span class="mc-bp-option-status" aria-hidden="true">${on ? '已开启' : '已关闭'}</span></button>`;
+    const track = this.isBgmEnabled() && this.currentGameBgmTrack?.title;
+    return `<div class="mc-bp-options-layer" id="mc-bp-options-layer"${this.stageToolsOpen ? '' : ' hidden'}>
+      <div class="mc-bp-options-panel" id="mc-bp-options-panel" role="group" aria-labelledby="mc-bp-options-title">
+        <h3 class="mc-bp-options-title" id="mc-bp-options-title">棋盘设置</h3>
+        ${option('mc-toggle-sound', '音效', this.isSoundEnabled(), track ? `当前曲目：${track}` : '开启或关闭棋盘音效与背景音乐')}
+        ${option('mc-toggle-fullscreen', '全屏', this.isFullscreen, '切换棋盘全屏')}
+        ${option('mc-toggle-native-clean', '纯净模式', this.isNativeCleanMode(), '隐藏版本锚点、绝活角标与教练备注')}
+        ${option('mc-toggle-mobile-bp', '手机紧凑模式', this.isMobileBpMode(), '手动启用手机端紧凑布局')}
+      </div>
+    </div>`;
+  }
+
+  #positionStageTools() {
+    if (!this.stageToolsOpen) return;
+    const root = this.overlayEl;
+    const layer = root?.querySelector('#mc-bp-options-layer');
+    const panel = root?.querySelector('#mc-bp-options-panel');
+    const trigger = root?.querySelector('#mc-bp-options-trigger');
+    if (!layer?.getBoundingClientRect || !panel?.getBoundingClientRect || !trigger?.getBoundingClientRect) return;
+    const bounds = layer.getBoundingClientRect();
+    const anchor = trigger.getBoundingClientRect();
+    const { width, height } = panel.getBoundingClientRect();
+    const gutter = 12, gap = 6;
+    const below = anchor.bottom - bounds.top + gap;
+    const above = anchor.top - bounds.top - height - gap;
+    const preferredTop = below + height <= bounds.height - gutter || above < gutter ? below : above;
+    panel.style.left = `${Math.max(gutter, Math.min(anchor.right - bounds.left - width, bounds.width - width - gutter))}px`;
+    panel.style.top = `${Math.max(gutter, Math.min(preferredTop, bounds.height - height - gutter))}px`;
+  }
+
+  #showStageTools(open, focus = false) {
+    this.stageToolsOpen = open;
+    const root = this.overlayEl;
+    const layer = root?.querySelector('#mc-bp-options-layer');
+    const trigger = root?.querySelector('#mc-bp-options-trigger');
+    if (!layer || !trigger) return;
+    layer.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+    if (open) {
+      this.#positionStageTools();
+      if (focus) layer.querySelector('button')?.focus({ preventScroll: true });
+    } else if (focus) trigger.focus({ preventScroll: true });
   }
 
   coachReasoningMarkup(side) {
@@ -452,6 +541,18 @@ export class PureBPStage extends LoLClientBPApp {
     const last = this.board.history.findLast((entry) => entry.side === side && entry.hiddenCoachReasoning);
     const ending = this.board.phase === 'COMPLETE' && this.board.swapNotes?.[side];
     return `<small class="mc-hub-coach-bubble">${esc(ending || last?.hiddenCoachReasoning || '教练暗线将在落子后显示。')}</small>`;
+  }
+
+  #calendarSyncMarkup(series) {
+    if (!series.matchId) return '';
+    const { status, message } = this.#seriesCalendarSync.get(series) ?? {};
+    if (status === 'committed') {
+      return '<p><small>✅ 本场胜负已同步写入日历赛程与对应季后赛/冒泡赛对阵树。</small></p>';
+    }
+    const outcome = status === 'rejected' ? '被拒绝'
+      : status === 'conflict' ? '冲突'
+        : status === 'unsaved' ? '未保存' : '未确认';
+    return `<p><small>⚠️ 日历同步${outcome}${message ? `：${esc(message)}` : '。'}</small></p>`;
   }
 
   renderSeriesModalMarkup() {
@@ -490,13 +591,55 @@ export class PureBPStage extends LoLClientBPApp {
       const subBarHtml = eligibleSubs.length
         ? `<div class="mc-manual-skip-box"><small>🪑 <strong>败方局间同位置换人</strong>（${selectorTag} 替补席有 ${eligibleSubs.length} 名可用替补${isAiSelector ? '，点击 AI 决策时大模型也会自动评估是否启用替补' : ''}）：</small><div class="mc-manual-skip-row">${eligibleSubs.map((sub) => `<button type="button" class="mc-tool-btn" data-series-sub-idx="${sub.benchIndex}" ${this.aiSideBusy ? 'disabled' : ''}>⇅ 换上 ${esc(sub.ign)}（顶替 ${esc(sub.starterIgn)}）</button>`).join('')}</div></div>`
         : '';
+
+      const lastGame = s.sideSelectReason === 'LOSER_CHOICE' && s.games?.length ? s.games[s.games.length - 1] : null;
+      const winLineup = lastGame ? (lastGame.winningSide === 'BLUE' ? (lastGame.blueLineup || []) : (lastGame.redLineup || [])) : [];
+      const standoutSet = new Set((lastGame?.standoutHeroes || []).map((h) => h.champId || h.champName));
+      const fmtLineupRow = (lineup) => (lineup || []).map((item) => `${ROLE_LABELS_CN[item.role] || item.role}:${item.ign ? `${esc(item.ign)}·` : ''}<b>${esc(item.champName || item.champId)}</b>`).join(' / ');
+      const reviewBoxHtml = lastGame && winLineup.length
+        ? `<div class="mc-manual-skip-box mc-postloss-review-box" data-postloss-review>
+            <small>📋 <strong>上局赛后复盘 · 防头铁变阵注入</strong>（已自动提取双方五路阵容、上局 MVP 与亮眼威胁点，可点击微调，将同步注入第 ${s.currentGame} 局 AI 教练与酒馆指令）：</small>
+            <div class="mc-postloss-lineups">
+              <div>🟦 <span>${esc(lastGame.blueTag)} 上局阵容：</span>${fmtLineupRow(lastGame.blueLineup)}</div>
+              <div>🟥 <span>${esc(lastGame.redTag)} 上局阵容：</span>${fmtLineupRow(lastGame.redLineup)}</div>
+            </div>
+            <div class="mc-postloss-row">
+              <small>🏅 上局 MVP（${esc(lastGame.winnerTag)}）：</small>
+              <div class="mc-manual-skip-row">${winLineup.map((item) => {
+                const isMvp = (lastGame.mvp?.champId && lastGame.mvp.champId === item.champId) || lastGame.mvp?.champName === item.champName;
+                return `<button type="button" class="mc-tool-btn ${isMvp ? 'is-pick-ready' : ''}" data-review-mvp="${esc(item.champId || item.champName)}" aria-pressed="${Boolean(isMvp)}">🏅 ${esc(item.ign ? `${item.ign} · ` : '')}${esc(item.champName)}</button>`;
+              }).join('')}</div>
+            </div>
+            <div class="mc-postloss-row">
+              <small>🔥 对方发挥亮眼英雄（可多选，下局重点封锁/抢断）：</small>
+              <div class="mc-manual-skip-row">${winLineup.map((item) => {
+                const key = item.champId || item.champName;
+                const active = standoutSet.has(item.champId) || standoutSet.has(item.champName);
+                return `<button type="button" class="mc-tool-btn ${active ? 'is-ban-alert' : ''}" data-review-standout="${esc(key)}" aria-pressed="${active}">🔥 ${esc(item.champName)}</button>`;
+              }).join('')}</div>
+            </div>
+            <input type="text" class="mc-input" id="mc-series-review-note" maxlength="160" placeholder="可选：补充上局关键败因或针对要求（如：加里奥游走无解，下局必须一轮按死或提速打前中期）" value="${esc(lastGame.reviewNote || '')}" />
+          </div>`
+        : '';
+
+      const isDecider = s.maxGames > 1 && s.score.A === s.winsRequired - 1 && s.score.B === s.winsRequired - 1;
+      const otherKey = s.sideSelector === 'A' ? 'B' : 'A';
+      const isFacingElimination = s.maxGames > 1 && s.score[otherKey] === s.winsRequired - 1 && s.score[s.sideSelector] < s.winsRequired - 1;
+      const doOrDieHtml = isDecider
+        ? `<div class="mc-do-or-die-banner">🔥 <strong>决胜局战歌响起 · 搏至无憾！</strong>当前战至 ${s.score.A}:${s.score.B} 生死决胜局，下一局 BP 将全面解放压箱底绝活、多路摇摆奇兵与破釜沉舟新战术巧思！</div>`
+        : isFacingElimination
+          ? `<div class="mc-do-or-die-banner">⚡ <strong>绝境生死局 · 搏至无憾！</strong>对手手握赛点，<strong>${selectorTag}</strong> 已退无可退——下一局拒绝保守慢性死亡，支持祭出压箱底绝活与新战术奇招破局！</div>`
+          : '';
+
       return `<div class="mc-submodal mc-series-modal" data-series-modal>
         <div class="mc-submodal-card mc-series-card">
-          <div class="mc-submodal-head"><span>🎯 第 ${s.currentGame} 局选边${s.sideSelectReason === 'LOSER_CHOICE' ? '与局间换人' : ''} · ${headerTitle}</span></div>
+          <div class="mc-submodal-head"><span>🎯 第 ${s.currentGame} 局选边${s.sideSelectReason === 'LOSER_CHOICE' ? '与败局复盘变阵' : ''} · ${headerTitle}</span></div>
           <div class="mc-submodal-body">
             <p>${reasonText}</p>
+            ${doOrDieHtml}
             ${this.aiSideError ? `<p class="mc-error-strip" role="alert">${esc(this.aiSideError)}</p>` : ''}
             ${s.lastSubstitutionNote ? `<p><small>🔄 最新换人：${esc(s.lastSubstitutionNote)}</small></p>` : ''}
+            ${reviewBoxHtml}
             ${subBarHtml}
             <p><small>请为 <strong>${selectorTag}</strong> 选择第 ${s.currentGame} 局所在阵营（另一方自动进入对面阵营并立刻开启 BP）：</small></p>
           </div>
@@ -517,7 +660,7 @@ export class PureBPStage extends LoLClientBPApp {
           <div class="mc-submodal-body">
             <h3>🏆 ${esc(s.winnerTag)} 以 ${esc(s.finalScore)} 赢得本场 ${esc(s.format)}！</h3>
             <ol class="mc-series-games">${historyList}</ol>
-            ${s.matchId ? '<p><small>✅ 本场胜负已同步写入日历赛程与对应季后赛/冒泡赛对阵树。</small></p>' : ''}
+            ${this.#calendarSyncMarkup(s)}
           </div>
           <div class="mc-submodal-foot">
             <button type="button" class="mc-tool-btn" id="mc-series-restart">🔄 再打一轮 ${esc(s.format)}</button>
@@ -530,8 +673,16 @@ export class PureBPStage extends LoLClientBPApp {
   }
 
   render() {
+    const focused = globalThis.document?.activeElement;
+    const panel = this.stageToolsOpen && this.overlayEl?.querySelector('#mc-bp-options-panel');
+    const focusedOption = panel && panel.contains?.(focused) ? focused.id : null;
     super.render();
     if (!this.overlayEl) return;
+    if (this.stageToolsOpen) {
+      this.#positionStageTools();
+      const replacement = this.overlayEl.querySelector('#mc-bp-options-panel');
+      [...(replacement?.querySelectorAll('button') || [])].find((button) => button.id === focusedOption)?.focus({ preventScroll: true });
+    }
     const modalMarkup = this.renderSeriesModalMarkup();
     if (modalMarkup) {
       const wrap = document.createElement('div');
@@ -555,6 +706,26 @@ export class PureBPStage extends LoLClientBPApp {
         this.render();
       } catch { /* ignore */ }
     }));
+    root.querySelectorAll('[data-review-mvp]').forEach((btn) => btn.addEventListener('click', () => {
+      if (!this.series || this.series.phase !== 'SIDE_SELECT') return;
+      updateLastGameReview(this.series, { mvpChampId: btn.dataset.reviewMvp });
+      this.render();
+    }));
+    root.querySelectorAll('[data-review-standout]').forEach((btn) => btn.addEventListener('click', () => {
+      if (!this.series || this.series.phase !== 'SIDE_SELECT') return;
+      const last = this.series.games?.at(-1);
+      if (!last) return;
+      const key = btn.dataset.reviewStandout;
+      const cur = new Set((last.standoutHeroes || []).map((h) => h.champId || h.champName));
+      if (cur.has(key) && cur.size > 1) cur.delete(key);
+      else cur.add(key);
+      updateLastGameReview(this.series, { standoutChampIds: [...cur] });
+      this.render();
+    }));
+    root.querySelector('#mc-series-review-note')?.addEventListener('input', (e) => {
+      if (!this.series || this.series.phase !== 'SIDE_SELECT') return;
+      updateLastGameReview(this.series, { reviewNote: e.target.value });
+    });
     root.querySelector('#mc-series-ai-side')?.addEventListener('click', () => {
       this.runAISideSelection().catch(() => {});
     });
@@ -627,6 +798,20 @@ export class PureBPStage extends LoLClientBPApp {
     if (!root) return;
     root.querySelector('#mc-back-to-hub')?.addEventListener('click', () => { this.hide(); this.onReturn?.(); });
     root.querySelector('#mc-stage-hide')?.addEventListener('click', () => this.hide());
+    const options = root.querySelector('#mc-bp-options-layer');
+    root.querySelector('#mc-bp-options-trigger')?.addEventListener('click', () => this.#showStageTools(!this.stageToolsOpen, true));
+    options?.addEventListener('click', (event) => {
+      if (event.target === options) this.#showStageTools(false, true);
+    });
+    options?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.#showStageTools(false, true);
+    });
+    options?.addEventListener('focusout', (event) => {
+      if (this.stageToolsOpen && event.relatedTarget && !options.contains(event.relatedTarget)) this.#showStageTools(false);
+    });
     root.querySelector('#mc-toggle-fullscreen')?.addEventListener('click', () => this.toggleFullscreen());
     root.querySelector('#mc-toggle-mobile-bp')?.addEventListener('click', () => this.toggleMobileBpMode());
     root.querySelector('#mc-toggle-native-clean')?.addEventListener('click', () => this.toggleNativeCleanMode());

@@ -14,6 +14,257 @@ export const ROLE_LABELS_CN = {
   Support: '辅助',
 };
 
+function normTag(tag) {
+  return String(tag || '').trim().toLowerCase();
+}
+
+function resolveChampEntry(token, stagePool) {
+  if (!token) return null;
+  const byId = stagePool?.byId || {};
+  if (typeof token === 'object') {
+    const rawId = token.champId || token.id || '';
+    const rawName = token.champName || token.name_cn || '';
+    if (rawId && Object.hasOwn(byId, rawId)) {
+      const c = byId[rawId];
+      return { ...token, champId: c.id, champName: c.name_cn };
+    }
+    const found = Object.values(byId).find(
+      (c) => c.name_cn === rawName || c.id.toLowerCase() === String(rawId || rawName).toLowerCase() || c.aliases?.includes(rawName),
+    );
+    return found
+      ? { ...token, champId: found.id, champName: found.name_cn }
+      : { ...token, champId: rawId || rawName, champName: rawName || rawId };
+  }
+  const str = String(token).trim();
+  if (!str) return null;
+  if (Object.hasOwn(byId, str)) {
+    return { champId: byId[str].id, champName: byId[str].name_cn };
+  }
+  const found = Object.values(byId).find(
+    (c) => c.name_cn === str || c.id.toLowerCase() === str.toLowerCase() || c.aliases?.includes(str),
+  );
+  return found ? { champId: found.id, champName: found.name_cn } : { champId: str, champName: str };
+}
+
+function normalizeGameLineup(lineup, fallbackPicks, team, stagePool) {
+  if (Array.isArray(lineup) && lineup.length) {
+    return lineup.map((entry, idx) => {
+      const role = entry.role || ROLES[idx] || '';
+      const resolved = resolveChampEntry(entry, stagePool);
+      return {
+        role,
+        roleLabel: ROLE_LABELS_CN[role] || role,
+        ign: entry.ign || (role && team?.players?.[role]?.ign) || '',
+        champId: resolved?.champId || '',
+        champName: resolved?.champName || '',
+      };
+    });
+  }
+  if (Array.isArray(fallbackPicks) && fallbackPicks.length) {
+    return fallbackPicks.map((pick, idx) => {
+      const role = ROLES[idx] || '';
+      const resolved = resolveChampEntry(pick, stagePool);
+      return {
+        role,
+        roleLabel: ROLE_LABELS_CN[role] || role,
+        ign: role && team?.players?.[role]?.ign ? team.players[role].ign : '',
+        champId: resolved?.champId || '',
+        champName: resolved?.champName || '',
+      };
+    });
+  }
+  return [];
+}
+
+/**
+ * 提炼当前小局面向指定阵营（BLUE / RED）的【败局复盘·防头铁变阵】与【生死局·搏至无憾】结构化战术简报
+ */
+export function resolveSeriesTacticalBrief(state, actingSide = 'BLUE') {
+  const side = actingSide === 'RED' ? 'RED' : 'BLUE';
+  const otherSide = getOtherSide(side);
+  const sc = state?.seriesContext;
+  if (!sc) {
+    return {
+      hasSeries: false,
+      isComingOffLoss: false,
+      isComingOffWin: false,
+      isDoOrDie: false,
+      isDeciderGame: false,
+      isFacingElimination: false,
+      hasOpponentMatchPoint: false,
+      hasOwnMatchPoint: false,
+      lastGame: null,
+      lastGameMvp: null,
+      ownLastLineup: [],
+      enemyLastLineup: [],
+      enemyStandoutHeroes: [],
+      reviewNote: '',
+    };
+  }
+
+  const stagePool = state.stagePool;
+  const ownTeam = side === 'BLUE' ? state.blueTeam : state.redTeam;
+  const enemyTeam = side === 'BLUE' ? state.redTeam : state.blueTeam;
+  const ownTag = ownTeam?.team_tag || side;
+  const enemyTag = enemyTeam?.team_tag || otherSide;
+
+  const winsRequired = Number(sc.winsRequired || (sc.format === 'BO5' ? 3 : sc.format === 'BO1' ? 1 : 2));
+  const maxGames = Number(sc.maxGames || (sc.format === 'BO5' ? 5 : sc.format === 'BO1' ? 1 : 3));
+  const myScore = Number(sc.scoreBySide?.[side] ?? 0);
+  const enemyScore = Number(sc.scoreBySide?.[otherSide] ?? 0);
+
+  const isDeciderGame = Boolean(
+    sc.isDecider === true
+    || (maxGames > 1 && myScore === winsRequired - 1 && enemyScore === winsRequired - 1),
+  );
+  const isFacingElimination = Boolean(
+    maxGames > 1 && enemyScore === winsRequired - 1 && myScore < winsRequired - 1,
+  );
+  const hasOwnMatchPoint = Boolean(
+    maxGames > 1 && myScore === winsRequired - 1 && enemyScore < winsRequired - 1,
+  );
+  const isDoOrDie = Boolean(isDeciderGame || isFacingElimination || sc.isDoOrDie === true);
+
+  const prevGames = Array.isArray(sc.previousGames) ? sc.previousGames : [];
+  const rawLast = prevGames.length ? prevGames[prevGames.length - 1] : (sc.lastGame || null);
+  if (!rawLast) {
+    return {
+      hasSeries: true,
+      myScore,
+      enemyScore,
+      winsRequired,
+      maxGames,
+      isComingOffLoss: false,
+      isComingOffWin: false,
+      isDoOrDie,
+      isDeciderGame,
+      isFacingElimination,
+      hasOpponentMatchPoint: enemyScore === winsRequired - 1 && maxGames > 1,
+      hasOwnMatchPoint,
+      lastGame: null,
+      lastGameMvp: null,
+      ownLastLineup: [],
+      enemyLastLineup: [],
+      enemyStandoutHeroes: [],
+      reviewNote: '',
+    };
+  }
+
+  const lastBlueMatchesOwn = normTag(rawLast.blueTag) === normTag(ownTag);
+  const lastRedMatchesOwn = normTag(rawLast.redTag) === normTag(ownTag);
+  const ownWasBlue = lastBlueMatchesOwn || (!lastRedMatchesOwn && side === 'BLUE');
+
+  const blueTeamForLast = ownWasBlue ? ownTeam : enemyTeam;
+  const redTeamForLast = ownWasBlue ? enemyTeam : ownTeam;
+  const lastBlueLineup = normalizeGameLineup(rawLast.blueLineup, rawLast.bluePicks, blueTeamForLast, stagePool);
+  const lastRedLineup = normalizeGameLineup(rawLast.redLineup, rawLast.redPicks, redTeamForLast, stagePool);
+  const ownLastLineup = ownWasBlue ? lastBlueLineup : lastRedLineup;
+  const enemyLastLineup = ownWasBlue ? lastRedLineup : lastBlueLineup;
+
+  let isComingOffLoss = false;
+  let isComingOffWin = false;
+  if (rawLast.loserTag && normTag(rawLast.loserTag) === normTag(ownTag)) {
+    isComingOffLoss = true;
+  } else if (rawLast.winnerTag && normTag(rawLast.winnerTag) === normTag(enemyTag)) {
+    isComingOffLoss = true;
+  } else if (rawLast.winnerTag && normTag(rawLast.winnerTag) === normTag(ownTag)) {
+    isComingOffWin = true;
+  } else if (rawLast.winningSide) {
+    const winWasBlue = String(rawLast.winningSide).toUpperCase() === 'BLUE';
+    isComingOffWin = winWasBlue === ownWasBlue;
+    isComingOffLoss = !isComingOffWin;
+  }
+
+  const winningLastLineup = isComingOffLoss ? enemyLastLineup : ownLastLineup;
+  let lastGameMvp = null;
+  if (rawLast.mvp) {
+    const resolvedMvp = resolveChampEntry(rawLast.mvp, stagePool);
+    const hit = winningLastLineup.find(
+      (x) => (resolvedMvp?.champId && x.champId === resolvedMvp.champId) || (resolvedMvp?.champName && x.champName === resolvedMvp.champName),
+    );
+    lastGameMvp = {
+      teamTag: rawLast.mvp.teamTag || rawLast.winnerTag || (isComingOffLoss ? enemyTag : ownTag),
+      role: rawLast.mvp.role || hit?.role || '',
+      roleLabel: ROLE_LABELS_CN[rawLast.mvp.role || hit?.role] || rawLast.mvp.role || hit?.role || '',
+      ign: rawLast.mvp.ign || hit?.ign || '',
+      champId: resolvedMvp?.champId || hit?.champId || '',
+      champName: resolvedMvp?.champName || hit?.champName || '',
+    };
+  } else if (winningLastLineup.length) {
+    const fallbackMvp = winningLastLineup[2] || winningLastLineup[0];
+    lastGameMvp = {
+      teamTag: rawLast.winnerTag || (isComingOffLoss ? enemyTag : ownTag),
+      role: fallbackMvp.role,
+      roleLabel: fallbackMvp.roleLabel,
+      ign: fallbackMvp.ign,
+      champId: fallbackMvp.champId,
+      champName: fallbackMvp.champName,
+    };
+  }
+
+  const rawStandouts = Array.isArray(rawLast.standoutHeroes)
+    ? rawLast.standoutHeroes
+    : Array.isArray(rawLast.enemyHighlightHeroes)
+      ? rawLast.enemyHighlightHeroes
+      : [];
+  let standoutHeroes = rawStandouts
+    .map((entry) => {
+      const resolved = resolveChampEntry(entry, stagePool);
+      if (!resolved) return null;
+      const hit = winningLastLineup.find(
+        (x) => (resolved.champId && x.champId === resolved.champId) || (resolved.champName && x.champName === resolved.champName),
+      );
+      return {
+        champId: resolved.champId,
+        champName: resolved.champName,
+        role: (typeof entry === 'object' && entry.role) || hit?.role || '',
+        ign: (typeof entry === 'object' && entry.ign) || hit?.ign || '',
+        teamTag: (typeof entry === 'object' && entry.teamTag) || rawLast.winnerTag || '',
+      };
+    })
+    .filter(Boolean);
+
+  if (!standoutHeroes.length && lastGameMvp?.champId) {
+    standoutHeroes = [{
+      champId: lastGameMvp.champId,
+      champName: lastGameMvp.champName,
+      role: lastGameMvp.role,
+      ign: lastGameMvp.ign,
+      teamTag: lastGameMvp.teamTag,
+    }];
+  }
+
+  return {
+    hasSeries: true,
+    myScore,
+    enemyScore,
+    winsRequired,
+    maxGames,
+    isComingOffLoss,
+    isComingOffWin,
+    isDoOrDie,
+    isDeciderGame,
+    isFacingElimination,
+    hasOpponentMatchPoint: enemyScore === winsRequired - 1 && maxGames > 1,
+    hasOwnMatchPoint,
+    lastGame: {
+      gameNumber: rawLast.gameNumber || Math.max(1, (sc.currentGame || 2) - 1),
+      blueTag: rawLast.blueTag || '',
+      redTag: rawLast.redTag || '',
+      winnerTag: rawLast.winnerTag || '',
+      loserTag: rawLast.loserTag || '',
+      blueLineup: lastBlueLineup,
+      redLineup: lastRedLineup,
+    },
+    lastGameMvp,
+    ownLastLineup,
+    enemyLastLineup,
+    standoutHeroes,
+    enemyStandoutHeroes: isComingOffLoss ? standoutHeroes : [],
+    reviewNote: String(rawLast.reviewNote || '').trim(),
+  };
+}
+
 // A career protagonist is a player, not a fixed color. Never narrate another player as them.
 export function resolveMatchPerspective(povConfig, protagonist, blueTeam, redTeam) {
   if (!povConfig?.enabled || !protagonist?.ign) return povConfig;
@@ -55,7 +306,7 @@ export function createBPBoardState({ stagePool, userSide = 'BLUE', blueTeam, red
       lockedChampId: null,
     }));
 
-  return {
+  const board = {
     stagePool,
     controllers: configured,
     povConfig: perspective,
@@ -85,6 +336,11 @@ export function createBPBoardState({ stagePool, userSide = 'BLUE', blueTeam, red
     opponentSwapNote: '',  // v2 compatibility
     seriesContext: seriesContext ? structuredClone(seriesContext) : null,
   };
+  board.tacticalBrief = {
+    BLUE: resolveSeriesTacticalBrief(board, 'BLUE'),
+    RED: resolveSeriesTacticalBrief(board, 'RED'),
+  };
+  return board;
 }
 
 export function getControllerForSide(state, side) {
@@ -191,10 +447,15 @@ export function commitTurnAction(state, { championIds, publicNote = '', hiddenCo
     const info = typeof cid === 'string' && Object.hasOwn(state.stagePool.byId, cid) ? state.stagePool.byId[cid] : null;
     if (!info) throw new Error(`未知英雄 ID: ${cid}`);
     if (info.status === 'NOT_RELEASED') {
-      throw new Error(`违规串台拦截：${info.name_cn}(${cid}) 在当前版本 ${state.stagePool.stage.patch} 尚未上线！`);
+      const datePart = state.stagePool.stage.currentDate
+        ? `当前日历 ${state.stagePool.stage.currentDate}（Patch ${state.stagePool.stage.patch}）`
+        : `当前版本 ${state.stagePool.stage.patch}`;
+      const relPart = info.release_date ? `（客户端上线日：${info.release_date}）` : '';
+      throw new Error(`违规串台拦截：${info.name_cn}(${cid}) 在${datePart}尚未上线${relPart}！`);
     }
     if (info.status === 'EVENT_DISABLED') {
-      throw new Error(`赛事规则拦截：${info.name_cn}(${cid}) 在本赛事中被官方默认禁用！`);
+      const reasonPart = info.disabled_reason ? `（${info.disabled_reason}）` : '在当前赛事或冷却期内被官方默认禁用';
+      throw new Error(`赛事规则拦截：${info.name_cn}(${cid}) 当前不可用${reasonPart}！`);
     }
     if (state.usedChampionIds.has(cid)) {
       throw new Error(`重复禁选拦截：${info.name_cn}(${cid}) 已经被禁用或选用！`);

@@ -5,7 +5,7 @@ import { buildStageChampionPool } from '../engine/timeline_rules.js';
 import { isPresetAvailable } from '../engine/worldbook_presets.js';
 import { createCalendarMaster, DATE_MIN, DATE_MAX, DEFAULT_DATE, isCalendarDate } from '../engine/calendar_master.js';
 import { calibrateTimelineOnDateChange, validateCareerDateAdvance } from '../engine/roster_manager.js';
-import { copyText, escapeHtml as esc, withoutApiKeys } from './client_util.js';
+import { copyText, createApiKeyStore, escapeHtml as esc, withoutApiKeys } from './client_util.js';
 import { DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, playRandomMatchDayAnthem, setGlobalSoundEnabled, stopAnthem, stopBpBgm } from './bp_sound.js';
 import { renderTeamLogo } from './team_logo.js';
 import { CalendarTab, seriesStartingScore } from './tab_calendar_draw.js';
@@ -13,6 +13,7 @@ import { isCareerLockedMatch, matchPairKey, resolveScheduledMatch, resultForMatc
 import { TeamsTab } from './tab_lpl_teams.js';
 import { CONTROLLER_LABELS, SettingsTab, launchIssues } from './tab_settings_launch.js';
 import { PureBPStage } from './pure_bp_stage.js';
+import { createHubStorage, readHubPreferences } from './hub_storage.js';
 
 const V2 = 'st_miccheck_v2_config';
 const V3 = 'st_miccheck_v3_config';
@@ -30,10 +31,20 @@ function readSanitized(storage, name) {
   return safe;
 }
 
-export function makeHubConfig(options, storage) {
+export function makeHubConfig(options, storage, apiKeyStore = createApiKeyStore(storage)) {
   const { timelineStages, worldbookPresets, sessionOpponentAvailable, startSessionOpponent } = options;
   const v2 = readSanitized(storage, V2);
-  const saved = readSanitized(storage, V3) ?? v2 ?? {};
+  const legacy = readSanitized(storage, V3) ?? v2 ?? {};
+  const preferences = readHubPreferences(storage);
+  const saved = { ...legacy, ...preferences };
+  if (preferences.controllers) saved.controllers = { ...legacy.controllers, ...preferences.controllers };
+  if (preferences.povConfig) saved.povConfig = { ...legacy.povConfig, ...preferences.povConfig };
+  if (preferences.apiChannels) {
+    saved.apiChannels = {
+      A: { ...(legacy.apiChannels?.A ?? legacy.api), ...preferences.apiChannels.A },
+      B: { ...legacy.apiChannels?.B, ...preferences.apiChannels.B },
+    };
+  }
   const handSide = saved.userSide === 'BLUE' ? 'BLUE' : 'RED';
   const legacyControllers = { BLUE: handSide === 'BLUE' ? 'HUMAN' : 'LOCAL_SMART', RED: handSide === 'RED' ? 'HUMAN' : 'LOCAL_SMART' };
   const migrate = { openai_compat: 'OPENAI_A', sillytavern: 'SILLYTAVERN', session_bridge: 'SESSION_BRIDGE', local_smart: 'LOCAL_SMART' };
@@ -47,7 +58,10 @@ export function makeHubConfig(options, storage) {
     controllers.BLUE = 'SESSION_BRIDGE'; controllers.RED = 'HUMAN';
   }
   const profile = (presetId, fallback) => clone(worldbookPresets.find((p) => p.preset_id === presetId) ?? worldbookPresets[fallback]);
-  const channel = (value) => ({ baseUrl: value?.baseUrl || 'https://api.openai.com/v1', apiKey: '', model: value?.model || 'gpt-4o-mini', temperature: value?.temperature ?? 0.6 });
+  const channel = (id, value) => {
+    const baseUrl = typeof value?.baseUrl === 'string' ? value.baseUrl : 'https://api.openai.com/v1';
+    return { baseUrl, apiKey: apiKeyStore.load(id, baseUrl), model: value?.model || 'gpt-4o-mini', temperature: value?.temperature ?? 0.6 };
+  };
   const calendar = options.calendar ?? createCalendarMaster(timelineStages, worldbookPresets, options.calendarData, options.championsDict);
   // 日历日期是唯一时间来源；旧存档的 stageId 只用来推算首次进入的日期。
   const currentDate = isCalendarDate(saved.currentDate) ? saved.currentDate : (calendar.dateForStage(saved.stageId) ?? DEFAULT_DATE);
@@ -55,7 +69,7 @@ export function makeHubConfig(options, storage) {
   return {
     stageId: stage.id, currentDate, blueTeam: saved.blueTeam ?? profile('S7_SKT', 0), redTeam: saved.redTeam ?? profile('S7_RNG', 1),
     controllers, showCrossEraPresets: saved.showCrossEraPresets === true, enableChannelB: saved.enableChannelB === true,
-    apiChannels: { A: channel(saved.apiChannels?.A ?? saved.api), B: channel(saved.apiChannels?.B) },
+    apiChannels: { A: channel('A', saved.apiChannels?.A ?? saved.api), B: channel('B', saved.apiChannels?.B) },
     povConfig: {
       enabled: saved.povConfig?.enabled ?? true,
       side: saved.povConfig?.side === 'BLUE' ? 'BLUE' : saved.povConfig?.side === 'RED' ? 'RED' : handSide,
@@ -67,7 +81,6 @@ export function makeHubConfig(options, storage) {
     soundEnabled: saved.soundEnabled !== false,
     bgmEnabled: saved.bgmEnabled !== false,
     enabledBpBgmIds: Array.isArray(saved.enabledBpBgmIds) ? saved.enabledBpBgmIds.filter((id) => DEFAULT_ENABLED_BP_BGM.includes(id)) : [...DEFAULT_ENABLED_BP_BGM],
-    customBgmUrl: typeof saved.customBgmUrl === 'string' ? saved.customBgmUrl : '',
     matchDayAnthemEnabled: saved.matchDayAnthemEnabled !== false,
     enabledAnthems: Array.isArray(saved.enabledAnthems) ? saved.enabledAnthems.filter((id) => DEFAULT_ENABLED_ANTHEMS.includes(id)) : [...DEFAULT_ENABLED_ANTHEMS],
     customAnthemUrls: saved.customAnthemUrls && typeof saved.customAnthemUrls === 'object' ? saved.customAnthemUrls : {},
@@ -100,7 +113,8 @@ export class AppShell {
     this.bridgeAvailable = sessionOpponentAvailable;
     try { this.storage = globalThis.localStorage; } catch { this.storage = null; }
     this.calendar = createCalendarMaster(timelineStages, worldbookPresets, options.calendarData, championsDict);
-    this.config = makeHubConfig({ ...options, calendar: this.calendar }, this.storage);
+    const apiKeyStore = createApiKeyStore(this.storage);
+    this.config = makeHubConfig({ ...options, calendar: this.calendar }, this.storage, apiKeyStore);
     setGlobalSoundEnabled(this.config.soundEnabled !== false);
     this.selection = this.calendar.resolve(this.config.currentDate);
     this.config.stageId = this.selection.stage.id;
@@ -110,14 +124,16 @@ export class AppShell {
     this.tabs = {
       calendar: new CalendarTab({ timelineStages, worldbookPresets, lplSchedule: options.lplSchedule, history: options.tournamentHistory }),
       teams: new TeamsTab(),
-      settings: new SettingsTab(),
+      settings: new SettingsTab(apiKeyStore),
     };
     this.tabs.calendar.hydrateState({
       seasonPlaces: this.config.calendarSeasonPlaces,
       bracketWinners: this.config.calendarBracketWinners,
       worldsDecisions: this.config.calendarWorldsDecisions,
     });
-    this.tabs.calendar.reconcileSchedule(this.config);
+    this.reconcileCalendar();
+    this.hubStorage = createHubStorage(this.storage, this.config);
+    this.saveWarnings = { preferences: '', campaign: '' };
     const [year, month] = this.selection.currentDate.split('-').map(Number);
     this.tabs.calendar.viewYear = year;
     this.tabs.calendar.viewMonth = month;
@@ -131,15 +147,16 @@ export class AppShell {
         if (patchObj && typeof patchObj === 'object') {
           Object.assign(this.config, patchObj);
           if (Object.hasOwn(patchObj, 'soundEnabled')) setGlobalSoundEnabled(patchObj.soundEnabled !== false);
-          this.persist();
+          this.persist({ preferencesOnly: true });
         }
       },
       onSeriesComplete: (series) => {
-        if (!series?.matchId || !series.winnerTag) return;
-        this.recordMatchResult(
-          { id: series.matchId, blue: series.teams.A?.team_tag, red: series.teams.B?.team_tag, bracketRef: series.bracketRef },
+        if (!series?.matchId) return;
+        const { status, message } = this.commitMatchResult(
+          { id: series.matchId, blue: series.teams?.A?.team_tag, red: series.teams?.B?.team_tag, bracketRef: series.bracketRef },
           { winner: series.winnerTag, loser: series.loserTag, score: series.finalScore, source: 'PLAYED' },
         );
+        return { status, message };
       },
     });
   }
@@ -147,6 +164,20 @@ export class AppShell {
   get board() { return this.pure.board; }
   get stage() { return this.selection.stage; }
   get profiles() { return this.selection.profiles(this.config.showCrossEraPresets); }
+  get careerSchedule() { return this.tabs.calendar.lplSchedule; }
+
+  checkCareerDate(date) {
+    const check = validateCareerDateAdvance({
+      careerMode: this.config.careerMode,
+      currentDate: this.config.currentDate,
+      targetDate: date,
+      schedule: this.careerSchedule,
+      matchResults: this.config.matchResults,
+      drawOverrides: this.config.calendarDrawOverrides,
+    });
+    if (!check.ok) this.notify(check.message);
+    return check.ok;
+  }
 
   seatDateIssues(team, side) {
     const label = side === 'BLUE' ? '蓝方' : '红方';
@@ -158,14 +189,28 @@ export class AppShell {
     return errors;
   }
 
-  persist() {
-    if (this.tabs?.calendar?.exportState) {
-      this.tabs.calendar.reconcileSchedule(this.config);
-      const calState = this.tabs.calendar.exportState();
-      this.config.calendarSeasonPlaces = calState.seasonPlaces;
-      this.config.calendarBracketWinners = calState.bracketWinners;
-    }
-    try { this.storage?.setItem(V3, JSON.stringify(withoutApiKeys(this.config))); } catch { /* private browsing */ }
+  reconcileCalendar() {
+    this.tabs.calendar.reconcileSchedule(this.config);
+    const calState = this.tabs.calendar.exportState();
+    this.config.calendarSeasonPlaces = calState.seasonPlaces;
+    this.config.calendarBracketWinners = calState.bracketWinners;
+  }
+
+  get saveWarning() { return Object.values(this.saveWarnings).filter(Boolean).join(' '); }
+
+  persist({ preferencesOnly = false } = {}) {
+    if (!preferencesOnly) this.reconcileCalendar();
+    const receipt = this.hubStorage.save(this.config, { preferencesOnly });
+    const warn = (label, status) => status === 'conflict'
+      ? `${label}已在另一页面更改，本页没有覆盖。请记录本页的改动，再刷新以加载新版本。`
+      : status === 'unavailable'
+        ? `浏览器未能保存${label}；改动目前只在本页有效，刷新可能丢失。`
+        : '';
+    this.saveWarnings.preferences = warn('设置', receipt.preferences);
+    if (!preferencesOnly) this.saveWarnings.campaign = warn('生涯存档（包含赛程和赛果）', receipt.campaign);
+    const status = this.overlay?.querySelector('[data-hub-save-warning]');
+    if (status) { status.hidden = !this.saveWarning; status.textContent = this.saveWarning; }
+    return receipt;
   }
 
   mountLauncherButton() {
@@ -250,18 +295,7 @@ export class AppShell {
       return false;
     }
     this.tabs.calendar.reconcileSchedule(this.config);
-    const careerCheck = validateCareerDateAdvance({
-      careerMode: this.config.careerMode,
-      currentDate: this.config.currentDate,
-      targetDate: date,
-      schedule: this.tabs.calendar.lplSchedule || [],
-      matchResults: this.config.matchResults || {},
-      drawOverrides: this.config.calendarDrawOverrides || {},
-    });
-    if (!careerCheck.ok) {
-      this.notify(careerCheck.message);
-      return false;
-    }
+    if (!this.checkCareerDate(date)) return false;
     const previous = this.selection;
     const calibration = calibrateTimelineOnDateChange(this.config, date);
     this.selection = this.calendar.resolve(date);
@@ -330,20 +364,7 @@ export class AppShell {
     if (!match || match.pending || !matchPairKey(match)) return;
     this.tabs.calendar.reconcileSchedule(this.config);
     const date = isCalendarDate(match.date) ? match.date : this.config.currentDate;
-    if (date !== this.config.currentDate) {
-      const careerCheck = validateCareerDateAdvance({
-        careerMode: this.config.careerMode,
-        currentDate: this.config.currentDate,
-        targetDate: date,
-        schedule: this.tabs.calendar.lplSchedule || [],
-        matchResults: this.config.matchResults || {},
-        drawOverrides: this.config.calendarDrawOverrides || {},
-      });
-      if (!careerCheck.ok) {
-        this.notify(careerCheck.message);
-        return;
-      }
-    }
+    if (!this.checkCareerDate(date)) return;
     const resolved = this.calendar.resolve(date);
     const stage = resolved.stage;
     const b = this.resolvePresetForStage(match.blue, stage, resolved);
@@ -384,35 +405,52 @@ export class AppShell {
     return resolveScheduledMatch(raw, this.config.calendarDrawOverrides, this.config.careerMode, this.config.matchResults?.[matchId]);
   }
 
-  canChangeCalendarMatch(raw) {
+  calendarMatchChangeIssue(raw) {
     if (this.config.matchResults?.[raw?.id]?.locked || isCareerLockedMatch(raw, this.config.careerMode, this.config.matchResults?.[raw?.id])) {
-      this.notify('🔒 生涯模式启动前的真实历史赛果已锁定。');
-      return false;
+      return '🔒 生涯模式启动前的真实历史赛果已锁定。';
     }
     if (this.config.careerMode?.enabled && raw?.date < this.config.currentDate) {
-      this.notify('🔒 生涯模式不能修改已经经过的场次。');
-      return false;
+      return '🔒 生涯模式不能修改已经经过的场次。';
     }
-    return true;
+    return '';
   }
 
-  recordMatchResult(match, { winner, loser = null, score = '', source = 'MANUAL_SKIP' } = {}) {
-    if (!match?.id || !winner) return null;
+  canChangeCalendarMatch(raw) {
+    const issue = this.calendarMatchChangeIssue(raw);
+    if (issue) this.notify(issue);
+    return !issue;
+  }
+
+  commitMatchResult(match, { winner, loser = null, score = '', source = 'MANUAL_SKIP' } = {}) {
+    const reject = (message) => { this.notify(message); return { status: 'rejected', message }; };
+    if (!match?.id || !winner) return reject('没有可结算的场次或胜方。');
     this.tabs.calendar.reconcileSchedule(this.config);
     const effective = this.calendarMatch(match.id);
-    if (!effective) return null;
-    if (!this.canChangeCalendarMatch(effective)) return this.config.matchResults[match.id] || null;
+    if (!effective) return reject('当前赛程中未找到这场比赛。');
+    const issue = this.calendarMatchChangeIssue(effective);
+    if (issue) return reject(issue);
     if (effective.pending || !resultForMatch(effective, { ...match, winner, loser })) {
-      this.notify('当前对阵已变更，不能为原对阵结算。');
-      return null;
+      return reject('当前对阵已变更，不能为原对阵结算。');
     }
     const tags = [effective.blue, effective.red];
     const winnerTag = tags.find((tag) => teamTagKey(tag) === teamTagKey(winner));
     const entry = { winner: winnerTag, loser: tags.find((tag) => tag !== winnerTag), score: score || '',
       source, blue: effective.blue, red: effective.red, at: Date.now() };
     this.config.matchResults[match.id] = entry;
-    this.persist();
-    return entry;
+    const saved = this.persist();
+    if (this.config.matchResults[match.id] !== entry) return reject('重新计算赛程后，对阵不再有效。');
+    if (saved.campaign === 'conflict') return { status: 'conflict', message: this.saveWarnings.campaign, entry };
+    if (saved.campaign === 'unavailable') return { status: 'unsaved', message: this.saveWarnings.campaign, entry };
+    return { status: 'committed', entry };
+  }
+
+  recordMatchResult(match, options) {
+    return this.commitMatchResult(match, options).entry ?? null;
+  }
+
+  setCalendarWorldsGroups(stageId, draw) {
+    this.tabs.calendar.setWorldsGroups(stageId, draw, this.config);
+    return this.persist();
   }
 
   changeCalendarPairs(stageId, pairs) {
@@ -524,6 +562,7 @@ export class AppShell {
     }
     const scheduled = effective || match;
     const date = isCalendarDate(scheduled?.date) ? scheduled.date : this.selection.currentDate;
+    if (!this.checkCareerDate(date)) return;
     this.selection = this.calendar.resolve(date);
     this.config.currentDate = this.selection.currentDate;
     this.config.stageId = this.selection.stage.id;
@@ -682,6 +721,7 @@ export class AppShell {
       stage, stagePool, saved: this.config, presets: this.profiles, allPresets: this.presets, bridgeAvailable: this.bridgeAvailable,
       seatDateIssues: (team, side) => this.seatDateIssues(team, side), profilesResolved: true,
       ineligiblePlayers: (team) => this.calendar.ineligiblePlayers(team, this.selection.currentDate),
+      careerScheduleReady: Array.isArray(this.careerSchedule),
     };
     const tab = this.tabs[this.tab];
     const dateNote = [!this.selection.stageDated && '赛段边界使用导航模板', !this.selection.patchCovered && '补丁使用赛段基线', !this.selection.rosterCovered && 'LPL 使用赛段名单'].filter(Boolean);
@@ -691,7 +731,7 @@ export class AppShell {
       : tab.render(options);
     const resumeBtn = this.pure.hasActiveMatch() ? '<button class="mc-tool-btn is-pick-ready" data-hub-resume>▶ 返回当前对局</button>' : '';
     root.innerHTML = `<div class="mc-client-shell mc-hub-shell"><header class="mc-hub-header"><div><span class="mc-hub-brand">⚔️ 传奇永不灭</span><span data-hub-summary class="mc-hub-summary">${esc(this.summary())}</span></div><div class="mc-hub-actions">${resumeBtn}<button class="mc-tool-btn" data-hub-quick-start>${this.pure.hasActiveMatch() ? '新开 BP' : '启动 BP'}</button><button class="mc-tool-btn" data-hub-close>✕ 收起</button></div></header>
-    <nav class="mc-hub-nav" aria-label="大厅">${Object.entries(TABS).map(([id, name]) => `<button class="mc-tool-btn ${this.tab === id ? 'is-pick-ready' : ''}" data-hub-tab="${id}" aria-current="${this.tab === id ? 'page' : 'false'}">${name}</button>`).join('')}</nav><p class="mc-error-strip" data-hub-notice role="status" ${this.notice ? '' : 'hidden'}>${esc(this.notice)}</p><main class="mc-hub-body">${content}</main>${this.renderPreMatchModal()}</div>`;
+    <nav class="mc-hub-nav" aria-label="大厅">${Object.entries(TABS).map(([id, name]) => `<button class="mc-tool-btn ${this.tab === id ? 'is-pick-ready' : ''}" data-hub-tab="${id}" aria-current="${this.tab === id ? 'page' : 'false'}">${name}</button>`).join('')}</nav><p class="mc-error-strip" data-hub-notice role="status" ${this.notice ? '' : 'hidden'}>${esc(this.notice)}</p><p class="mc-error-strip" data-hub-save-warning role="status" ${this.saveWarning ? '' : 'hidden'}>${esc(this.saveWarning)}</p><main class="mc-hub-body">${content}</main>${this.renderPreMatchModal()}</div>`;
     root.querySelector('[data-hub-close]').onclick = () => this.close();
     root.querySelector('[data-hub-resume]')?.addEventListener('click', () => { this.close(); this.pure.resume(); });
     root.querySelector('[data-hub-quick-start]').onclick = () => this.launch();
@@ -722,17 +762,19 @@ export class AppShell {
           if (this.tab === 'calendar') this.render();
         },
         onSetBracketBoard: (stageId, board) => this.setCalendarBracket(stageId, board),
+        onSetWorldsGroups: (stageId, draw) => this.setCalendarWorldsGroups(stageId, draw),
         onBracketWinner: (stageId, slot, pair, winner, board) => this.selectCalendarBracketWinner(stageId, slot, pair, winner, board),
         onSkipMatch: (match, manualChoice) => this.skipMatch(match, manualChoice),
         onResetMatchResult: (matchId) => this.resetMatchResult(matchId),
         onAnthemNext: () => { this.syncCalendarMatchDayAnthem({ forceNext: true }); this.render(); },
         onAnthemStop: () => { stopAnthem(); this._lastAnthemDate = ''; this.render(); },
-        onRefresh: () => { this.persist(); if (this.tab === 'calendar') this.render(); },
+        onRefresh: ({ persist = true } = {}) => { if (persist) this.persist(); if (this.tab === 'calendar' || this.tab === 'settings') this.render(); },
       });
     } else tab.bind(root, {
-      ...options, timeline: this.timeline, champions: this.champions, schedule: this.tabs.calendar.lplSchedule || [], setDate: (date, stageId) => this.setDate(date, stageId),
+      ...options, timeline: this.timeline, champions: this.champions, schedule: this.careerSchedule, setDate: (date, stageId) => this.setDate(date, stageId),
       refresh: () => { if (this.tabs[this.tab] === tab) this.render(); },
-      persist: () => this.persist(), notify: (message) => this.notify(message), setTeam: (side, team) => this.setTeam(side, team),
+      persist: () => this.persist(), persistPreferences: () => this.persist({ preferencesOnly: true }),
+      notify: (message) => this.notify(message), setTeam: (side, team) => this.setTeam(side, team),
       updateSummary: () => { root.querySelector('[data-hub-summary]').textContent = this.summary(); },
       customize: (side) => { this.tabs.teams.editSide = side; this.open('teams'); }, launch: () => this.launch(),
     });

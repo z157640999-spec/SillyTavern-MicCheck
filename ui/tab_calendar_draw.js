@@ -4,6 +4,7 @@ import { getPossibleScoresForFormat } from '../engine/series_manager.js';
 import { renderTeamLogo } from './team_logo.js';
 import { getCurrentAnthem } from './bp_sound.js';
 import { isPresetAvailable } from '../engine/worldbook_presets.js';
+import { getChampionEventsForDate, getChampionEventsForSeason } from '../engine/calendar_master.js';
 import {
   buildLplAnnualRegularStandings, buildLplRegularStandings, buildLplSeasonPointsStandings, buildMsiGroupStandings, buildWorldsGroupStandings, classifyLCKPlayoffBracket, classifyLPLPlayoffBracket,
   classifyLPLWorldsQualification, classifyMSIKnockoutAndPool1, classifyWorldsPools,
@@ -58,6 +59,12 @@ const hashSeed = (text) => {
   return h || 20161001;
 };
 const phaseLabels = { SPRING_REG: '春季常规赛', SPRING_PO: '春季季后赛', MSI: 'MSI', SUMMER_REG: '夏季常规赛／洲际赛', SUMMER_PO: '夏季季后赛／冒泡赛', WORLDS: '全球总决赛' };
+const champEventMeta = {
+  NEW_RELEASE: { icon: '🆕', label: '新英雄上线', cls: 'is-release' },
+  PRO_UNLOCK: { icon: '🔓', label: '赛场解禁', cls: 'is-unlock' },
+  REWORK: { icon: '🔧', label: '英雄重做', cls: 'is-rework' },
+  EVENT_DISABLED: { icon: '🚫', label: '赛事禁用', cls: 'is-disabled' },
+};
 const bracketLabels = { round1: '首轮', quarterfinal: '四分之一决赛', round2: '第二轮', semifinal: '半决赛', wildcard: '外卡赛', seedingMatch: '第五／第六名排位赛', thirdPlaceMatch: '季军赛', grandFinal: '决赛', final: '最终轮', semifinal1: '半决赛一', semifinal2: '半决赛二' };
 const roles = { Top: '上路', Jungle: '打野', Mid: '中路', ADC: '下路', Support: '辅助' };
 const split = (text) => String(text ?? '').trim().split(/[\s,，]+/).filter(Boolean);
@@ -134,16 +141,36 @@ function renderMatches(matches, winners = {}, chooseWinners = false, projected =
     const entry = projected?.get(match.matchId);
     return entry ? { ...entry, selected: winners[match.matchId] } : { ...pair, selected: winners[match.matchId] };
   });
-  return `<div class="mc-hub-list">${[...resolved.values()].map(({ match, blue, red, winner }) => {
+  return `<div class="mc-hub-list mc-draw-match-grid">${[...resolved.values()].map(({ match, blue, red, winner }) => {
     const score = seriesStartingScore(match.startingScore, { blue, red });
     const lead = score ? ` · ${score[blue] || 0}:${score[red] || 0} 开局` : '';
     const options = esc(JSON.stringify({ roundLabel: match.label, format: match.format || 'BO5', startingScore: score }));
     const pairAttrs = `data-cal-sync-match="${esc(match.matchId)}" data-cal-sync-blue="${esc(blue)}" data-cal-sync-red="${esc(red)}" data-cal-series="${options}"`;
     const valid = matchPairKey({ blue, red });
     const syncBtn = valid ? `<button type="button" class="mc-tool-btn" ${pairAttrs}>📌 同步替换日历</button>` : '';
-    const load = valid ? `<button type="button" class="mc-tool-btn" data-cal-blue="${esc(blue)}" data-cal-red="${esc(red)}" data-cal-series="${options}">载入对阵席</button>` : '';
-    return `<div class="mc-hub-card"><strong>${esc(match.label || match.matchId)} · ${esc(match.format || 'BO5')}${esc(lead)}</strong><p>${esc(blue || '待定')} vs ${esc(red || '待定')}</p>
-      ${load} ${syncBtn} ${chooseWinners && valid ? `<label>晋级：<select class="mc-select" data-cal-winner="${esc(match.matchId)}" data-cal-winner-blue="${esc(blue)}" data-cal-winner-red="${esc(red)}"><option value="">待定</option>${[blue, red].map((name) => `<option value="${esc(name)}"${winner === name ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>` : ''}</div>`;
+    const load = valid ? `<button type="button" class="mc-tool-btn is-pick-ready" data-cal-blue="${esc(blue)}" data-cal-red="${esc(red)}" data-cal-series="${options}">载入对阵席</button>` : '';
+    const blueWin = Boolean(winner && blue && teamTagKey(winner) === teamTagKey(blue));
+    const redWin = Boolean(winner && red && teamTagKey(winner) === teamTagKey(red));
+    const isFinal = /FINAL/i.test(match.matchId || '') && !/SEMI/i.test(match.matchId || '');
+    return `<div class="mc-hub-card mc-draw-match-card ${isFinal ? 'is-final-match' : ''} ${winner ? 'is-decided' : ''}">
+      <div class="mc-draw-match-head">
+        <strong class="mc-draw-match-round">${esc(match.label || match.matchId)} · ${esc(match.format || 'BO5')}${esc(lead)}</strong>
+        ${winner ? `<span class="mc-draw-winner-pill">👑 ${esc(winner)} 晋级</span>` : `<span class="mc-draw-pending-pill">${valid ? '待决胜负' : '等待上游'}</span>`}
+      </div>
+      <div class="mc-draw-match-versus">
+        <div class="mc-draw-side is-blue ${blueWin ? 'is-winner' : ''} ${blue ? '' : 'is-tbd'}">
+          ${blue ? renderTeamLogo(blue, { size: 28 }) : '<span class="mc-draw-tbd-icon">?</span>'}
+          <span>${esc(blue || '待定')}</span>
+        </div>
+        <span class="mc-draw-vs-badge">VS</span>
+        <div class="mc-draw-side is-red ${redWin ? 'is-winner' : ''} ${red ? '' : 'is-tbd'}">
+          <span>${esc(red || '待定')}</span>
+          ${red ? renderTeamLogo(red, { size: 28 }) : '<span class="mc-draw-tbd-icon">?</span>'}
+        </div>
+      </div>
+      <p class="mc-sr-only">${esc(blue || '待定')} vs ${esc(red || '待定')}</p>
+      ${valid ? `<div class="mc-draw-match-actions">${load}${syncBtn}${chooseWinners ? `<label class="mc-draw-winner-select"><span>晋级</span><select class="mc-select" data-cal-winner="${esc(match.matchId)}" data-cal-winner-blue="${esc(blue)}" data-cal-winner-red="${esc(red)}"><option value="">待定</option>${[blue, red].map((name) => `<option value="${esc(name)}"${winner === name ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>` : ''}</div>` : ''}
+    </div>`;
   }).join('')}</div>`;
 }
 
@@ -160,9 +187,12 @@ function readSeriesOptions(element) {
 }
 
 function renderGroups(groupsByKey) {
-  return `<div class="mc-hub-grid">${Object.entries(groupsByKey).map(([group, teams]) => `<div class="mc-hub-card">
-    <strong>${esc(group)} 组</strong><p>${teams.map((team) => `${esc(team.teamId)} (${esc(team.region)})`).join(' · ')}</p>
-    ${teams.flatMap((first, index) => teams.slice(index + 1).map((second) => `<p>${esc(first.teamId)} vs ${esc(second.teamId)} ${matchButton(first.teamId, second.teamId)}</p>`)).join('')}</div>`).join('')}</div>`;
+  return `<div class="mc-hub-grid mc-draw-groups-grid">${Object.entries(groupsByKey).map(([group, teams]) => `<div class="mc-hub-card mc-draw-group-card">
+    <div class="mc-draw-group-head"><span class="mc-draw-group-badge">${esc(group)}</span><strong>${esc(group)} 组</strong><small>${teams.length} 支战队</small></div>
+    <div class="mc-draw-group-teams">${teams.map((team) => `<div class="mc-draw-team-row">${renderTeamLogo(team.teamId, { size: 22 })}<b>${esc(team.teamId)}</b><span class="mc-draw-region-pill is-reg-${esc(String(team.region || '').toLowerCase())}">${esc(team.region)}</span></div>`).join('')}</div>
+    <details class="mc-draw-group-pairs"><summary>⚔️ 展开组内对阵（${teams.length * (teams.length - 1) / 2} 场）</summary>
+      <div class="mc-draw-pair-list">${teams.flatMap((first, index) => teams.slice(index + 1).map((second) => `<div class="mc-draw-pair-row"><span>${esc(first.teamId)} vs ${esc(second.teamId)}</span>${matchButton(first.teamId, second.teamId)}</div>`)).join('')}</div>
+    </details></div>`).join('')}</div>`;
 }
 
 function groupTopTwo(text, drawnGroups = null) {
@@ -205,21 +235,35 @@ const STAGE_WINDOWS = {
   WORLDS:     { defaultMonth: 10, defaultDay: 20, months: [10, 11, 12], color: 'worlds', label: '全球总决赛' },
 };
 const MILESTONE_DATES = {
+  '2016-01-14': 'S6 LPL 春季赛揭幕战 · EDG vs RNG',
   '2016-04-23': 'LPL 春决 · RNG 3:1 EDG',
+  '2016-05-04': '2016 上海 MSI 揭幕战 · RNG vs CLG',
   '2016-05-15': '上海 MSI 决赛 · SKT 夺冠',
   '2016-08-26': 'LPL 夏决 · EDG 3:0 RNG',
   '2016-10-29': 'S6 全球总决赛 · 洛杉矶斯台普斯决赛',
+  '2017-01-19': 'S7 LPL 春季赛揭幕战 · RNG vs IM',
   '2017-04-29': 'LPL 春决 · WE 3:0 RNG',
+  '2017-05-10': '2017 巴西 MSI 正赛揭幕（霞/洛全程禁用）',
+  '2017-06-08': 'S7 LPL 夏季赛揭幕战 · RNG vs OMG',
+  '2017-10-05': 'S7 全球总决赛正赛揭幕（奥恩默认禁用）',
   '2017-05-21': '巴西 MSI 决赛 · SKT 卫冕',
   '2017-07-09': '高雄亚洲对抗赛 · LPL 夺冠',
   '2017-09-01': 'LPL 夏决 · EDG 让二追三 RNG',
   '2017-11-04': 'S7 全球总决赛 · 北京鸟巢决赛',
+  '2018-01-15': 'S8 LPL 春季赛揭幕战 · iG vs RNG',
   '2018-04-28': 'LPL 春决 · RNG 3:1 EDG',
+  '2018-05-11': '2018 巴黎 MSI 正赛揭幕 · FNC vs RNG',
+  '2018-06-11': 'S8 LPL 夏季赛揭幕战 · iG vs JDG',
+  '2018-10-10': 'S8 全球总决赛正赛揭幕 · KT vs TL',
   '2018-05-20': '巴黎 MSI 决赛 · RNG 3:1 KZ 夺冠',
   '2018-07-08': '大连亚洲对抗赛 · LPL 卫冕',
   '2018-09-14': 'LPL 夏决 · RNG 3:2 iG',
   '2018-11-03': 'S8 全球总决赛 · 仁川 iG 登峰造极',
+  '2019-01-14': 'S9 LPL 春季赛揭幕战 · iG vs TOP',
   '2019-04-21': 'LPL 春决 · iG 3:0 JDG',
+  '2019-05-10': '2019 台北 MSI 正赛揭幕 · G2 vs SKT',
+  '2019-06-01': 'S9 LPL 夏季赛揭幕战 · EDG vs DMO',
+  '2019-10-12': 'S9 全球总决赛正赛揭幕 · FNC vs SKT',
   '2019-05-19': '台北 MSI 决赛 · G2 3:0 TL',
   '2019-07-07': '首尔亚洲对抗赛',
   '2019-09-06': 'LPL 夏决 · FPX 3:1 RNG',
@@ -268,6 +312,7 @@ export class CalendarTab {
     this.lplSchedule = Array.isArray(lplSchedule) ? lplSchedule : null;
     this.loadingSchedule = false;
     this.loadingHistory = false;
+    this.highlightTab = 'matches';
     this.drafts = new Map();
     this.seasonState = new Map();
     this.manualSkipMatchId = null;
@@ -386,6 +431,36 @@ export class CalendarTab {
     this.lastDrawOverrides = drawOverrides || {};
     this.lastMatchResults = matchResults || {};
     const resolveMatch = (m) => resolveScheduledMatch(m, drawOverrides, careerMode, matchResults?.[m.id]);
+    const careerTeamCache = new Map();
+    const resolveCareerProtagonistTag = (mStage, mDate) => {
+      if (!careerMode?.enabled) return '';
+      const cacheKey = `${mStage?.id || ''}|${mDate || ''}`;
+      if (careerTeamCache.has(cacheKey)) return careerTeamCache.get(cacheKey);
+      let resolvedTag = careerMode.teamTag || '';
+      const ign = String(careerMode.protagonistIgn || '').trim().toLowerCase();
+      if (ign && mStage) {
+        const matchedPreset = this.worldbookPresets.find((p) => {
+          if (!isPresetAvailable(p, mStage, mDate)) return false;
+          const eff = resolveEffectiveTeam(p, teamOverrides);
+          return [...Object.values(eff.players || {}), ...(eff.bench || [])]
+            .some((pl) => String(pl?.ign || '').trim().toLowerCase() === ign);
+        });
+        if (matchedPreset) resolvedTag = matchedPreset.team_tag;
+      }
+      const key = teamTagKey(resolvedTag);
+      careerTeamCache.set(cacheKey, key);
+      return key;
+    };
+    const isCareerProtagonistTeam = (tag, mStage, mDate) => {
+      if (!careerMode?.enabled || !tag) return false;
+      const protagKey = resolveCareerProtagonistTag(mStage, mDate);
+      return Boolean(protagKey && teamTagKey(tag) === protagKey);
+    };
+    const isCareerProtagonistMatch = (m) => {
+      if (!careerMode?.enabled || !m) return false;
+      const mStage = this.timelineStages.find((s) => s.id === m.stageId) || stage;
+      return isCareerProtagonistTeam(m.blue, mStage, m.date) || isCareerProtagonistTeam(m.red, mStage, m.date);
+    };
     const matchesByDate = new Map();
     for (const [dKey, list] of this.getMatchesByDate().entries()) {
       matchesByDate.set(dKey, list.map(resolveMatch));
@@ -400,6 +475,9 @@ export class CalendarTab {
       const win = STAGE_WINDOWS[cellPhase];
       const isSelected = key === this.selectedDate;
       const milestone = MILESTONE_DATES[key];
+      const dayChampEvents = getChampionEventsForDate(key);
+      const hasChampEvent = dayChampEvents.length > 0;
+      const hasCareerMatch = dayMatches.some((m) => isCareerProtagonistMatch(m));
       const transferWin = getTransferWindowForDate(key);
       const hasMatch = dayMatches.length > 0;
       const isActiveStage = cellStageId === stage.id && !cell.outside;
@@ -409,23 +487,28 @@ export class CalendarTab {
         isActiveStage ? `is-stage-${win?.color || 'reg'}` : '',
         transferWin ? 'is-transfer' : '',
         hasMatch ? 'is-has-match' : '',
+        hasChampEvent ? 'is-champ-event' : '',
+        hasCareerMatch ? 'is-career-star' : '',
         isSelected ? 'is-selected' : '',
         milestone ? 'is-milestone' : '',
       ].filter(Boolean).join(' ');
       const matchHint = dayMatches.map((m) => `${m.blue} vs ${m.red}（${m.round}）`).join(' / ');
       const transferHint = transferWin ? `🔄 ${transferWin.label}（${transferWin.start} ~ ${transferWin.end}，开放跨队转会交易）` : '';
+      const champHint = dayChampEvents.map((ev) => `${champEventMeta[ev.type]?.icon || '⚡'} ${champEventMeta[ev.type]?.label || ev.type}：${ev.nameCn} (${ev.patch})`).join(' / ');
       const titleParts = [
         `${cell.year}年${cell.month}月${cell.day}日`,
+        hasCareerMatch ? '★ 主角战队比赛日' : '',
+        champHint,
         transferHint,
         matchHint ? `LPL 赛程：${matchHint}` : '',
         milestone || '',
-        !matchHint && !milestone && !transferHint && cellStage ? `${cellStage.stage_name} (Patch ${cellStage.patch})` : '',
+        !matchHint && !milestone && !transferHint && !champHint && cellStage ? `${cellStage.stage_name} (Patch ${cellStage.patch})` : '',
       ].filter(Boolean);
       const hasWorlds = dayMatches.some((m) => m.category === 'WORLDS');
       const hasRegional = dayMatches.some((m) => m.category === 'LPL_REGIONAL');
       const hasMsi = dayMatches.some((m) => m.category === 'MSI');
       const hasPo = dayMatches.some((m) => m.category === 'LPL_PO');
-      const dotHtml = hasWorlds
+      const mainDot = hasWorlds
         ? '<i class="mc-syscal-dot is-worlds-dot"></i>'
         : hasRegional
           ? '<i class="mc-syscal-dot is-regional-dot"></i>'
@@ -437,12 +520,33 @@ export class CalendarTab {
                 ? '<i class="mc-syscal-dot is-match-dot"></i>'
                 : transferWin
                   ? '<i class="mc-syscal-dot is-transfer-dot"></i>'
-                  : (milestone ? '<i class="mc-syscal-dot"></i>' : '');
+                  : hasChampEvent
+                    ? '<i class="mc-syscal-dot is-champ-dot"></i>'
+                    : (milestone ? '<i class="mc-syscal-dot"></i>' : '');
+      const dotHtml = hasChampEvent && (hasWorlds || hasRegional || hasMsi || hasPo || hasMatch || transferWin)
+        ? `${mainDot}<i class="mc-syscal-champ-pip" title="${esc(champHint)}"></i>`
+        : mainDot;
       const blockedByCareer = Boolean(careerLockedMin && key < careerLockedMin);
-      return `<button type="button" class="${classes}" data-cal-day="${key}" data-cal-day-stage="${esc(cellStageId)}" ${inRange && !blockedByCareer ? '' : 'disabled'} title="${esc(titleParts.join(' · '))}" aria-pressed="${isSelected}"><span>${cell.day}</span>${dotHtml}</button>`;
+      const cellChampTag = hasChampEvent
+        ? `<span class="mc-syscal-day-tag">${esc(dayChampEvents.slice(0, 1).map((ev) => `${champEventMeta[ev.type]?.icon || ''}${ev.nameCn.split('/')[0].trim().slice(0, 3)}`).join(''))}</span>`
+        : '';
+      const careerStarHtml = hasCareerMatch ? '<span class="mc-syscal-star" title="★ 主角战队比赛日">★</span>' : '';
+      return `<button type="button" class="${classes}" data-cal-day="${key}" data-cal-day-stage="${esc(cellStageId)}" ${inRange && !blockedByCareer ? '' : 'disabled'} title="${esc(titleParts.join(' · '))}" aria-pressed="${isSelected}">${careerStarHtml}<span>${cell.day}</span>${cellChampTag}${dotHtml}</button>`;
     }).join('');
 
     const selectedMatches = matchesByDate.get(this.selectedDate) || [];
+    const selectedChampEvents = getChampionEventsForDate(this.selectedDate);
+    const seasonChampEvents = getChampionEventsForSeason(yearSeason(year));
+    const champStageForDate = (d) => `${yearSeason(Number(d.slice(0, 4)))}_${phaseForMonth(Number(d.slice(5, 7)))}`;
+    const selectedChampHtml = selectedChampEvents.length
+      ? `<div class="mc-cal-champ-card">
+          <div class="mc-cal-champ-title">⚡ 当日英雄版本与赛场变动（上线 / 解禁 / 重做 / 禁用）</div>
+          <div class="mc-cal-champ-list">${selectedChampEvents.map((ev) => {
+            const meta = champEventMeta[ev.type] || { icon: '⚡', label: ev.type, cls: '' };
+            return `<div class="mc-cal-champ-item ${meta.cls}"><span class="mc-cal-champ-badge">${meta.icon} ${esc(meta.label)}</span><b>${esc(ev.nameCn)}</b> <small>Patch ${esc(ev.patch)}</small><span>${esc(ev.note)}</span></div>`;
+          }).join('')}</div>
+        </div>`
+      : '';
     const selectedTransfer = getTransferWindowForDate(this.selectedDate);
     const seasonTransferWindows = TRANSFER_WINDOWS.filter((w) => w.start.startsWith(String(year)));
     const seasonMatches = (this.lplSchedule || [])
@@ -468,6 +572,9 @@ export class CalendarTab {
       const blueR = resolveRoster(m.blue);
       const redR = resolveRoster(m.red);
       const catTag = m.category === 'WORLDS' ? '🏆 世界赛' : m.category === 'LPL_REGIONAL' ? '🔥 冒泡赛' : m.category === 'MSI' ? '🟣 MSI' : m.category === 'LPL_PO' ? '🟠 季后赛' : '🔵 常规赛';
+      const isProtagMatch = isCareerProtagonistMatch(m);
+      const blueIsProtag = isCareerProtagonistTeam(m.blue, mStage, m.date);
+      const redIsProtag = isCareerProtagonistTeam(m.red, mStage, m.date);
       const settled = resultForMatch(m, matchResults?.[m.id]);
       const locked = Boolean(matchResults?.[m.id]?.locked || isCareerLockedMatch(m, careerMode, settled));
       const canPlay = matchPairKey(m) && !m.pending;
@@ -492,8 +599,8 @@ export class CalendarTab {
         ${m.replacedByDraw && !locked && !this.derivedDrawKeys?.has(m.overrideKey) ? `<button type="button" class="mc-tool-btn mc-syscal-reset-btn" data-cal-reset-override="${esc(m.overrideKey)}">↩ 恢复历史对阵</button>` : ''}
       </div>${manualPanel}`;
       return `<div class="mc-syscal-card-wrap"><button type="button" class="mc-syscal-match-card" data-cal-open-match="${esc(m.id)}" ${canPlay && !locked ? '' : 'disabled'}>
-        <div class="mc-syscal-match-meta"><span>${catTag} · ${esc(m.time)} · ${esc(m.format)}${esc(lead)} · ${esc(m.round)}${m.replacedByDraw && !m.pending ? ` <em class="mc-syscal-badge-draw" title="原历史对阵：${esc(m.origBlue)} vs ${esc(m.origRed)}">🎲 抽签已替换</em>` : ''}</span><small>${esc(m.venue || '')}</small></div>
-        <div class="mc-syscal-match-vs"><b class="mc-team-inline">${m.blue ? renderTeamLogo(m.blue, { size: 24 }) : ''}🟦 ${esc(m.blue || '待定')}${blueR.modified ? ' <em>🔄已调阵</em>' : ''}</b> <span>VS</span> <b class="mc-team-inline">${m.red ? renderTeamLogo(m.red, { size: 24 }) : ''}🟥 ${esc(m.red || '待定')}${redR.modified ? ' <em>🔄已调阵</em>' : ''}</b></div>
+        <div class="mc-syscal-match-meta"><span>${catTag}${isProtagMatch ? ' <em class="mc-syscal-career-star-badge">★ 主角出战</em>' : ''} · ${esc(m.time)} · ${esc(m.format)}${esc(lead)} · ${esc(m.round)}${m.replacedByDraw && !m.pending ? ` <em class="mc-syscal-badge-draw" title="原历史对阵：${esc(m.origBlue)} vs ${esc(m.origRed)}">🎲 抽签已替换</em>` : ''}</span><small>${esc(m.venue || '')}</small></div>
+        <div class="mc-syscal-match-vs"><b class="mc-team-inline">${m.blue ? renderTeamLogo(m.blue, { size: 24 }) : ''}🟦 ${blueIsProtag ? '<span class="mc-career-star-inline" title="主角所在战队">★</span> ' : ''}${esc(m.blue || '待定')}${blueR.modified ? ' <em>🔄已调阵</em>' : ''}</b> <span>VS</span> <b class="mc-team-inline">${m.red ? renderTeamLogo(m.red, { size: 24 }) : ''}🟥 ${redIsProtag ? '<span class="mc-career-star-inline" title="主角所在战队">★</span> ' : ''}${esc(m.red || '待定')}${redR.modified ? ' <em>🔄已调阵</em>' : ''}</b></div>
         ${blueR.line || redR.line ? `<div class="mc-syscal-match-rosters"><div>🟦 ${esc(blueR.line)}</div><div>🟥 ${esc(redR.line)}</div></div>` : ''}
         ${canPlay && !locked ? `<span class="mc-syscal-match-cta">📺 查看赛前首发指令 → 抛硬币选边开打 ${esc(m.format)}</span>` : ''}
       </button>${actionStrip}</div>`;
@@ -502,27 +609,67 @@ export class CalendarTab {
     const seasonBtns = seasons.map((season) => `<button type="button" class="mc-cal-pill ${season === stage.season ? 'is-active' : ''}" data-cal-stage="${esc(this.timelineStages.find((item) => item.season === season && item.id.endsWith(phase))?.id)}" aria-pressed="${season === stage.season}">${esc(season)}</button>`).join('');
     const phaseBtns = this.timelineStages.filter((item) => item.season === stage.season).map((item) => `<button type="button" class="mc-syscal-chip ${item.id === stage.id ? 'is-active' : ''}" data-cal-stage="${esc(item.id)}" aria-pressed="${item.id === stage.id}">${esc(phaseLabels[item.id.slice(3)] || item.stage_name)}</button>`).join('');
 
-    const quickJumpDrawer = `<details class="mc-cal-drawer">
-      <summary>🧭 快速定位 ${year} 年重点赛程、转会窗与赛段（${seasonMatches.length} 场）</summary>
-      <div class="mc-cal-drawer-body">
-        <div class="mc-cal-drawer-section">
-          <small class="mc-cal-drawer-label">赛段直达</small>
-          <div class="mc-syscal-quick-dates">${phaseBtns}</div>
+    const importantMatches = seasonMatches.filter((m) => ['LPL_PO', 'MSI', 'LPL_REGIONAL', 'WORLDS'].includes(m.category));
+    const displayMatches = importantMatches.length ? importantMatches : seasonMatches;
+    const careerMatches = careerMode?.enabled ? seasonMatches.filter((m) => isCareerProtagonistMatch(m)) : [];
+    const matchCategoryGroups = [
+      { key: 'WORLDS', label: '🏆 全球总决赛 (WORLDS)', cls: 'is-cat-worlds', items: displayMatches.filter((m) => m.category === 'WORLDS') },
+      { key: 'MSI', label: '🟣 MSI 季中冠军赛', cls: 'is-cat-msi', items: displayMatches.filter((m) => m.category === 'MSI') },
+      { key: 'LPL_REGIONAL', label: '🔥 LPL 世界赛冒泡赛', cls: 'is-cat-regional', items: displayMatches.filter((m) => m.category === 'LPL_REGIONAL') },
+      { key: 'LPL_PO', label: '🟠 LPL 季后赛', cls: 'is-cat-po', items: displayMatches.filter((m) => m.category === 'LPL_PO') },
+      { key: 'LPL_REG', label: '🔵 常规赛赛程', cls: 'is-cat-reg', items: importantMatches.length ? [] : seasonMatches },
+    ].filter((g) => g.items.length > 0);
+    const renderMatchChip = (m, cls = '') => {
+      const star = isCareerProtagonistMatch(m) ? '<span class="mc-career-star-inline" title="主角战队比赛">★</span> ' : '';
+      const starCls = isCareerProtagonistMatch(m) ? 'is-career-star' : '';
+      return `<button type="button" class="mc-syscal-chip ${cls} ${starCls} ${m.date === this.selectedDate ? 'is-active' : ''}" data-cal-day="${esc(m.date)}" data-cal-day-stage="${esc(m.stageId)}" title="${esc(`${m.date} ${m.round}`)}">${star}${esc(m.date)} ${esc(m.blue)} vs ${esc(m.red)}</button>`;
+    };
+    const releaseEvents = seasonChampEvents.filter((ev) => ev.type === 'NEW_RELEASE' || ev.type === 'PRO_UNLOCK');
+    const reworkEvents = seasonChampEvents.filter((ev) => ev.type === 'REWORK');
+    const disabledEvents = seasonChampEvents.filter((ev) => ev.type === 'EVENT_DISABLED');
+    const activeHighlight = ['matches', 'releases', 'reworks', 'disabled'].includes(this.highlightTab) ? this.highlightTab : 'matches';
+    const highlightTabs = [
+      ['matches', `🏆 重要比赛 (${displayMatches.length})`],
+      ['releases', `🆕 英雄上线与解禁 (${releaseEvents.length})`],
+      ['reworks', `🔧 重做英雄 (${reworkEvents.length})`],
+      ['disabled', `🚫 比赛禁用英雄 (${disabledEvents.length})`],
+    ];
+    const renderChampEventChip = (ev) => {
+      const meta = champEventMeta[ev.type] || { icon: '⚡', label: ev.type, cls: '' };
+      const dateRange = ev.endDate ? `${ev.date} ~ ${ev.endDate}` : ev.unlockDate ? `${ev.date} 上线 / ${ev.unlockDate} 解禁` : ev.date;
+      return `<button type="button" class="mc-cal-ht-item ${meta.cls} ${ev.date === this.selectedDate ? 'is-active' : ''}" data-cal-day="${esc(ev.date)}" data-cal-day-stage="${esc(ev.stageId || champStageForDate(ev.date))}" title="${esc(ev.note)}">
+        <span class="mc-cal-champ-badge">${meta.icon} ${esc(meta.label)}</span>
+        <b>${esc(ev.nameCn)}</b>
+        <small>Patch ${esc(ev.patch)} · ${esc(dateRange)}</small>
+        <span class="mc-cal-ht-note">${esc(ev.note)}</span>
+      </button>`;
+    };
+    const bottomHighlightHub = `<section class="mc-cal-bottom-hub" aria-label="${year} 重要比赛与英雄时间轴">
+      <div class="mc-cal-bottom-head">
+        <div class="mc-cal-bottom-tabs" role="tablist" aria-label="重要比赛与英雄标注标签页">
+          ${highlightTabs.map(([id, label]) => `<button type="button" role="tab" class="mc-cal-subtab ${activeHighlight === id ? 'is-active' : ''}" data-cal-highlight-tab="${id}" aria-selected="${activeHighlight === id}">${esc(label)}</button>`).join('')}
         </div>
-        ${seasonTransferWindows.length ? `<div class="mc-cal-drawer-section">
-          <small class="mc-cal-drawer-label">${year} 官方转会窗</small>
-          <div class="mc-syscal-quick-dates">${seasonTransferWindows.map((w) => `<button type="button" class="mc-syscal-chip is-transfer-chip" data-cal-day="${esc(w.start)}" data-cal-day-stage="${esc(w.stageId)}">🟢 ${esc(w.label.replace(/（.*）/, ''))} (${esc(w.start.slice(5))}~${esc(w.end.slice(5))})</button>`).join('')}</div>
-        </div>` : ''}
-        ${seasonMatches.length ? `<div class="mc-cal-drawer-section">
-          <small class="mc-cal-drawer-label">全年焦点赛程</small>
-          <div class="mc-syscal-quick-dates">${seasonMatches.map((m) => `<button type="button" class="mc-syscal-chip ${m.date === this.selectedDate ? 'is-active' : ''}" data-cal-day="${esc(m.date)}" data-cal-day-stage="${esc(m.stageId)}" title="${esc(`${m.date} ${m.round}`)}">${m.category === 'WORLDS' ? '🏆' : m.category === 'LPL_REGIONAL' ? '🔥' : m.category === 'MSI' ? '🟣' : m.category === 'LPL_PO' ? '🟠' : '🔵'} ${esc(m.date.slice(5))} ${esc(m.blue)} vs ${esc(m.red)}</button>`).join('')}</div>
-        </div>` : ''}
+        <div class="mc-syscal-quick-dates">${phaseBtns}</div>
       </div>
-    </details>`;
+      <div class="mc-cal-bottom-panel" data-cal-highlight-panel="matches" ${activeHighlight === 'matches' ? '' : 'hidden'}>
+        ${careerMatches.length ? `<div class="mc-cal-drawer-section mc-cal-cat-box is-cat-career"><small class="mc-cal-drawer-label">★ 主角战队赛程（${esc(careerMode.protagonistIgn || '')}${careerMode.teamTag ? ` · ${esc(careerMode.teamTag)}` : ''}，共 ${careerMatches.length} 场）</small><div class="mc-syscal-quick-dates">${careerMatches.map((m) => renderMatchChip(m, m.category === 'WORLDS' ? 'is-cat-worlds' : m.category === 'MSI' ? 'is-cat-msi' : m.category === 'LPL_REGIONAL' ? 'is-cat-regional' : m.category === 'LPL_PO' ? 'is-cat-po' : 'is-cat-reg')).join('')}</div></div>` : ''}
+        ${seasonTransferWindows.length ? `<div class="mc-cal-drawer-section"><small class="mc-cal-drawer-label">${year} 官方转会窗</small><div class="mc-syscal-quick-dates">${seasonTransferWindows.map((w) => `<button type="button" class="mc-syscal-chip is-transfer-chip" data-cal-day="${esc(w.start)}" data-cal-day-stage="${esc(w.stageId)}">🟢 ${esc(w.label.replace(/（.*）/, ''))} (${esc(w.start)} ~ ${esc(w.end)})</button>`).join('')}</div></div>` : ''}
+        ${matchCategoryGroups.map((g) => `<div class="mc-cal-drawer-section mc-cal-cat-box ${g.cls}"><small class="mc-cal-drawer-label">${esc(g.label)}（${g.items.length} 场）</small><div class="mc-syscal-quick-dates">${g.items.map((m) => renderMatchChip(m, g.cls)).join('')}</div></div>`).join('')}
+      </div>
+      <div class="mc-cal-bottom-panel" data-cal-highlight-panel="releases" ${activeHighlight === 'releases' ? '' : 'hidden'}>
+        <div class="mc-cal-ht-list">${releaseEvents.length ? releaseEvents.map(renderChampEventChip).join('') : `<p class="mc-syscal-empty">${year} 年暂无新英雄上线或解禁记录</p>`}</div>
+      </div>
+      <div class="mc-cal-bottom-panel" data-cal-highlight-panel="reworks" ${activeHighlight === 'reworks' ? '' : 'hidden'}>
+        <div class="mc-cal-ht-list">${reworkEvents.length ? reworkEvents.map(renderChampEventChip).join('') : `<p class="mc-syscal-empty">${year} 年暂无重做英雄记录</p>`}</div>
+      </div>
+      <div class="mc-cal-bottom-panel" data-cal-highlight-panel="disabled" ${activeHighlight === 'disabled' ? '' : 'hidden'}>
+        <div class="mc-cal-ht-list">${disabledEvents.length ? disabledEvents.map(renderChampEventChip).join('') : `<p class="mc-syscal-empty">${year} 年暂无官方比赛禁用英雄记录</p>`}</div>
+      </div>
+    </section>`;
 
     const emptyEventState = `<div class="mc-cal-empty-card">
       <div class="mc-cal-empty-icon">📅</div>
-      <strong>${selM}月${selD}日 暂无焦点正赛</strong>
+      <strong>${selM}月${selD}日 ${selectedChampEvents.length ? '无焦点正赛（见上方英雄时间轴节点）' : '暂无焦点正赛'}</strong>
       <p>${selectedTransfer ? '当日正处于官方转会窗口，可前往战队板块执行跨队交易。' : '点击左侧带圆点标记的日期查看当日赛程与赛前指令。'}</p>
       ${monthMatches.length ? `<div class="mc-cal-month-picks"><small>本月焦点赛程</small><div class="mc-syscal-quick-dates">${monthMatches.map((m) => `<button type="button" class="mc-syscal-chip" data-cal-day="${esc(m.date)}" data-cal-day-stage="${esc(m.stageId)}">${esc(m.date.slice(5))} ${esc(m.blue)} vs ${esc(m.red)}</button>`).join('')}</div></div>` : ''}
     </div>`;
@@ -544,7 +691,7 @@ export class CalendarTab {
         </div>
         <div class="mc-syscal-weekdays">${WEEKDAYS_CN.map((w) => `<span>${w}</span>`).join('')}</div>
         <div class="mc-syscal-grid">${gridHtml}</div>
-        <div class="mc-syscal-legend"><span><i class="mc-syscal-legend-dot is-match"></i>常规赛</span><span><i class="mc-syscal-legend-dot is-po"></i>季后赛</span><span><i class="mc-syscal-legend-dot is-regional"></i>冒泡赛</span><span><i class="mc-syscal-legend-dot is-msi"></i>MSI</span><span><i class="mc-syscal-legend-dot is-worlds"></i>世界赛</span><span><i class="mc-syscal-legend-dot is-transfer"></i>转会期</span></div>
+        <div class="mc-syscal-legend"><span><i class="mc-syscal-legend-dot is-match"></i>常规赛</span><span><i class="mc-syscal-legend-dot is-po"></i>季后赛</span><span><i class="mc-syscal-legend-dot is-regional"></i>冒泡赛</span><span><i class="mc-syscal-legend-dot is-msi"></i>MSI</span><span><i class="mc-syscal-legend-dot is-worlds"></i>世界赛</span><span><i class="mc-syscal-legend-dot is-transfer"></i>转会期</span><span><i class="mc-syscal-legend-dot is-champ"></i>英雄上线/解禁/重做</span><span><i class="mc-syscal-legend-star">★</i>生涯主角战队</span></div>
       </div>
 
       <aside class="mc-cal-events-pane" aria-label="当日日期事件">
@@ -556,6 +703,7 @@ export class CalendarTab {
           <span class="mc-cal-stage-pill">${esc(stage.stage_name)} · Patch ${esc(stage.patch)}</span>
         </div>
         ${selectedMilestone ? `<div class="mc-cal-milestone-pill">🏅 历史里程碑：${esc(selectedMilestone)}</div>` : ''}
+        ${selectedChampHtml}
         ${(() => {
           const playing = selectedMatches.length ? getCurrentAnthem() : null;
           if (!playing) return '';
@@ -566,9 +714,9 @@ export class CalendarTab {
         <div class="mc-cal-event-body">
           ${selectedMatches.length ? `<div class="mc-syscal-match-list">${selectedMatches.map(renderMatchCard).join('')}</div>` : emptyEventState}
         </div>
-        ${quickJumpDrawer}
       </aside>
-    </div>`;
+    </div>
+    ${bottomHighlightHub}`;
   }
 
   getDraft(stage) {
@@ -578,6 +726,26 @@ export class CalendarTab {
 
   // Rebuild derived slots and ranks from the active draw and pair-bound results.
   // Historical scores can seed untouched branches, but are never calendar settlements.
+  setWorldsGroups(stageId, draw, { currentDate, careerMode, matchResults = {} } = {}) {
+    if (!/^S\d+_WORLDS$/.test(stageId) || (draw !== null && !validWorldsGroups(draw))) {
+      throw new Error('需要四个完整且不重复的世界赛分组。');
+    }
+    if (!this.lplSchedule || !this.history) throw new Error('赛程和历史数据载入后才能修改分组。');
+    const rows = this.lplSchedule.filter((row) => row.bracketRef?.stageId === stageId && worldsGroupOf(row));
+    if (!rows.length) throw new Error('没有可应用分组的赛程。');
+    // One group draw feeds all days, standings and the bracket. Do not change only
+    // the future half of a career's group stage and leave two incompatible draws.
+    if (careerMode?.enabled && rows.some((row) => row.date < currentDate
+      || matchResults[row.id]?.locked || isCareerLockedMatch(row, careerMode, matchResults[row.id])
+      || matchResults[row.id]?.winner)) {
+      throw new Error('生涯模式中已有小组赛结算、经过或锁定，不能更改本届世界赛分组。');
+    }
+    const draft = this.getDraft({ id: stageId });
+    draft.appliedGroups = draw === null ? null : structuredClone(draw);
+    draft.forceHistoricalGroups = draw === null;
+    delete draft.fields.mainRanks;
+  }
+
   reconcileSchedule(config) {
     // A partial startup view must never invalidate a saved draw or its results.
     if (!this.lplSchedule || !this.history) return;
@@ -1042,7 +1210,19 @@ export class CalendarTab {
     const championChips = (list) => list.length ? list.map((c) => `${c.icon_url ? `<img src="${esc(c.icon_url)}" alt="" width="23" height="23" loading="lazy" /> ` : ''}${esc(c.name_cn)}`).join(' · ') : '无';
     const info = `<div class="mc-hub-card mc-meta-card"><h3>⚡ ${esc(stage.stage_name)} · 版本生态速查</h3><p class="mc-meta-lead">Patch ${esc(stage.patch)} · ${esc(stage.draft_rule)} ｜ ${esc(stage.landmark_notes)}</p>
       <p><b>赛事禁用：</b>${championChips(champions.filter((c) => c.status === 'EVENT_DISABLED'))}</p><p><b>版本 T0+：</b>${championChips(champions.filter((c) => c.best_tier === 'T0+'))}</p>
-      <div class="mc-meta-roles">${Object.entries(roles).map(([role, label]) => `<div><b>${label}</b><span>${championChips(['T0+', 'T0', 'T1', 'T2'].flatMap((tier) => champions.filter((c) => c.role_tiers?.[role] === tier)).slice(0, 5))}</span></div>`).join('')}</div></div>`;
+      <div class="mc-meta-roles">${Object.entries(roles).map(([role, label]) => `<div><b>${label}</b><span>${championChips(['T0+', 'T0', 'T1', 'T2'].flatMap((tier) => champions.filter((c) => c.role_tiers?.[role] === tier)).slice(0, 5))}</span></div>`).join('')}</div>
+      ${(() => {
+        const sEvents = getChampionEventsForSeason(stage.season);
+        if (!sEvents.length) return '';
+        const newList = sEvents.filter((e) => e.type === 'NEW_RELEASE');
+        const reworkList = sEvents.filter((e) => e.type === 'REWORK');
+        const disList = sEvents.filter((e) => e.type === 'EVENT_DISABLED');
+        return `<div class="mc-cal-champ-timeline-summary">
+          <p><b>🆕 ${esc(stage.season)} 新英雄上线与解禁：</b>${newList.map((e) => `${esc(e.nameCn)}（上线 ${esc(e.date.slice(5))} / 解禁 ${esc((e.unlockDate || e.date).slice(5))}）`).join(' · ')}</p>
+          <p><b>🔧 ${esc(stage.season)} 重做英雄：</b>${reworkList.length ? reworkList.map((e) => `${esc(e.nameCn)}（${esc(e.patch)} · ${esc(e.date.slice(5))}）`).join(' · ') : '无'}</p>
+          <p><b>🚫 ${esc(stage.season)} 官方赛事禁用：</b>${disList.length ? disList.map((e) => `${esc(e.nameCn)}（${esc(e.patch)} · ${esc(e.date.slice(5))}~${esc((e.endDate || e.date).slice(5))}）`).join(' · ') : '无'}</p>
+        </div>`;
+      })()}</div>`;
     const hist = this.history || {};
     const calHtml = this.renderSystemCalendar(stage, teamOverrides, currentDate, drawOverrides, matchResults, careerMode);
     const effectiveDate = currentDate || this.selectedDate || '';
@@ -1090,8 +1270,8 @@ export class CalendarTab {
       : structured
         ? Object.entries(structured).map(([key, order]) => `<div><strong>${keys[key]}</strong><ol>${order.map((name) => `<li>${esc(name)}</li>`).join('')}</ol></div>`).join('')
         : `<p>没有已核对的排名表；下列只是本赛段档案，不代表排名。</p><p>${esc(fallback.join(' · '))}</p>`;
-    return `<div class="mc-hub-card"><h3>${hasFullSchedule ? '📊 LPL 常规赛实时积分榜' : 'LPL 历史常规赛'}</h3><p><small>${esc(cutlineNote)}</small></p>${standingsHtml}
-      ${pick('Blue', '蓝方')} ${pick('Red', '红方')} ${action('regular-pair', '载入选中对阵')} ${draft.error ? `<p role="alert">${esc(draft.error)}</p>` : ''}</div>`;
+    return `<div class="mc-hub-card mc-draw-stage-card"><div class="mc-draw-hero is-reg"><div><h3>${hasFullSchedule ? '📊 LPL 常规赛实时积分榜' : 'LPL 历史常规赛'}</h3><p>${esc(cutlineNote)}</p></div><span class="mc-draw-hero-pill">${esc(stage.season)} · Patch ${esc(stage.patch)}</span></div>${standingsHtml}
+      <div class="mc-draw-vs-bar">${pick('Blue', '🟦 蓝方')}<span class="mc-draw-vs-badge">VS</span>${pick('Red', '🟥 红方')}${action('regular-pair', '⚔️ 载入选中对阵')}</div>${draft.error ? `<p role="alert" class="mc-draw-alert">${esc(draft.error)}</p>` : ''}</div>`;
   }
 
   playoffInput(stage, draft, hist, key) {
@@ -1132,16 +1312,35 @@ export class CalendarTab {
       : stage.season === 'S9'
         ? 'S9 真实赛制：常规赛总榜前 8 晋级双阶梯季后赛（取消 1:0 让分）；选择晋级胜者可实时联动积分榜、MSI 与冒泡赛。'
         : `${stage.season} 真实赛制：${stage.season === 'S8' ? '东/西部' : 'A/B 组'}各前 4 名交叉冒泡（首轮第 3 名自带 1:0 让分）；选择晋级胜者可实时联动积分榜、MSI 与冒泡赛。`;
-    return `<div class="mc-hub-card"><h3>季后赛对阵树</h3><p><small>${esc(playoffRuleHint)}</small></p><label>赛区<select class="mc-select" data-cal-field="league"><option>LPL</option><option${useLck ? ' selected' : ''}>LCK</option></select></label>
-      ${Object.entries(labels).map(([key, label]) => textarea(key, label, this.playoffInput(stage, draft, hist, key), '战队简称，用空格隔开')).join('')}
-      ${action('playoffs', '生成对阵树')} ${error('playoffs')}${draft.bracket ? renderMatches(bracketMatches(draft.bracket), draft.winners, true, useLck ? null : draft.projectedEntries) : ''}</div>
-      ${summer ? `<div class="mc-hub-card"><h3>🔥 世界赛资格与冒泡赛 · LPL（可实时改写日历冒泡赛）</h3><p>按真实积分规则结算二号种子与冒泡赛顺位；修改名次或选择冒泡赛晋级胜者将自动同步到世界赛前的日历赛程。</p>
-      ${textarea('springPlaces', '春季最终名次', draft.fields.springPlaces ?? showPlaces(seasonPlaces.spring), 'RNG:1 EDG:2')}
-      ${textarea('summerPlaces', '夏季最终名次', draft.fields.summerPlaces ?? showPlaces(seasonPlaces.summer), 'EDG:1 RNG:2')}
-      ${action('qualification', '计算积分并同步日历冒泡赛')} ${error('qualification')}
-      ${draft.qualification ? `<p>一号种子 <b>${esc(draft.qualification.seed1.teamId)}</b> · 二号种子 <b>${esc(draft.qualification.seed2.teamId)}</b>（总积分 ${draft.qualification.seed2.points.totalPoints}）</p>
-        <ol>${draft.qualification.fullPointStandings.map((team) => `<li>${esc(team.teamId)}：春 ${team.springPoints} ＋ 夏 ${team.summerPoints} ＝ ${team.totalPoints}</li>`).join('')}</ol>
-        ${renderMatches(bracketMatches(draft.qualification.gauntletBracket), draft.winners, true, draft.projectedEntries)}` : ''}</div>` : ''}`;
+    return `<div class="mc-hub-card mc-draw-stage-card">
+      <div class="mc-draw-hero is-po">
+        <div><h3>🏆 ${esc(stage.season)} ${summer ? '夏季' : '春季'}季后赛对阵树</h3><p>${esc(playoffRuleHint)}</p></div>
+        <label class="mc-draw-league-switch"><span>赛区</span><select class="mc-select" data-cal-field="league"><option>LPL</option><option${useLck ? ' selected' : ''}>LCK</option></select></label>
+      </div>
+      <details class="mc-draw-config-fold"><summary>⚙️ 编辑常规赛晋级顺位（自动同步日历积分，展开可手动微调）</summary>
+        <div class="mc-draw-form-grid">${Object.entries(labels).map(([key, label]) => textarea(key, label, this.playoffInput(stage, draft, hist, key), '战队简称，用空格隔开')).join('')}</div>
+        <div class="mc-draw-action-bar">${action('playoffs', '⚡ 生成对阵树')}</div>
+      </details>
+      ${error('playoffs')}${draft.bracket ? renderMatches(bracketMatches(draft.bracket), draft.winners, true, useLck ? null : draft.projectedEntries) : ''}</div>
+      ${summer ? `<div class="mc-hub-card mc-draw-stage-card">
+      <div class="mc-draw-hero is-regional">
+        <div><h3>🔥 世界赛资格与冒泡赛 · LPL（可实时改写日历冒泡赛）</h3><p>按真实积分规则结算二号种子与冒泡赛顺位；修改名次或选择冒泡赛晋级胜者将自动同步到世界赛前的日历赛程。</p></div>
+        <span class="mc-draw-hero-pill">${esc(stage.season)} 资格赛</span>
+      </div>
+      ${draft.qualification ? `<div class="mc-draw-seed-strip">
+        <div class="mc-draw-seed-badge is-seed-1"><span class="mc-draw-seed-num">🥇 一号种子</span>${renderTeamLogo(draft.qualification.seed1.teamId, { size: 24 })}<b>${esc(draft.qualification.seed1.teamId)}</b><small>夏季冠军</small></div>
+        <div class="mc-draw-seed-badge is-seed-2"><span class="mc-draw-seed-num">🥈 二号种子</span>${renderTeamLogo(draft.qualification.seed2.teamId, { size: 24 })}<b>${esc(draft.qualification.seed2.teamId)}</b><small>总积分 ${draft.qualification.seed2.points.totalPoints}</small></div>
+      </div>
+      <div class="mc-draw-points-chips">${draft.qualification.fullPointStandings.map((team, idx) => `<span class="mc-draw-point-chip ${idx < 2 ? 'is-top' : ''}"><em>#${idx + 1}</em>${renderTeamLogo(team.teamId, { size: 18 })}<b>${esc(team.teamId)}</b><small>春${team.springPoints}+夏${team.summerPoints}=${team.totalPoints}</small></span>`).join('')}</div>` : ''}
+      <details class="mc-draw-config-fold"><summary>⚙️ 手动覆盖春夏最终名次</summary>
+        <div class="mc-draw-form-grid">
+          ${textarea('springPlaces', '春季最终名次', draft.fields.springPlaces ?? showPlaces(seasonPlaces.spring), 'RNG:1 EDG:2')}
+          ${textarea('summerPlaces', '夏季最终名次', draft.fields.summerPlaces ?? showPlaces(seasonPlaces.summer), 'EDG:1 RNG:2')}
+        </div>
+        <div class="mc-draw-action-bar">${action('qualification', '🔥 计算积分并同步日历冒泡赛')}</div>
+      </details>
+      ${error('qualification')}
+      ${draft.qualification ? renderMatches(bracketMatches(draft.qualification.gauntletBracket), draft.winners, true, draft.projectedEntries) : ''}</div>` : ''}`;
   }
 
   renderMSI(stage, draft, hist) {
@@ -1156,12 +1355,25 @@ export class CalendarTab {
         const standings = teamEntries(entered);
         if (standings.length !== 6) throw new Error('MSI 需要恰好 6 支战队');
         const board = classifyMSIKnockoutAndPool1(stage.season, standings, canChoose ? standings[Number(choice) - 1]?.teamId : null);
-        result = `<ol>${standings.map((team) => `<li>${esc(team.teamId)} (${esc(team.region)})</li>`).join('')}</ol><p>世界赛 Pool 1 资格：${esc(board.worldsPool1Regions.join(' · '))}</p>${renderMatches(bracketMatches(board), draft.winners, true, draft.projectedEntries)}`;
+        result = `<div class="mc-draw-msi-standings">${standings.map((team, idx) => `<div class="mc-draw-point-chip ${idx < 4 ? 'is-top' : ''}"><em>#${idx + 1}</em>${renderTeamLogo(team.teamId, { size: 20 })}<b>${esc(team.teamId)}</b><span class="mc-draw-region-pill is-reg-${esc(String(team.region || '').toLowerCase())}">${esc(team.region)}</span></div>`).join('')}</div>
+          <div class="mc-draw-pool1-bar"><span>🏆 世界赛 Pool 1 资格：</span>${board.worldsPool1Regions.map((reg) => `<span class="mc-draw-region-pill is-reg-${esc(String(reg || '').toLowerCase())}">${esc(reg)}</span>`).join('')}</div>
+          ${renderMatches(bracketMatches(board), draft.winners, true, draft.projectedEntries)}`;
       } catch (e) { error = e.message; }
     }
-    return `<div class="mc-hub-card"><h3>MSI 小组赛与半决赛</h3>${springChamp ? `<p><small>🏆 LPL 默认参赛战队：<strong>春季赛冠军 ${esc(springChamp)}</strong>（在春季季后赛修改冠军后此处自动同步）</small></p>` : ''}${textarea('msi', '正赛 1–6 名（赛区:战队）', entered, 'LPL:RNG NA:CLG …')}
-      ${canChoose ? `<label>小组第一挑对手<select class="mc-select" data-cal-field="msiChoice"><option value="3"${choice === '3' ? ' selected' : ''}>第 3 名</option><option value="4"${choice === '4' ? ' selected' : ''}>第 4 名</option></select></label>` : '<p>固定对阵：1 vs 4，2 vs 3。</p>'}
-      ${action('msi', '更新半决赛')} ${error ? `<p role="alert">${esc(error)}</p>` : ''}${result}</div>`;
+    return `<div class="mc-hub-card mc-draw-stage-card">
+      <div class="mc-draw-hero is-msi">
+        <div><h3>🟣 ${esc(stage.season)} MSI 季中冠军赛 · 小组赛与半决赛</h3>
+        ${springChamp ? `<p>🏆 LPL 默认参赛战队：<strong>春季赛冠军 ${esc(springChamp)}</strong>（在春季季后赛修改冠军后此处自动同步）</p>` : '<p>六大赛区春冠双循环 BO1 决出四强与世界赛 Pool 1 席位。</p>'}</div>
+        ${springChamp ? `<div class="mc-draw-seed-badge is-seed-1">${renderTeamLogo(springChamp, { size: 24 })}<b>${esc(springChamp)}</b><small>LPL 代表</small></div>` : ''}
+      </div>
+      <div class="mc-draw-msi-controls">
+        ${canChoose ? `<label class="mc-draw-league-switch"><span>小组第一挑对手</span><select class="mc-select" data-cal-field="msiChoice"><option value="3"${choice === '3' ? ' selected' : ''}>第 3 名</option><option value="4"${choice === '4' ? ' selected' : ''}>第 4 名</option></select></label>` : '<span class="mc-draw-rule-chip">固定对阵：1 vs 4 · 2 vs 3</span>'}
+        ${action('msi', '⚡ 更新半决赛')}
+      </div>
+      <details class="mc-draw-config-fold"><summary>⚙️ 编辑 MSI 正赛 1–6 名顺位（赛区:战队）</summary>
+        ${textarea('msi', '正赛 1–6 名（赛区:战队）', entered, 'LPL:RNG NA:CLG …')}
+      </details>
+      ${error ? `<p role="alert" class="mc-draw-alert">${esc(error)}</p>` : ''}${result}</div>`;
   }
 
   renderWorlds(stage, draft, hist) {
@@ -1188,38 +1400,61 @@ export class CalendarTab {
       ? ['A', 'B', 'C', 'D'].map((g) => `${g} ${(gs.advancers[g] || []).join(' ')}`).join('\n')
       : '';
     const standingsHtml = gs
-      ? `<div class="mc-worlds-live-groups"><small>📊 当前日历小组赛实时积分（${draft.appliedGroups ? '手动写入抽签分组' : (!draft.forceHistoricalGroups && draft.autoDrawnGroups ? '已检测到新种子 · 自动随机分组' : '默认历史真实分组')}）：</small><ul>${['A', 'B', 'C', 'D'].map((g) => `<li><b>${g} 组</b>：${(gs.groups[g] || []).map((r, idx) => `${idx < 2 ? `<strong>${esc(r.teamId)}</strong>` : esc(r.teamId)}(${r.wins}-${r.losses})`).join(' · ')}</li>`).join('')}</ul></div>`
+      ? `<div class="mc-worlds-live-groups"><div class="mc-draw-subhead"><span>📊 当前日历小组赛实时积分</span><span class="mc-draw-status-pill">${draft.appliedGroups ? '手动写入抽签分组' : (!draft.forceHistoricalGroups && draft.autoDrawnGroups ? '已检测到新种子 · 自动随机分组' : '默认历史真实分组')}</span></div>
+        <div class="mc-draw-live-grid">${['A', 'B', 'C', 'D'].map((g) => `<div class="mc-draw-live-group"><div class="mc-draw-live-ghead"><b>${g} 组</b><small>前二出线</small></div>${(gs.groups[g] || []).map((r, idx) => `<div class="mc-draw-live-row ${idx < 2 ? 'is-advancing' : ''}"><span>${idx + 1}</span>${renderTeamLogo(r.teamId, { size: 18 })}<b class="mc-draw-live-team">${esc(r.teamId)}</b><em>${r.wins}-${r.losses}</em></div>`).join('')}</div>`).join('')}</div></div>`
       : '';
-    return `<div class="mc-hub-card"><h3>🎲 阶段一：世界赛小组赛分组抽签（写入日历小组赛）</h3>
-      ${liveLplSeeds.length === 3 ? `<p><small>🏆 LPL 出征种子：<strong>#1 ${esc(liveLplSeeds[0])} · #2 ${esc(liveLplSeeds[1])} · #3 ${esc(liveLplSeeds[2])}</strong>（由夏季季后赛与冒泡赛自动同步）</small></p>` : ''}
-      <p>小组赛分组与淘汰赛抽签完全解耦：确认三号种子后，可沿用真实分组或摇签生成新分组并一键写入日历 48 场小组赛 BO1。</p>
-      <label>确定性抽签种子<input class="mc-input" type="number" min="0" step="1" data-cal-field="seed" value="${esc(value('seed', '20181103'))}"></label>
-      <details><summary>按赛区种子计算分池</summary>${textarea('regional', '每行 赛区=战队（按种子顺序）', value('regional', showSeeds(effectiveRegional)), 'LPL=EDG RNG IM')}
-      ${action('classify', '按赛区种子分池')} ${error('classify')}</details>
-      ${stage.season !== 'S6' ? `<details><summary>入围赛 12 队分池与突围对阵</summary>
-        ${[0, 1, 2].map((index) => poolPanel(`入围池 ${index + 1}（赛区:战队）`, `in${index}`, playin[index])).join('')}
-        ${action('playin', '摇签 · 入围赛分组')}${error('playin')}${groupsPanel(draft.playInGroups)}
-        ${textarea('playinRanks', '入围赛各组前二，每行 组别 头名 次名', value('playinRanks', ''), 'A G2 EDG')}
-        ${action('playin-ko', '抽突围赛 BO5')}${error('playin-ko')}${draft.playInPairs ? renderMatches(draft.playInPairs) : ''}</details>` : '<p>S6 没有入围赛，16 支战队直接进入正赛三池。</p>'}
-      ${[0, 1, 2].map((index) => poolPanel(`正赛 Pool ${index + 1}${index === 2 && stage.season !== 'S6' ? '（入围晋级四队）' : ''}（赛区:战队）`, `main${index}`, pools[index] || (index === 2 ? defaults.main?.[2] : []))).join('')}
-      ${action('main', '一键摇签 · 16 强分组')} ${action('step', '逐球演示下一抽')} ${draft.worldMain?.groups ? action('apply-worlds-groups', '📅 将分组写入日历小组赛') : ''} ${(draft.appliedGroups || (!draft.forceHistoricalGroups && draft.autoDrawnGroups)) ? action('reset-worlds-groups', '↩ 恢复历史分组') : ''}${error('main')}${groupsPanel(draft.shownGroups || draft.worldMain?.groups)}
-      ${log.length ? `<ol>${log.slice(0, draft.shownGroups ? draft.step : log.length).map((entry) => `<li>${esc(entry.teamId)} → ${esc(entry.assignedGroup)}${entry.skippedGroups.length ? ` · <strong>${entry.skippedGroups.map((skip) => `${esc(skip.group)}：${esc(skip.reason)}`).join('／')}</strong>` : ''}</li>`).join('')}</ol>` : ''}
-      ${standingsHtml}</div>
-      <div class="mc-hub-card"><h3>⚔️ 阶段二：世界赛淘汰赛八强抽签（小组赛完赛自动导入 · 确认后启动）</h3>
+    const pct = gs && gs.totalMatches ? Math.round((gs.settledMatches / gs.totalMatches) * 100) : 0;
+    return `<div class="mc-hub-card mc-draw-stage-card">
+      <div class="mc-draw-hero is-worlds">
+        <div><h3>🎲 阶段一：${esc(stage.season)} 全球总决赛小组赛分组抽签</h3><p>确认三号种子后，可沿用真实分组或摇签生成新分组并一键写入日历 48 场小组赛 BO1。</p></div>
+        <label class="mc-draw-seed-input"><span>抽签种子</span><input class="mc-input" type="number" min="0" step="1" data-cal-field="seed" value="${esc(value('seed', '20181103'))}"></label>
+      </div>
+      ${liveLplSeeds.length === 3 ? `<div class="mc-draw-seed-strip">
+        <div class="mc-draw-seed-badge is-seed-1"><span class="mc-draw-seed-num">#1 一号种子</span>${renderTeamLogo(liveLplSeeds[0], { size: 22 })}<b>${esc(liveLplSeeds[0])}</b></div>
+        <div class="mc-draw-seed-badge is-seed-2"><span class="mc-draw-seed-num">#2 二号种子</span>${renderTeamLogo(liveLplSeeds[1], { size: 22 })}<b>${esc(liveLplSeeds[1])}</b></div>
+        <div class="mc-draw-seed-badge is-seed-3"><span class="mc-draw-seed-num">#3 三号种子</span>${renderTeamLogo(liveLplSeeds[2], { size: 22 })}<b>${esc(liveLplSeeds[2])}</b></div>
+      </div>` : ''}
+      <div class="mc-draw-pool-grid">${[0, 1, 2].map((index) => poolPanel(`正赛 Pool ${index + 1}${index === 2 && stage.season !== 'S6' ? '（入围晋级四队）' : ''}（赛区:战队）`, `main${index}`, pools[index] || (index === 2 ? defaults.main?.[2] : []))).join('')}</div>
+      <div class="mc-draw-action-bar">
+        <button type="button" class="mc-tool-btn is-primary-draw" data-cal-action="main">🎲 一键摇签 · 16 强分组</button>
+        ${action('step', '🎱 逐球演示下一抽')}
+        ${draft.worldMain?.groups ? '<button type="button" class="mc-tool-btn is-pick-ready" data-cal-action="apply-worlds-groups">📅 将分组写入日历小组赛</button>' : ''}
+        ${(draft.appliedGroups || (!draft.forceHistoricalGroups && draft.autoDrawnGroups)) ? action('reset-worlds-groups', '↩ 恢复历史分组') : ''}
+      </div>
+      ${error('main')}${error('worlds-groups')}
+      ${groupsPanel(draft.shownGroups || draft.worldMain?.groups)}
+      ${log.length ? `<div class="mc-draw-log-box"><small>🎱 抽签轨迹（防死锁与同赛区规避记录）</small><ol class="mc-draw-log">${log.slice(0, draft.shownGroups ? draft.step : log.length).map((entry) => `<li><b>${esc(entry.teamId)}</b> → <em>${esc(entry.assignedGroup)} 组</em>${entry.skippedGroups.length ? ` · <strong>${entry.skippedGroups.map((skip) => `${esc(skip.group)}：${esc(skip.reason)}`).join('／')}</strong>` : ''}</li>`).join('')}</ol></div>` : ''}
+      ${standingsHtml}
+      <div class="mc-draw-folds">
+        <details class="mc-draw-config-fold"><summary>🌐 按赛区种子重新计算分池</summary>${textarea('regional', '每行 赛区=战队（按种子顺序）', value('regional', showSeeds(effectiveRegional)), 'LPL=EDG RNG IM')}
+          <div class="mc-draw-action-bar">${action('classify', '按赛区种子分池')}</div>${error('classify')}</details>
+        ${stage.season !== 'S6' ? `<details class="mc-draw-config-fold"><summary>🛫 入围赛 12 队分池与突围对阵</summary>
+          <div class="mc-draw-pool-grid">${[0, 1, 2].map((index) => poolPanel(`入围池 ${index + 1}（赛区:战队）`, `in${index}`, playin[index])).join('')}</div>
+          <div class="mc-draw-action-bar">${action('playin', '摇签 · 入围赛分组')}</div>${error('playin')}${groupsPanel(draft.playInGroups)}
+          ${textarea('playinRanks', '入围赛各组前二，每行 组别 头名 次名', value('playinRanks', ''), 'A G2 EDG')}
+          <div class="mc-draw-action-bar">${action('playin-ko', '抽突围赛 BO5')}</div>${error('playin-ko')}${draft.playInPairs ? renderMatches(draft.playInPairs) : ''}</details>` : '<p class="mc-draw-muted-note">ℹ️ S6 赛季没有入围赛，16 支战队直接进入正赛三池。</p>'}
+      </div></div>
+      <div class="mc-hub-card mc-draw-stage-card">
+      <div class="mc-draw-hero is-knockout">
+        <div><h3>⚔️ 阶段二：世界赛淘汰赛八强抽签</h3><p>小组赛完赛后自动导入 8 强名额，确认后启动「同组上下半区分离」抽签。</p></div>
+        ${gs ? `<span class="mc-draw-hero-pill">${gs.settledMatches} / ${gs.totalMatches} 场 (${pct}%)</span>` : ''}
+      </div>
       ${gs ? (gs.isComplete
-        ? `<p>✅ 小组赛已全部完赛（${gs.settledMatches}/${gs.totalMatches} 场），8 强名额已自动导入（无需手填）：</p>
-          <ul>${gs.advancersList.map((item) => `<li><b>${item.group} 组</b>：#1 <strong>${esc(item.first.teamId)}</strong> · #2 <strong>${esc(item.second.teamId)}</strong></li>`).join('')}</ul>
-          <p><small>${draft.knockoutConfirmed ? '🎯 已确认 8 强名额并写入日历淘汰赛（仅更新 QF1–FINAL，不改动小组赛）。' : '请确认以上 8 强名额后点击下方按钮启动八强同组半区分离抽签；确认前日历保持默认历史淘汰赛赛程。'}</small></p>
-          ${action('confirm-worlds-ko', draft.knockoutConfirmed ? '🎲 重新抽签八强（保持同组半区分离）' : '✅ 确认 8 强名额并启动八强抽签')} ${draft.knockoutConfirmed ? action('reset-worlds-ko', '↩ 恢复历史淘汰赛') : ''}${error('confirm-worlds-ko')}
+        ? `<div class="mc-draw-progress"><div class="mc-draw-progress-bar" style="width:100%"></div></div>
+          <p class="mc-draw-ok-lead">✅ 小组赛已全部完赛（${gs.settledMatches}/${gs.totalMatches} 场），8 强名额已自动导入（无需手填）：</p>
+          <div class="mc-draw-advancers-grid">${gs.advancersList.map((item) => `<div class="mc-draw-adv-card"><span class="mc-draw-group-badge">${item.group}</span><div class="mc-draw-adv-pair"><div><small>#1</small>${renderTeamLogo(item.first.teamId, { size: 20 })}<strong>${esc(item.first.teamId)}</strong></div><div><small>#2</small>${renderTeamLogo(item.second.teamId, { size: 20 })}<strong>${esc(item.second.teamId)}</strong></div></div></div>`).join('')}</div>
+          <p class="mc-draw-muted-note">${draft.knockoutConfirmed ? '🎯 已确认 8 强名额并写入日历淘汰赛（仅更新 QF1–FINAL，不改动小组赛）。' : '请确认以上 8 强名额后点击下方按钮启动八强同组半区分离抽签；确认前日历保持默认历史淘汰赛赛程。'}</p>
+          <div class="mc-draw-action-bar"><button type="button" class="mc-tool-btn is-primary-draw" data-cal-action="confirm-worlds-ko">${draft.knockoutConfirmed ? '🎲 重新抽签八强（保持同组半区分离）' : '✅ 确认 8 强名额并启动八强抽签'}</button>${draft.knockoutConfirmed ? action('reset-worlds-ko', '↩ 恢复历史淘汰赛') : ''}</div>${error('confirm-worlds-ko')}
           ${draft.knockoutConfirmed && draft.quarters ? renderMatches(bracketMatches(draft.quarters), draft.winners, true, draft.projectedEntries) : ''}`
-        : `<p>⏳ 小组赛进行中（已完赛 <strong>${gs.settledMatches} / ${gs.totalMatches}</strong> 场），需全部完赛并确定完整 8 强名额后才可启动淘汰赛抽签；当前日历展示默认历史淘汰赛赛程。</p>
-          <button type="button" class="mc-tool-btn" disabled>⏳ 等待小组赛完赛锁定 8 强名额</button>`)
+        : `<div class="mc-draw-progress"><div class="mc-draw-progress-bar" style="width:${pct}%"></div></div>
+          <p class="mc-draw-wait-lead">⏳ 小组赛进行中（已完赛 <strong>${gs.settledMatches} / ${gs.totalMatches}</strong> 场），需全部完赛并确定完整 8 强名额后才可启动淘汰赛抽签；当前日历展示默认历史淘汰赛赛程。</p>
+          <div class="mc-draw-action-bar"><button type="button" class="mc-tool-btn" disabled>⏳ 等待小组赛完赛锁定 8 强名额</button></div>`)
         : `<p>该赛季尚未录入完整小组赛赛程，可手动填写各组前二执行八强抽签。</p>
           ${textarea('mainRanks', '正赛各组前二，每行 组别 头名 次名', value('mainRanks', defaultMainRanks), 'A ROX ANX')}
-          ${action('quarters', '摇签 · 八强同组半区分离')}${error('quarters')}${draft.quarters ? renderMatches(bracketMatches(draft.quarters), draft.winners, true, draft.projectedEntries) : ''}`}</div>`;
+          <div class="mc-draw-action-bar">${action('quarters', '摇签 · 八强同组半区分离')}</div>${error('quarters')}${draft.quarters ? renderMatches(bracketMatches(draft.quarters), draft.winners, true, draft.projectedEntries) : ''}`}</div>`;
   }
 
-  bind(root, { onStage, onDate, onGoTeams, onLoadMatch, onOpenMatch, onDrawOverride, onResetDrawOverride, onSkipMatch, onResetMatchResult, onSetBracketBoard, onBracketWinner, onAnthemNext, onAnthemStop, onRefresh }) {
+  bind(root, { onStage, onDate, onGoTeams, onLoadMatch, onOpenMatch, onDrawOverride, onResetDrawOverride, onSkipMatch, onResetMatchResult, onSetBracketBoard, onSetWorldsGroups, onBracketWinner, onAnthemNext, onAnthemStop, onRefresh }) {
     const stage = this.renderedStage;
     if (!stage) return;
     if (!this.history && !this.loadingHistory) {
@@ -1255,6 +1490,19 @@ export class CalendarTab {
       });
       root.querySelectorAll('[data-cal-panel]').forEach((panel) => {
         panel.hidden = panel.dataset.calPanel !== next;
+      });
+    }));
+    root.querySelectorAll('[data-cal-highlight-tab]').forEach((button) => button.addEventListener('click', () => {
+      const next = button.dataset.calHighlightTab;
+      if (!['matches', 'releases', 'reworks', 'disabled'].includes(next) || this.highlightTab === next) return;
+      this.highlightTab = next;
+      root.querySelectorAll('[data-cal-highlight-tab]').forEach((b) => {
+        const isAct = b.dataset.calHighlightTab === next;
+        b.classList.toggle('is-active', isAct);
+        b.setAttribute('aria-selected', String(isAct));
+      });
+      root.querySelectorAll('[data-cal-highlight-panel]').forEach((panel) => {
+        panel.hidden = panel.dataset.calHighlightPanel !== next;
       });
     }));
     root.querySelectorAll('[data-cal-points-view]').forEach((button) => button.addEventListener('click', () => {
@@ -1411,9 +1659,23 @@ export class CalendarTab {
     root.querySelectorAll('[data-cal-action]').forEach((button) => button.addEventListener('click', () => {
       root.querySelectorAll('[data-cal-field]').forEach((field) => { draft.fields[field.dataset.calField] = field.value; });
       const key = button.dataset.calAction;
-      const errorKey = key === 'step' ? 'main' : key;
+      const editsWorldsGroups = key === 'apply-worlds-groups' || key === 'reset-worlds-groups';
+      const errorKey = editsWorldsGroups ? 'worlds-groups' : key === 'step' ? 'main' : key;
       draft.errors ||= {};
       delete draft.errors[errorKey];
+      if (editsWorldsGroups) {
+        try {
+          const draw = key === 'apply-worlds-groups' ? draft.worldMain?.groups : null;
+          if (draw === undefined) throw new Error('请先摇签生成 16 强小组分组');
+          if (!onSetWorldsGroups) throw new Error('当前页面未启用分组写入。');
+          onSetWorldsGroups(stage.id, draw);
+        } catch (error) {
+          draft.errors[errorKey] = error.message;
+        }
+        // The host owns this commit; a rejected command needs a redraw, not a save.
+        onRefresh({ persist: false });
+        return;
+      }
       try {
         if (key === 'regular-pair') {
           const [blue, red] = [read('regBlue'), read('regRed')];
@@ -1478,15 +1740,6 @@ export class CalendarTab {
             draft.shownGroups = Object.fromEntries(groups.map((group) => [group, []]));
             for (const entry of result.drawLog.slice(0, step)) draft.shownGroups[entry.assignedGroup].push(entry);
           }
-        } else if (key === 'apply-worlds-groups') {
-          if (!draft.worldMain?.groups) throw new Error('请先摇签生成 16 强小组分组');
-          draft.appliedGroups = draft.worldMain.groups;
-          draft.forceHistoricalGroups = false;
-          delete draft.fields.mainRanks;
-        } else if (key === 'reset-worlds-groups') {
-          draft.appliedGroups = null;
-          draft.forceHistoricalGroups = true;
-          delete draft.fields.mainRanks;
         } else if (key === 'confirm-worlds-ko' || key === 'reset-worlds-ko') {
           let board = null, signature = null;
           if (key === 'confirm-worlds-ko') {

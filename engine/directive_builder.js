@@ -1,11 +1,119 @@
 /**
  * 酒馆角色卡「赛场 BP 画面正文描写指令」编译器 (Decoupled SillyTavern Narrative Directive Builder)
  * 职责：在可视化下棋 BP 全部落位完成后，输出一段零串台、细节饱满的正文导演指令，
- * 交由酒馆角色卡在主对话中生动描写本局赛场 BP 画面、队内交流、解说惊呼与教练博弈。
+ * 交由酒馆角色卡在主对话中生动描写本局赛场 BP 画面、败局防头铁变阵博弈、生死局新战术巧思、队内交流与解说惊呼。
  */
 
-import { ROLES, ROLE_LABELS_CN } from './bp_board_state.js';
+import { ROLES, ROLE_LABELS_CN, resolveSeriesTacticalBrief } from './bp_board_state.js';
 import { getStageSignatures } from './stage_team_profile.js';
+
+function buildPostLossAndDoOrDieSection(state, formatChampShort) {
+  const sc = state.seriesContext;
+  if (!sc) return '';
+
+  const blueBrief = resolveSeriesTacticalBrief(state, 'BLUE');
+  const redBrief = resolveSeriesTacticalBrief(state, 'RED');
+  const blocks = [];
+
+  const loserSide = blueBrief.isComingOffLoss ? 'BLUE' : redBrief.isComingOffLoss ? 'RED' : null;
+  if (loserSide) {
+    const loserBrief = loserSide === 'BLUE' ? blueBrief : redBrief;
+    const winnerSide = loserSide === 'BLUE' ? 'RED' : 'BLUE';
+    const loserTeam = loserSide === 'BLUE' ? state.blueTeam : state.redTeam;
+    const winnerTeam = winnerSide === 'BLUE' ? state.blueTeam : state.redTeam;
+
+    const fmtLineup = (lineup) => (lineup || [])
+      .map((item) => `${item.roleLabel || ROLE_LABELS_CN[item.role] || item.role}${item.ign ? ` ${item.ign}` : ''}（${item.champName || formatChampShort(item.champId)}）`)
+      .join(' / ');
+
+    const mvp = loserBrief.lastGameMvp;
+    const mvpText = mvp
+      ? `**[${mvp.teamTag || winnerTeam.team_tag}] ${mvp.ign ? `${mvp.ign} · ` : ''}${mvp.champName || formatChampShort(mvp.champId)}**`
+      : '无明确标注';
+    const standouts = loserBrief.enemyStandoutHeroes || [];
+    const standoutText = standouts.length
+      ? standouts.map((h) => `**${h.ign ? `${h.ign}·` : ''}${h.champName || formatChampShort(h.champId)}**`).join('、')
+      : mvpText;
+
+    // 自动核验本局真实棋盘对上局 MVP/亮眼英雄与失利阵容的实际处置（零幻觉对账）
+    const loserBanSet = new Set((state.bans?.[loserSide] || []).filter(Boolean));
+    const winnerBanSet = new Set((state.bans?.[winnerSide] || []).filter(Boolean));
+    const loserPickSet = new Set((state.slots?.[loserSide] || []).map((s) => s.lockedChampId).filter(Boolean));
+    const winnerPickSet = new Set((state.slots?.[winnerSide] || []).map((s) => s.lockedChampId).filter(Boolean));
+
+    const targetAuditNotes = [];
+    const keyThreats = [];
+    if (mvp?.champId) keyThreats.push({ ...mvp, isMvp: true });
+    for (const st of standouts) {
+      if (st.champId && !keyThreats.some((k) => k.champId === st.champId)) {
+        keyThreats.push({ ...st, isMvp: false });
+      }
+    }
+    for (const threat of keyThreats) {
+      const label = `${threat.isMvp ? '上局 MVP ' : '上局亮眼英雄 '}【${threat.champName || formatChampShort(threat.champId)}】`;
+      if (loserBanSet.has(threat.champId)) {
+        targetAuditNotes.push(`${loserTeam.team_tag} 拒绝头铁，在 Ban 位精准按死了 ${label}`);
+      } else if (loserPickSet.has(threat.champId)) {
+        targetAuditNotes.push(`${loserTeam.team_tag} 果断「以抢代 Ban」将 ${label} 抢入己方阵中`);
+      } else if (winnerPickSet.has(threat.champId)) {
+        targetAuditNotes.push(`${winnerTeam.team_tag} 本局再次锁下 ${label}，${loserTeam.team_tag} 选择放给对手并用新阵容正面拆解反制`);
+      } else if (winnerBanSet.has(threat.champId)) {
+        targetAuditNotes.push(`${winnerTeam.team_tag} 主动自 Ban 了 ${label} 防止被反抢针对`);
+      }
+    }
+
+    const prevLoserIds = new Set((loserBrief.ownLastLineup || []).map((x) => x.champId).filter(Boolean));
+    const newPicks = [...loserPickSet].filter((id) => !prevLoserIds.has(id)).map(formatChampShort);
+    const adaptationLine = prevLoserIds.size
+      ? (newPicks.length
+          ? `${loserTeam.team_tag} 本局相比上局主动更换了 **${newPicks.length}** 手英雄（新换入：${newPicks.join('、')}），彻底摒弃头铁照抄败阵`
+          : `${loserTeam.team_tag} 保留上局阵容骨架调整分路与细节博弈`)
+      : '';
+
+    blocks.push(`### 三（附）、 上局赛果复盘与本局「败局变阵 · 防头铁」博弈锚点
+- **当前系列赛局势**：${sc.format}${sc.roundLabel ? ` · ${sc.roundLabel}` : ''} 第 ${sc.currentGame} 局｜大比分：**蓝方 ${state.blueTeam.team_tag} ${sc.scoreBySide?.BLUE ?? 0} : ${sc.scoreBySide?.RED ?? 0} ${state.redTeam.team_tag} 红方**
+- **上局（第 ${loserBrief.lastGame?.gameNumber || sc.currentGame - 1} 局）MVP**：${mvpText}
+- **上局对方（${winnerTeam.team_tag}）完整获胜阵容**：${fmtLineup(loserBrief.enemyLastLineup) || '见前序记录'}
+- **上局败方（${loserTeam.team_tag}）完整失利阵容**：${fmtLineup(loserBrief.ownLastLineup) || '见前序记录'}
+- **上局发挥亮眼英雄**：${standoutText}${loserBrief.reviewNote ? `\n- **上局复盘关键点**：${loserBrief.reviewNote}` : ''}
+- **本局真实防头铁与变阵对账**（正文解说与队内语音必须据此展开，严禁张冠李戴）：
+  ${[...targetAuditNotes, adaptationLine].filter(Boolean).map((line) => `· ${line}；`).join('\n  ') || `· ${loserTeam.team_tag} 围绕上局失利教训重新部署本局禁选重心；`}`);
+  } else if (sc.maxGames > 1) {
+    blocks.push(`### 三（附）、 系列赛实时比分背景
+- **当前场次**：${sc.format}${sc.roundLabel ? ` · ${sc.roundLabel}` : ''} 第 ${sc.currentGame} 局｜当前大比分：**蓝方 ${state.blueTeam.team_tag} ${sc.scoreBySide?.BLUE ?? 0} : ${sc.scoreBySide?.RED ?? 0} ${state.redTeam.team_tag} 红方**`);
+  }
+
+  if (blueBrief.isDoOrDie || redBrief.isDoOrDie) {
+    const isDecider = blueBrief.isDeciderGame || redBrief.isDeciderGame;
+    const doOrDieSides = ['BLUE', 'RED'].filter((s) => (s === 'BLUE' ? blueBrief.isDoOrDie : redBrief.isDoOrDie));
+    const creativeHighlights = doOrDieSides.flatMap((side) => {
+      const team = side === 'BLUE' ? state.blueTeam : state.redTeam;
+      return (state.slots?.[side] || []).map((slot) => {
+        const cid = slot.lockedChampId;
+        const c = cid ? state.stagePool.byId[cid] : null;
+        if (!c) return null;
+        const isSig = Array.isArray(slot.signatures) && slot.signatures.includes(cid);
+        const isPocket = isSig && !['T0+', 'T0'].includes(c.best_tier);
+        const isOffPrimary = c.roles?.[0] && c.roles[0] !== slot.assignedRole;
+        if (isPocket) return `[${team.team_tag}] ${slot.ign} 掏出压箱底本命绝活 **${c.name_cn}**（${c.best_tier} 奇兵亮剑）`;
+        if (isOffPrimary) return `[${team.team_tag}] 将 **${c.name_cn}** 摇摆落位至 **${ROLE_LABELS_CN[slot.assignedRole]}**（${slot.ign} 操刀）打出非常规巧思`;
+        if (isSig) return `[${team.team_tag}] ${slot.ign} 在生死局锁下招牌自信之选 **${c.name_cn}**`;
+        return null;
+      }).filter(Boolean);
+    });
+
+    const doOrDieHeadline = isDecider
+      ? `决胜局战歌响起（${sc.format} 战至 ${sc.scoreBySide?.BLUE ?? 0}:${sc.scoreBySide?.RED ?? 0} 终极一战，一局定乾坤）`
+      : `绝境赛点生死局（${doOrDieSides.map((s) => (s === 'BLUE' ? state.blueTeam.team_tag : state.redTeam.team_tag)).join(' / ')} 退无可退背水一战）`;
+
+    blocks.push(`### 三（特）、 🔥 生死局「搏至无憾」叙事张力与新战术巧思指引
+- **生死战局定调**：${doOrDieHeadline}！
+- **本局亮剑巧思与绝活锚点**：${creativeHighlights.length ? creativeHighlights.join('；') : '果断摒弃保守公式化拖后期阵容，围绕主动节奏与选手自信池破釜沉舟设局'}。
+- **生死局文学渲染要求**：请着重刻画场馆内令人窒息的决胜氛围${isDecider && sc.format === 'BO5' ? '（如 BO5 决胜局战歌余韵与山呼海啸的呐喊）' : ''}、教练与选手在耳麦中“不留遗憾、敢掏新东西拼到底”的决绝沟通，以及解说席看到新战术/新巧思或压箱底绝活亮起时“生死局搏至无憾！”的震撼点评。`);
+  }
+
+  return blocks.length ? `\n${blocks.join('\n\n')}\n` : '';
+}
 
 export function buildTavernBPDirective(state, options = {}) {
   const {
@@ -58,6 +166,8 @@ export function buildTavernBPDirective(state, options = {}) {
     return `- **${ROLE_LABELS_CN[role]}**：[蓝方 ${state.blueTeam.team_tag}] ${bTag} 操刀 **${formatChamp(bSlot.lockedChampId)}**  VS  [红方 ${state.redTeam.team_tag}] ${rTag} 操刀 **${formatChamp(rSlot.lockedChampId)}**`;
   });
 
+  const tacticalSection = buildPostLossAndDoOrDieSection(state, formatChampShort);
+
   const endingInstruction =
     endingMode === 'TRANSITION_TO_GAME_START'
       ? '描写完完整的赛场 BP 博弈、最后 20 秒分路交换揭晓、双方主教练握手离场与现场解说阵容点评后，顺势切入召唤师峡谷载入完成、十人买装出泉水的一级团前夕氛围。'
@@ -68,7 +178,7 @@ export function buildTavernBPDirective(state, options = {}) {
 ### 一、 赛事时间线与版本防串台硬约束
 - **当前赛段**：${stage.currentDate ? `${stage.currentDate} · ` : ''}${stage.stage_name}（比赛版本：Patch ${stage.patch} | 赛制规则：${stage.draft_rule === '6ban' ? 'S6 经典 6-Ban 一阶段蛇形选人' : '两阶段 10-Ban 蛇形选人（二轮红方先禁先选）'}）
 - **版本上下文**：只依据当前补丁、下列禁选记录和英雄当期形态；不沿用实际历史赛事结果。
-- **防串台死命令**：严禁在解说词、队内语音或观众讨论中提及任何晚于 Patch ${stage.patch} 才诞生的新英雄或未实装机制！请准确按照下方标注的【英雄当期形态】描写技能与体系认知。
+- **防串台死命令**：严禁在解说词、队内语音或观众讨论中提及任何晚于 ${stage.currentDate ? `${stage.currentDate}（Patch ${stage.patch}）` : `Patch ${stage.patch}`} 才诞生的新英雄或未实装机制！请准确按照下方标注的【英雄当期形态】描写技能与体系认知。
 
 ### 二、 对阵双方席位与叙事视角
 - ${perspective}
@@ -79,7 +189,7 @@ export function buildTavernBPDirective(state, options = {}) {
 ${stepLines.join('\n')}
 ${swapSummary ? `- **最后 20 秒分路落位揭秘**：${swapSummary}` : ''}
 ${extraContextNote.trim() ? `- **本局额外剧情备注**：${extraContextNote.trim()}` : ''}
-
+${tacticalSection}
 ### 四、 最终锁定五人对位总表
 ${matchupLines.join('\n')}
 

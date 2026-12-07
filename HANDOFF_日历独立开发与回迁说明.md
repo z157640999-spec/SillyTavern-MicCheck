@@ -47,4 +47,5 @@ npm test
    - `hydrateState({ seasonPlaces, bracketWinners, worldsDecisions })` & `exportState() -> { seasonPlaces, bracketWinners }`（世界赛决策通过 `reconcileSchedule(config)` 更新到 `config.calendarWorldsDecisions`）
    - `reconcileSchedule(config)`
    - `render(stage, stagePool, teamOverrides, currentDate, drawOverrides, matchResults, careerMode, dateControlHtml)`
-   - `bind(rootEl, callbacks)` —— 支持回调：`onStage`, `onDate`, `onGoTeams`, `onLoadMatch`, `onOpenMatch`, `onDrawOverride`, `onResetDrawOverride`, `onSetBracketBoard`, `onBracketWinner`, `onSkipMatch`, `onResetMatchResult`, `onAnthemNext`, `onAnthemStop`, `onRefresh`。
+   - `setWorldsGroups(stageId, draw, config)` —— `draw` 为抽签后的四组数据，传 `null` 恢复历史。赛程缺失或生涯小组赛已结算、经过或锁定时拒绝修改。
+   - `bind(rootEl, callbacks)` —— 支持回调：`onStage`, `onDate`, `onGoTeams`, `onLoadMatch`, `onOpenMatch`, `onDrawOverride`, `onResetDrawOverride`, `onSetBracketBoard`, `onSetWorldsGroups`, `onBracketWinner`, `onSkipMatch`, `onResetMatchResult`, `onAnthemNext`, `onAnthemStop`, `onRefresh`。宿主在 `onSetWorldsGroups(stageId, draw)` 中调用校验方法，通过后才提交并重算；组件随后调用 `onRefresh({ persist: false })`，此时只需重绘。

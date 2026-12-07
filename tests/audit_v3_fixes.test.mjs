@@ -240,7 +240,7 @@ test('v3 可视化月历：渲染 42 格真实月历、历史决赛日标记，�
   const html = tab.render(s7Worlds, pool);
   assert.match(html, /class="mc-syscal"/);
   assert.match(html, /2017年10月/);
-  assert.equal((html.match(/class="mc-syscal-day/g) || []).length, 42);
+  assert.equal((html.match(/class="mc-syscal-day(?=[ "])/g) || []).length, 42);
   // 2017-11-04 鸟巢决赛在 2017年10月 6×7 网格末尾可见并带 milestone 标记
   assert.match(html, /data-cal-day="2017-11-04"[^>]*title="[^"]*鸟巢决赛/);
 
@@ -1233,7 +1233,7 @@ test('v3.9.0 自定义主角替补加盟、同位置队内互换、转会世界�
     // 2. 在 2018-03-10 创建自定义主角（中单），默认以当日时间、替补身份加入 S8_RNG_SPRING，并写入世界书锁定至 2018-04-29
     shell.setDate('2018-03-10');
     const cpRes = createCustomProtagonist({
-      presets: worldbookPresets, saved: shell.config, stage: shell.stage, timelineStages,
+      presets: worldbookPresets, saved: shell.config, stage: shell.stage, timelineStages, schedule,
       currentDate: '2018-03-10', teamPresetId: 'S8_RNG_SPRING',
       ign: 'LinChen', role: 'Mid', ovr: 89, residency: 'LPL', signatures: ['Syndra', 'Orianna'], bio: '操作凌厉的青训天才中单',
     });

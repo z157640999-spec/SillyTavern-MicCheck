@@ -1,0 +1,190 @@
+const V2 = 'st_miccheck_v2_config';
+const CAMPAIGN = 'st_miccheck_v3_config';
+const PREFERENCES = 'st_miccheck_v4_preferences';
+const UNREAD = Symbol('unread'); // distinct from a successfully read missing key
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isString = (value) => typeof value === 'string';
+const isBoolean = (value) => typeof value === 'boolean';
+const stringList = (value) => Array.isArray(value) ? value.filter(isString) : undefined;
+const blockedKey = (key) => /^api[-_\s]?key$/i.test(key) || ['__proto__', 'constructor', 'prototype'].includes(key);
+
+function pick(value, fields) {
+  const result = {};
+  if (isObject(value)) {
+    for (const [key, clean] of Object.entries(fields)) {
+      if (!Object.hasOwn(value, key)) continue;
+      const accepted = clean(value[key]);
+      if (accepted !== undefined) result[key] = accepted;
+    }
+  }
+  return result;
+}
+
+const field = (check) => (value) => check(value) ? value : undefined;
+const string = field(isString);
+const boolean = field(isBoolean);
+const number = field(Number.isFinite);
+const shape = (fields) => (value) => {
+  const result = pick(value, fields);
+  return Object.keys(result).length ? result : undefined;
+};
+const channel = shape({ baseUrl: string, model: string, temperature: number });
+const preferenceFields = {
+  controllers: shape({ BLUE: string, RED: string }),
+  showCrossEraPresets: boolean,
+  enableChannelB: boolean,
+  apiChannels: shape({ A: channel, B: channel }),
+  povConfig: shape({ enabled: boolean, side: string, role: string }),
+  seriesFormat: string,
+  pace: number,
+  revealReasoning: boolean,
+  soundEnabled: boolean,
+  bgmEnabled: boolean,
+  enabledBpBgmIds: stringList,
+  customBgmUrl: string,
+  matchDayAnthemEnabled: boolean,
+  enabledAnthems: stringList,
+  customAnthemUrls: (value) => isObject(value)
+    ? Object.fromEntries(Object.entries(value).filter(([key, url]) => !blockedKey(key) && isString(url)))
+    : undefined,
+  nativeCleanMode: boolean,
+  mobileBpMode: boolean,
+};
+
+function readRaw(storage, key) {
+  try {
+    const raw = storage.getItem(key);
+    return typeof raw === 'string' ? raw : raw == null ? null : UNREAD;
+  } catch { return UNREAD; }
+}
+
+function parseObject(raw) {
+  if (typeof raw !== 'string') return null;
+  try {
+    const value = JSON.parse(raw);
+    return isObject(value) ? value : null;
+  } catch { return null; }
+}
+
+/** A sanitized overlay, not a complete config. No reads from V2/V3 and no writes. */
+export function readHubPreferences(storage) {
+  return pick(parseObject(readRaw(storage, PREFERENCES)), preferenceFields);
+}
+
+function stableJson(value, redact = false) {
+  const sorted = new WeakMap();
+  return JSON.stringify(value, (_key, child) => {
+    if (!isObject(child)) return child;
+    if (!sorted.has(child)) {
+      sorted.set(child, Object.fromEntries(Object.keys(child).sort()
+        .filter((key) => !redact || !blockedKey(key))
+        .map((key) => [key, child[key]])));
+    }
+    return sorted.get(child);
+  });
+}
+
+function snapshot(config, isPreferences) {
+  try {
+    if (isPreferences) return stableJson(pick(config, preferenceFields));
+    const keys = Object.keys(config ?? {}).filter((key) => !Object.hasOwn(preferenceFields, key) && !blockedKey(key));
+    return stableJson(Object.fromEntries(keys.map((key) => [key, config[key]])), true);
+  } catch { return UNREAD; }
+}
+
+function hasLegacyPreferences(config) {
+  if (!config) return false;
+  return Object.keys(pick(config, preferenceFields)).length > 0
+    || config.userSide === 'BLUE' || config.userSide === 'RED' || isString(config.povRole)
+    || Boolean(channel(config.api)) || isString(config.api?.mode);
+}
+
+function legacyPreferences(storage, campaignRaw) {
+  if (campaignRaw === UNREAD) return UNREAD;
+  const v3 = parseObject(campaignRaw);
+  if (v3) return hasLegacyPreferences(v3);
+  const v2Raw = readRaw(storage, V2);
+  return v2Raw === UNREAD ? UNREAD : hasLegacyPreferences(parseObject(v2Raw));
+}
+
+function committed(lane, next, raw) {
+  lane.snapshot = next;
+  lane.raw = raw;
+}
+
+function checkWrite(storage, lane, next) {
+  const raw = readRaw(storage, lane.key);
+  if (raw === UNREAD) return 'unavailable';
+  // Compare the entire stored value (not a redacted/projection subset) for convergence.
+  if (raw === next || (raw !== lane.raw && stableJson(parseObject(raw)) === next)) {
+    committed(lane, next, raw);
+    return 'unchanged';
+  }
+  if (lane.raw === UNREAD || lane.snapshot === UNREAD) return 'unavailable';
+  // Do NOT adopt conflicting raw bytes: the in-memory UI is still based on the old snapshot.
+  return raw === lane.raw ? null : 'conflict';
+}
+
+function write(storage, lane, next) {
+  try {
+    storage.setItem(lane.key, next);
+  } catch { return 'unavailable'; }
+  committed(lane, next, next);
+  return 'saved';
+}
+
+function attempt(storage, lane, next) {
+  if (next === UNREAD) return 'unavailable';
+  if (next === lane.snapshot) return 'unchanged';
+  return checkWrite(storage, lane, next) ?? write(storage, lane, next);
+}
+
+/**
+ * Capture baselines from a fully migrated in-memory config and this storage instance.
+ * Checks are synchronous and best-effort: localStorage has no atomic compare-and-set.
+ */
+export function createHubStorage(storage, initialConfig) {
+  const prefs = { key: PREFERENCES, snapshot: snapshot(initialConfig, true), raw: readRaw(storage, PREFERENCES) };
+  const career = { key: CAMPAIGN, snapshot: snapshot(initialConfig, false), raw: readRaw(storage, CAMPAIGN) };
+  let legacy = legacyPreferences(storage, career.raw);
+
+  return {
+    save(config, { preferencesOnly = false } = {}) {
+      const nextPreferences = snapshot(config, true);
+      let preferences = attempt(storage, prefs, nextPreferences);
+      let campaign = 'unchanged';
+      if (!preferencesOnly) {
+        const next = snapshot(config, false);
+        if (next === UNREAD) campaign = 'unavailable';
+        else if (next !== career.snapshot) {
+          campaign = checkWrite(storage, career, next);
+          if (campaign === null && legacy !== false) {
+            // One compatibility exception to clean-lane no writes: before a pure
+            // V3 write masks the legacy settings, seed missing V4 with those settings.
+            const raw = readRaw(storage, PREFERENCES);
+            if (raw === UNREAD) campaign = 'unavailable';
+            else if (raw === null) {
+              if (legacy === UNREAD || prefs.raw === UNREAD || nextPreferences === UNREAD) campaign = 'unavailable';
+              else if (prefs.raw !== null || preferences === 'conflict') campaign = 'conflict';
+              else if (preferences === 'unavailable') campaign = 'unavailable';
+              else {
+                preferences = write(storage, prefs, nextPreferences);
+                if (preferences !== 'saved') campaign = preferences;
+              }
+            } else if (!parseObject(raw)) {
+              // Do not discard the fallback when V4 exists but is unreadable as settings.
+              campaign = preferences === 'conflict' ? 'conflict' : 'unavailable';
+            }
+            if (campaign === null) campaign = checkWrite(storage, career, next);
+          }
+          if (campaign === null) campaign = write(storage, career, next);
+          if (campaign === 'saved' || campaign === 'unchanged') legacy = false;
+        }
+      }
+      const status = ['conflict', 'unavailable', 'saved', 'unchanged']
+        .find((state) => preferences === state || campaign === state);
+      return { status, preferences, campaign };
+    },
+  };
+}

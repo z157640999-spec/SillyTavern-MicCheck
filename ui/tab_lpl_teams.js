@@ -6,6 +6,7 @@ import {
   getNearestTransferWindow,
   getTransferWindowForDate,
   normalizeTeamProfile,
+  removeCustomProtagonist,
   resolveEffectiveTeam,
   swapBenchBetweenTeams,
   swapBenchWithStarter,
@@ -20,6 +21,12 @@ import { renderTeamLogo } from './team_logo.js';
 
 const clone = (value) => structuredClone(value);
 const avg = (team) => Math.round(ROLES.reduce((sum, role) => sum + (team.players[role]?.ovr || 0), 0) / ROLES.length);
+const teamHasProtagonist = (team) => Boolean(
+  team && (
+    ROLES.some((r) => team.players?.[r]?.isCustomProtagonist)
+    || (team.bench || []).some((p) => p?.isCustomProtagonist)
+  ),
+);
 
 export class TeamsTab {
   region = 'ALL';
@@ -293,6 +300,15 @@ export class TeamsTab {
       const current = getCurrentTeam();
       if (!current) return;
       const idx = Number(btn.dataset.benchRemove);
+      const target = current.bench[idx];
+      if (!target) return;
+      if (target.isCustomProtagonist && !this.editSide) {
+        removeCustomProtagonist({ saved, presets: seasonPresets });
+        persist();
+        refresh();
+        notify(`已将自定义主角 ${target.ign} 移出替补席并同步清理主角档案。`);
+        return;
+      }
       const removed = current.bench.splice(idx, 1)[0];
       commitTeamChange(current, removed ? `已将 ${removed.ign} 移出替补席。` : '');
     };
@@ -315,10 +331,19 @@ export class TeamsTab {
     if (reset) reset.onclick = () => {
       const id = reset.dataset.teamReset;
       const fallback = presets.find((p) => p.preset_id === id);
+      const ownsProtagonist = Boolean(
+        saved.customProtagonist
+        && (
+          saved.customProtagonist.teamPresetId === id
+          || saved.customProtagonist.affectedPresetIds?.includes(id)
+          || teamHasProtagonist(saved.teamOverrides?.[id])
+        ),
+      );
+      if (ownsProtagonist) removeCustomProtagonist({ saved, presets: seasonPresets });
       delete saved.teamOverrides[id];
       for (const key of ['blueTeam', 'redTeam']) if (saved[key]?.preset_id === id) saved[key] = clone(fallback);
       persist(); refresh();
-      notify(`已恢复 ${fallback?.team_tag || id} 为默认阵容。`);
+      notify(`已恢复 ${fallback?.team_tag || id} 为默认阵容${ownsProtagonist ? '（已同步移除关联的自定义主角）' : ''}。`);
     };
 
     const form = root.querySelector('[data-team-form]');
@@ -372,6 +397,9 @@ export class TeamsTab {
         setTeam(this.editSide, edited);
         notify(`已保存${sideLabel}自定义阵容：${edited.team_name}`);
       } else {
+        if (teamHasProtagonist(base) && !teamHasProtagonist(edited)) {
+          removeCustomProtagonist({ saved, presets: seasonPresets });
+        }
         const canonical = presets.find((p) => p.preset_id === id);
         const original = { ...canonical, ...edited, preset_id: id };
         saved.teamOverrides[id] = clone(original);

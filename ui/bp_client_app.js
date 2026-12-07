@@ -32,7 +32,7 @@ import { buildTavernBPDirective } from '../engine/directive_builder.js';
 import { requestSessionDecision } from '../engine/session_opponent.js';
 
 import { getStageSignatures, getStageWorldbook } from '../engine/stage_team_profile.js';
-import { bindCommittedSearch, copyText, escapeHtml, withoutApiKeys } from './client_util.js';
+import { bindCommittedSearch, copyText, escapeCssUrl, escapeHtml, withoutApiKeys } from './client_util.js';
 
 import { bindLegacySetup, renderLegacySetup } from './legacy_setup.js';
 
@@ -148,8 +148,11 @@ export class LoLClientBPApp {
     this.aiError = '';
     this.swapSourceIndex = null;
 
-    const stageMeta =
+    const baseStage =
       this.timelineStages.find((s) => s.id === this.config.stageId) || this.timelineStages[0];
+    const stageMeta = this.config.currentDate && !baseStage.currentDate
+      ? { ...baseStage, currentDate: this.config.currentDate }
+      : baseStage;
     const stagePool = buildStageChampionPool(this.championsDict, stageMeta);
 
     this.board = createBPBoardState({
@@ -396,6 +399,7 @@ export class LoLClientBPApp {
   revealSideRoles(side) { return side !== this.board.aiSide || this.board.phase !== 'DRAFTING'; }
   sideSeatLabel(side) { return side === this.board.userSide ? ' (你)' : ' (AI)'; }
   stageControlMarkup() { return ''; }
+  stageToolsPanelMarkup() { return ''; }
   coachReasoningMarkup() { return ''; }
   isWaitingForCoach() { return this.coachRequest && this.config.api.mode !== 'local_smart'; }
   coachWaitingMessage() { return this.config.api.mode === 'session_bridge' ? (this.board.phase === 'SWAP' ? '等待大肥龙确认分路' : '当前回合已交给本机回合桥，等待大肥龙落子') : '等待对手响应，可取消并改用本机策略'; }
@@ -408,8 +412,9 @@ export class LoLClientBPApp {
     const mySignatures = new Set(Object.values(userTeam.players || {}).flatMap((p) => getStageSignatures(this.board.stagePool, p.signatures)));
     const enemySignatures = new Set(Object.values(enemyTeam.players || {}).flatMap((p) => getStageSignatures(this.board.stagePool, p.signatures)));
 
-    // 过滤中央英雄池网格（包含正常可用 + 官方赛事禁用，未上线英雄物理隐藏）
+    // 过滤中央英雄池网格（包含正常可用 + 冷却/官方赛事禁用；未达上线日或锁版本未实装英雄 status === 'NOT_RELEASED' 物理隐藏）
     const displayList = [...this.board.stagePool.available, ...this.board.stagePool.eventDisabled].filter((c) => {
+      if (c.status === 'NOT_RELEASED') return false;
       if (this.filterRole !== 'ALL' && !c.roles.includes(this.filterRole)) return false;
       if (this.filterTag === 'META' && !['T0+', 'T0', 'T1'].includes(c.best_tier)) return false;
       if (this.filterTag === 'ENEMY_SIG' && !enemySignatures.has(c.id)) return false;
@@ -437,17 +442,26 @@ export class LoLClientBPApp {
         const badgeClass = tierClassMap[c.best_tier] || '';
         const sigFlags = `${enemySignatures.has(c.id) ? '⚠️' : ''}${mySignatures.has(c.id) ? '★' : ''}`;
 
+        const disMaskText = isEventDis
+          ? (c.disabled_reason?.includes('冷却') ? '未解禁' : '赛事禁用')
+          : '';
+        const titleParts = [
+          `${c.epithet_cn}·${c.name_cn}`,
+          `${c.active_form}${c.active_form_note ? `：${c.active_form_note}` : ''}`,
+          isEventDis && c.disabled_reason ? `🚫 ${c.disabled_reason}` : '',
+        ].filter(Boolean).join(' | ');
+
         return `
           <button type="button" class="mc-champ-tile ${isDisabled ? 'is-disabled' : ''} ${isSelected ? 'is-selected' : ''}"
                data-champ-id="${escapeHtml(c.id)}" aria-pressed="${isSelected}" ${isDisabled ? 'disabled' : ''}
                aria-label="${escapeHtml(c.name_cn)}"
-               title="${escapeHtml(`${c.epithet_cn}·${c.name_cn} | ${c.active_form}${c.active_form_note ? `：${c.active_form_note}` : ''}`)}">
+               title="${escapeHtml(titleParts)}">
             <span class="mc-champ-icon-wrap">
               <img src="${escapeHtml(c.icon_url)}" loading="lazy" alt="" />
               ${badgeClass ? `<span class="mc-tier-badge ${badgeClass}">${escapeHtml(c.best_tier)}</span>` : ''}
               ${sigFlags ? `<span class="mc-sig-marker">${sigFlags}</span>` : ''}
               ${isUsed ? `<span class="mc-used-mask">已禁选</span>` : ''}
-              ${isEventDis ? `<span class="mc-used-mask is-event-ban">赛事禁用</span>` : ''}
+              ${isEventDis ? `<span class="mc-used-mask is-event-ban">${escapeHtml(disMaskText)}</span>` : ''}
             </span>
             <span class="mc-champ-label">${escapeHtml(c.name_cn)}</span>
           </button>
@@ -523,7 +537,7 @@ export class LoLClientBPApp {
           const displayCid = slot.lockedChampId || slot.hoverChampId;
           const champ = displayCid ? this.board.stagePool.byId[displayCid] : null;
           const stateClass = slot.lockedChampId ? 'is-locked' : slot.hoverChampId ? 'is-hovering' : '';
-          const bgStyle = champ ? `style="background-image:url('${escapeHtml(champ.splash_url)}')"` : '';
+          const bgStyle = champ ? `style="background-image:url('${escapeCssUrl(champ.splash_url)}')"` : '';
           const isPov = this.isPovSide(side) && slot.assignedRole === this.board.povRole;
           const canSwap = this.board.phase === 'SWAP' && this.canSwapSide(side);
 
@@ -693,6 +707,7 @@ export class LoLClientBPApp {
 
         ${this.renderSubmodal()}
       </div>
+      ${this.stageToolsPanelMarkup()}
     `;
 
     this.bindEvents();

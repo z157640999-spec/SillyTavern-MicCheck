@@ -7,6 +7,11 @@
 
 let sharedCtx = null;
 let globalSoundEnabled = true;
+const missingBuiltInAudioUrls = new Set();
+
+export function clearMissingAudioCache() {
+  missingBuiltInAudioUrls.clear();
+}
 
 export function setGlobalSoundEnabled(enabled) {
   globalSoundEnabled = enabled !== false;
@@ -348,15 +353,17 @@ export function startBpBgm({ track = null, trackId = '', customUrl = '', customU
   const uploadedUrl = bgmState.uploadedTrackUrls.get(resolvedTrack.id) || '';
   const explicitUrl = String(customUrl || customUrls?.[resolvedTrack.id] || '').trim();
   const defaultFileUrl = new URL(`../${resolvedTrack.file}`, import.meta.url).href;
-  const targetUrl = explicitUrl || uploadedUrl || defaultFileUrl;
+  const isBuiltInDefault = !explicitUrl && !uploadedUrl;
+  const targetUrl = explicitUrl || uploadedUrl || (missingBuiltInAudioUrls.has(defaultFileUrl) ? '' : defaultFileUrl);
+  const stateKey = targetUrl || `synth:${resolvedTrack.id}`;
 
-  if (bgmState.active && bgmState.currentTrack?.id === resolvedTrack.id && bgmState.customUrl === targetUrl) return true;
+  if (bgmState.active && bgmState.currentTrack?.id === resolvedTrack.id && bgmState.customUrl === stateKey) return true;
   stopAnthem();
   stopBpBgm();
   bgmState.active = true;
   bgmState.currentTrack = resolvedTrack;
   bgmState.lastTrackId = resolvedTrack.id;
-  bgmState.customUrl = targetUrl;
+  bgmState.customUrl = stateKey;
 
   if (targetUrl && typeof globalThis.Audio === 'function') {
     try {
@@ -371,7 +378,10 @@ export function startBpBgm({ track = null, trackId = '', customUrl = '', customU
           startSynthLoop(resolvedTrack, volume);
         }
       };
-      audio.addEventListener?.('error', fallbackToSynth, { once: true });
+      audio.addEventListener?.('error', () => {
+        if (isBuiltInDefault) missingBuiltInAudioUrls.add(defaultFileUrl);
+        fallbackToSynth();
+      }, { once: true });
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(fallbackToSynth);
@@ -537,7 +547,8 @@ export function playAnthemById(anthemId, { customUrls = {}, volume = 0.26, force
   const customUrl = String(customUrls?.[anthem.id] || '').trim();
   const uploadedUrl = anthemState.uploadedUrls.get(anthem.id) || '';
   const defaultUrl = new URL(`../${anthem.file}`, import.meta.url).href;
-  const targetUrl = customUrl || uploadedUrl || defaultUrl;
+  const isBuiltInDefault = !customUrl && !uploadedUrl;
+  const targetUrl = customUrl || uploadedUrl || (missingBuiltInAudioUrls.has(defaultUrl) ? '' : defaultUrl);
 
   if (targetUrl && typeof globalThis.Audio === 'function') {
     try {
@@ -551,7 +562,10 @@ export function playAnthemById(anthemId, { customUrls = {}, volume = 0.26, force
           startAnthemSynthFallback(anthem, volume * 0.85);
         }
       };
-      audio.addEventListener?.('error', fallback, { once: true });
+      audio.addEventListener?.('error', () => {
+        if (isBuiltInDefault) missingBuiltInAudioUrls.add(defaultUrl);
+        fallback();
+      }, { once: true });
       const p = audio.play();
       if (p && typeof p.catch === 'function') p.catch(fallback);
       return anthem;

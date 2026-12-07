@@ -1,3 +1,6 @@
+import { CHAMPION_TIMELINE_EVENTS } from './timeline_rules.js';
+
+export { CHAMPION_TIMELINE_EVENTS };
 export const DATE_MIN = '2016-01-01';
 export const DATE_MAX = '2019-12-31';
 export const DEFAULT_DATE = '2017-10-01';
@@ -101,6 +104,7 @@ export function createCalendarMaster(timeline, presets, data = {}, champions) {
     const [major, minor] = patch.split('.').map(Number);
     const stage = {
       ...snapshot, currentDate: date, patch, patch_ordinal: major * 100 + minor,
+      patch_covered: Boolean(patchWindow),
       draft_rule: year === 2016 ? '6ban' : '10ban',
       event_disabled: patchWindow?.eventDisabled ?? snapshot.event_disabled,
     };
@@ -132,4 +136,14 @@ export function createCalendarMaster(timeline, presets, data = {}, champions) {
     return { currentDate: date, stage, patchCovered: Boolean(patchWindow), stageDated: Boolean(starts[snapshot.id] && selected.activeFrom <= date), rosterCovered, activeLpl, available, profiles };
   }
   return { resolve, dateForStage, ineligiblePlayers };
+}
+
+
+export function getChampionEventsForDate(date) {
+  if (!isCalendarDate(date)) return [];
+  return CHAMPION_TIMELINE_EVENTS.filter((ev) => ev.date === date);
+}
+
+export function getChampionEventsForSeason(season) {
+  return CHAMPION_TIMELINE_EVENTS.filter((ev) => ev.season === season);
 }

@@ -1,8 +1,8 @@
 import { ROLES, ROLE_LABELS_CN } from '../engine/bp_board_state.js';
 import { fetchOnlineModels, testOnlineConnection } from '../engine/opponent_ai_client.js';
-import { createCustomProtagonist, evaluateImportRule, getNextTransferWindowAfter, removeCustomProtagonist } from '../engine/roster_manager.js';
+import { CAREER_SCHEDULE_UNAVAILABLE, createCustomProtagonist, evaluateImportRule, getNextTransferWindowAfter, removeCustomProtagonist } from '../engine/roster_manager.js';
 import { groupWorldbookPresets, isPresetAvailable } from '../engine/worldbook_presets.js';
-import { escapeHtml as esc } from './client_util.js';
+import { apiKeyEndpoint, escapeHtml as esc } from './client_util.js';
 import { BP_BGM_TRACKS, DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, WORLDS_ANTHEMS, getCurrentAnthem, getCurrentBpBgmTrack, getUploadedAnthemFileName, getUploadedBpTrackFileName, isBpBgmPlaying, playAnthemById, playBanSound, playPickSound, playRandomMatchDayAnthem, setGlobalSoundEnabled, setUploadedAnthemFile, setUploadedBpTrackFile, startBpBgm, stopAnthem, stopBpBgm } from './bp_sound.js';
 
 export const CONTROLLER_LABELS = { HUMAN: '玩家手动', OPENAI_A: '线上 API · 通道 A', OPENAI_B: '线上 API · 通道 B', SILLYTAVERN: '酒馆当前连接', LOCAL_SMART: '本地模拟棋手', SESSION_BRIDGE: '本机回合桥（大肥龙）' };
@@ -44,14 +44,23 @@ export class SettingsTab {
   pending = new Map();
   models = {};
   feedback = {};
+  keyFeedback = {};
   subTab = 'match'; // 'match' | 'display' | 'career' | 'api'
+
+  constructor(apiKeyStore = null) {
+    this.apiKeyStore = apiKeyStore;
+  }
+
+  isKeyRemembered(id, config) {
+    return Boolean(config.apiKey && this.apiKeyStore?.load(id, config.baseUrl) === config.apiKey);
+  }
 
   abort() {
     for (const controller of this.pending.values()) controller.abort();
     this.pending.clear();
   }
 
-  render({ saved, stage, presets, bridgeAvailable, seatDateIssues, profilesResolved }) {
+  render({ saved, stage, presets, bridgeAvailable, seatDateIssues, profilesResolved, careerScheduleReady = true }) {
     const groups = groupWorldbookPresets(presets, stage, profilesResolved || saved.showCrossEraPresets, saved.currentDate);
     const errors = launchIssues(saved, stage, presets, bridgeAvailable, seatDateIssues);
     const seats = SIDES.map((side) => {
@@ -64,9 +73,12 @@ export class SettingsTab {
     }).join('');
     const channel = (id) => {
       const cfg = saved.apiChannels[id];
+      const remembered = this.isKeyRemembered(id, cfg);
       return `<div class="mc-hub-card"><h3>API 通道 ${id}</h3>
       <label>Base URL<input class="mc-input" data-api="${id}.baseUrl" value="${esc(cfg.baseUrl)}"></label>
-      <label>API Key · 仅本页内存<input class="mc-input" data-api="${id}.apiKey" type="password" autocomplete="off" value="${esc(cfg.apiKey)}"></label>
+      <label>API Key<input class="mc-input" data-api="${id}.apiKey" type="password" autocomplete="off" spellcheck="false" aria-describedby="mc-api-key-help mc-api-key-status-${id}"></label>
+      <div class="mc-hub-actions"><label class="mc-switch-inline"><input type="checkbox" data-remember-api-key="${id}" ${bool(remembered)} aria-describedby="mc-api-key-help"> 在此浏览器记住 Key</label><button type="button" class="mc-tool-btn" data-clear-api-key="${id}">清除 Key</button></div>
+      <small id="mc-api-key-status-${id}" data-api-key-status="${id}" role="status">${esc(this.keyFeedback[id] || (remembered ? '此浏览器已记住。' : 'Key 默认只在当前页面有效。'))}</small>
       <label>Model<input class="mc-input" data-api="${id}.model" list="mc-model-options-${id}" value="${esc(cfg.model)}"></label><datalist id="mc-model-options-${id}">${(this.models[id] || []).map((name) => `<option value="${esc(name)}"></option>`).join('')}</datalist>
       <label>Temperature<input class="mc-input" type="number" min="0" max="2" step="0.1" data-api="${id}.temperature" value="${Number(cfg.temperature)}"></label>
       <div class="mc-hub-actions"><button type="button" class="mc-tool-btn" data-api-action="${id}.models" ${this.pending.has(id) ? 'disabled' : ''}>拉取模型</button><button type="button" class="mc-tool-btn" data-api-action="${id}.test" ${this.pending.has(id) ? 'disabled' : ''}>测试连通</button></div><small data-api-feedback="${id}" role="status">${esc(this.feedback[id] || '')}</small><p><small>测试连通会向你填写的端点发送一条最小请求，可能计费；仅使用可信端点，建议 HTTPS。</small></p></div>`;
@@ -93,8 +105,9 @@ export class SettingsTab {
         <div class="mc-hub-actions">
           <label>招牌英雄 ID <input class="mc-input" data-protagonist="signatures" placeholder="例如：LeeSin,Syndra,Yasuo" value="${esc((cp?.signatures || []).join(','))}"></label>
           <label>个人世界书/打法词条 <input class="mc-input" data-protagonist="bio" placeholder="例如：青训提拔的新人中单，擅长刺客游走..." maxlength="200" value="${esc(cp?.bio || '')}"></label>
-          <button type="button" class="mc-tool-btn is-pick-ready" data-protagonist-create>➕ 创建并加入替补席</button>
+          <button type="button" class="mc-tool-btn is-pick-ready" data-protagonist-create ${careerScheduleReady ? '' : 'disabled'}>➕ 创建并加入替补席</button>
         </div>
+        ${careerScheduleReady ? '' : `<p role="status"><small>${esc(CAREER_SCHEDULE_UNAVAILABLE)}</small></p>`}
       </div>`;
     })();
 
@@ -235,6 +248,7 @@ export class SettingsTab {
           <div class="mc-hub-card">
             <h3>🔌 线上大模型 API 通道</h3>
             <label class="mc-switch-inline"><input type="checkbox" data-setting="enableChannelB" ${bool(saved.enableChannelB)}> 启用独立 API 通道 B（双 AI 各自独立模型时开启，否则复用通道 A）</label>
+            <p><small id="mc-api-key-help">勾选后，下次打开同一浏览器的此站点会恢复 Key。浏览器中的副本未加密，同站点脚本可读取；共用设备请勿启用。仅支持 HTTPS 或本机回环地址。取消勾选只移除保存的副本；「清除 Key」也会清空输入框。</small></p>
           </div>
           <div class="mc-hub-grid">${channel('A')}${saved.enableChannelB ? channel('B') : ''}</div>
         </div>
@@ -244,7 +258,7 @@ export class SettingsTab {
     </section>`;
   }
 
-  bind(root, { saved, stage, timeline = [], schedule = [], presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, notify, updateSummary, setTeam, customize, launch }) {
+  bind(root, { saved, stage, timeline = [], schedule = null, presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, persistPreferences = persist, notify, updateSummary, setTeam, customize, launch }) {
     const seasonPresets = Array.isArray(allPresets) && allPresets.length ? allPresets : presets;
     const warnings = root.querySelector('[data-launch-issues]');
     const launchButton = root.querySelector('[data-hub-launch]');
@@ -282,7 +296,7 @@ export class SettingsTab {
       else if (next.size > 1) next.delete(id);
       else { box.checked = true; notify?.('至少保留 1 首 BP 背景音乐。'); return; }
       saved.enabledBpBgmIds = BP_BGM_TRACKS.map((t) => t.id).filter((k) => next.has(k));
-      persist();
+      persistPreferences();
     };
     for (const btn of root.querySelectorAll('[data-bp-bgm-play]')) btn.onclick = () => {
       const id = btn.dataset.bpBgmPlay;
@@ -309,7 +323,7 @@ export class SettingsTab {
       if (box.checked) next.add(id);
       else next.delete(id);
       saved.enabledAnthems = WORLDS_ANTHEMS.map((a) => a.id).filter((k) => next.has(k));
-      persist();
+      persistPreferences();
     };
     for (const btn of root.querySelectorAll('[data-anthem-preset]')) btn.onclick = () => {
       const kind = btn.dataset.anthemPreset;
@@ -318,7 +332,7 @@ export class SettingsTab {
         : kind === 'modern'
           ? ['S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16']
           : [...DEFAULT_ENABLED_ANTHEMS];
-      persist();
+      persistPreferences();
       refresh();
     };
     for (const btn of root.querySelectorAll('[data-anthem-play]')) btn.onclick = () => {
@@ -357,7 +371,7 @@ export class SettingsTab {
     for (const button of root.querySelectorAll('[data-customize]')) button.onclick = () => customize(button.dataset.customize);
     for (const input of root.querySelectorAll('[data-controller]')) input.onchange = () => {
       saved.controllers[input.dataset.controller] = input.value;
-      persist(); updateSummary(); validate();
+      persistPreferences(); updateSummary(); validate();
     };
     for (const button of root.querySelectorAll('[data-match-mode]')) button.onclick = () => {
       const mode = button.dataset.matchMode;
@@ -365,7 +379,7 @@ export class SettingsTab {
       saved.controllers = mode === 'DUEL' ? { BLUE: 'LOCAL_SMART', RED: 'LOCAL_SMART' } : mode === 'MANUAL' ? { BLUE: 'HUMAN', RED: 'HUMAN' } : { BLUE: keep === 'BLUE' ? 'HUMAN' : 'LOCAL_SMART', RED: keep === 'RED' ? 'HUMAN' : 'LOCAL_SMART' };
       saved.povConfig.enabled = mode !== 'DUEL';
       if (mode === 'DUEL') saved.revealReasoning = true;
-      persist(); refresh();
+      persistPreferences(); refresh();
     };
     for (const input of root.querySelectorAll('[data-setting]')) input.onchange = () => {
       const key = input.dataset.setting;
@@ -375,28 +389,82 @@ export class SettingsTab {
       } else if (key === 'povRole') saved.povConfig.role = input.value;
       else if (key === 'pace') saved.pace = Number(input.value);
       else if (key === 'seriesFormat') saved.seriesFormat = ['BO1', 'BO3', 'BO5'].includes(input.value) ? input.value : 'BO3';
-      else if (key === 'customBgmUrl') saved.customBgmUrl = String(input.value || '').trim();
       else {
         saved[key] = input.checked;
         if (key === 'soundEnabled') setGlobalSoundEnabled(saved.soundEnabled);
       }
-      persist();
+      persistPreferences();
       if (key === 'showCrossEraPresets' || key === 'enableChannelB') refresh();
     };
-    for (const input of root.querySelectorAll('[data-api]')) input.oninput = () => {
+    const apiKeyInput = (id) => root.querySelector(`[data-api="${id}.apiKey"]`);
+    const keyStatus = (id, message) => {
+      this.keyFeedback[id] = message;
+      const status = root.querySelector(`[data-api-key-status="${id}"]`);
+      const checkbox = root.querySelector(`[data-remember-api-key="${id}"]`);
+      if (status) status.textContent = message;
+      if (checkbox) checkbox.checked = this.isKeyRemembered(id, saved.apiChannels[id]);
+    };
+    const resetApiFeedback = (id) => {
+      this.pending.get(id)?.abort();
+      this.pending.delete(id);
+      delete this.feedback[id];
+      delete this.models[id];
+      root.querySelector(`[data-api-feedback="${id}"]`)?.replaceChildren();
+      root.querySelector(`#mc-model-options-${id}`)?.replaceChildren();
+      for (const control of root.querySelectorAll(`[data-api-action^="${id}."]`)) control.disabled = false;
+    };
+    for (const input of root.querySelectorAll('[data-api]')) {
       const [id, field] = input.dataset.api.split('.');
-      const value = field === 'temperature' ? Math.max(0, Math.min(2, Number(input.value) || 0)) : input.value.trim();
-      if (saved.apiChannels[id][field] !== value && field !== 'temperature') {
-        this.pending.get(id)?.abort();
-        this.pending.delete(id);
-        delete this.feedback[id];
-        delete this.models[id];
-        root.querySelector(`[data-api-feedback="${id}"]`)?.replaceChildren();
-        root.querySelector(`#mc-model-options-${id}`)?.replaceChildren();
-        for (const control of root.querySelectorAll(`[data-api-action^="${id}."]`)) control.disabled = false;
+      const channel = saved.apiChannels[id];
+      if (field === 'apiKey') input.value = channel.apiKey;
+      input.oninput = () => {
+        const value = field === 'temperature' ? Math.max(0, Math.min(2, Number(input.value) || 0)) : input.value.trim();
+        if (channel[field] === value) return;
+        const oldEndpoint = field === 'baseUrl' ? apiKeyEndpoint(channel.baseUrl) : null;
+        const wasRemembered = this.isKeyRemembered(id, channel);
+        if (field !== 'temperature') resetApiFeedback(id);
+        channel[field] = value;
+        if (field === 'baseUrl' && (!oldEndpoint || oldEndpoint !== apiKeyEndpoint(value))) {
+          const hadKey = Boolean(channel.apiKey);
+          channel.apiKey = '';
+          const input = apiKeyInput(id);
+          if (input) input.value = '';
+          const forgotten = this.apiKeyStore?.forget(id);
+          if (hadKey) keyStatus(id, forgotten || !wasRemembered
+            ? 'API 地址已变更，旧 Key 不会发往新地址。请重新填写。'
+            : '当前 Key 已清空，但浏览器没能删除旧地址的保存记录。');
+        } else if (field === 'apiKey' && wasRemembered) {
+          keyStatus(id, this.apiKeyStore.forget(id)
+            ? '旧 Key 已从浏览器移除。要保存新 Key，请重新勾选。'
+            : '未能移除旧保存记录。新 Key 只在当前页面有效。');
+        }
+        if (field !== 'apiKey') persistPreferences();
+        validate();
+      };
+    }
+    for (const checkbox of root.querySelectorAll('[data-remember-api-key]')) checkbox.onchange = () => {
+      const id = checkbox.dataset.rememberApiKey;
+      const channel = saved.apiChannels[id];
+      if (!checkbox.checked) {
+        keyStatus(id, this.apiKeyStore?.forget(id) ? '已移除浏览器副本，当前页面仍可使用。' : '未能移除浏览器副本，请检查浏览器存储权限。');
+      } else if (!channel.apiKey) {
+        keyStatus(id, '请先填写 API Key。');
+      } else if (!apiKeyEndpoint(channel.baseUrl)) {
+        keyStatus(id, '要记住 Key，请使用 HTTPS 或本机回环地址，去掉地址里的凭据、参数及锚点。');
+      } else if (this.apiKeyStore?.remember(id, channel.baseUrl, channel.apiKey)) {
+        keyStatus(id, '此浏览器已记住。下次打开同一站点可恢复。');
+      } else {
+        keyStatus(id, '浏览器未能保存 Key；当前页面仍可使用。');
       }
-      saved.apiChannels[id][field] = value;
-      persist(); validate();
+    };
+    for (const button of root.querySelectorAll('[data-clear-api-key]')) button.onclick = () => {
+      const id = button.dataset.clearApiKey;
+      resetApiFeedback(id);
+      saved.apiChannels[id].apiKey = '';
+      const input = apiKeyInput(id);
+      if (input) input.value = '';
+      keyStatus(id, this.apiKeyStore?.forget(id) ? '已清除当前 Key 和浏览器副本。' : '已清空输入，但无法确认删除浏览器副本。');
+      validate();
     };
     for (const button of root.querySelectorAll('[data-api-action]')) button.onclick = async () => {
       const [id, action] = button.dataset.apiAction.split('.');

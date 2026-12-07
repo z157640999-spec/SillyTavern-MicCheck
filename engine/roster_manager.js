@@ -514,6 +514,8 @@ export function lockHistoricalBeforeCareerStart(saved, startDate, schedule = [])
   return count;
 }
 
+export const CAREER_SCHEDULE_UNAVAILABLE = '赛程数据尚未就绪，生涯模式暂不能创建或推进。请返回日历等待赛程载入，或刷新后重试。';
+
 /**
  * 生涯模式时间轴硬校验：
  * 1. 时间轴只能前进，不能后退（targetDate < currentDate 直接拒绝）
@@ -523,7 +525,7 @@ export function validateCareerDateAdvance({
   careerMode,
   currentDate,
   targetDate,
-  schedule = [],
+  schedule = null,
   matchResults = {},
   drawOverrides = {},
 } = {}) {
@@ -539,8 +541,11 @@ export function validateCareerDateAdvance({
     };
   }
   if (tgt === cur) return { ok: true };
+  if (!Array.isArray(schedule)) {
+    return { ok: false, reason: 'SCHEDULE_UNAVAILABLE', message: CAREER_SCHEDULE_UNAVAILABLE };
+  }
 
-  const sorted = [...(schedule || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const sorted = [...schedule].sort((a, b) => String(a.date).localeCompare(String(b.date)));
   for (const raw of sorted) {
     if (!raw?.date || raw.date < cur || raw.date >= tgt) continue;
     const result = matchResults?.[raw.id];
@@ -561,7 +566,7 @@ export function createCustomProtagonist({
   saved,
   stage,
   timelineStages = [],
-  schedule = [],
+  schedule = null,
   currentDate,
   teamPresetId,
   ign,
@@ -572,6 +577,7 @@ export function createCustomProtagonist({
   bio = '',
 }) {
   if (!saved || typeof saved !== 'object') throw new Error('缺少大厅存档上下文');
+  if (!Array.isArray(schedule)) throw new Error(CAREER_SCHEDULE_UNAVAILABLE);
   saved.teamOverrides ||= {};
   const cleanIgn = String(ign || '').trim();
   if (!cleanIgn) throw new Error('请填写自定义主角 ID');
@@ -604,7 +610,7 @@ export function createCustomProtagonist({
   const updatedById = new Map();
 
   for (const preset of targets) {
-    if (resetAtDate && preset.active_from && preset.active_from >= resetAtDate) continue;
+    if (preset.preset_id !== baseTeam.preset_id && resetAtDate && preset.active_from && preset.active_from >= resetAtDate) continue;
     const next = resolveEffectiveTeam(preset, saved.teamOverrides);
     next.bench = (next.bench || []).filter((p) => !p.isCustomProtagonist);
     next.bench.unshift(clone(protagonist));

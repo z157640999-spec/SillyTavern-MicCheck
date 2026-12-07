@@ -2,7 +2,7 @@
  * 时间轴总控引擎 (Timeline & Era Meta Engine)
  * 职责：
  * 1. 管理 S6–S9 共 24 个赛事阶段的时间节点切换；
- * 2. 控制赛场英雄出场时间（未上线隐藏 / 官方规则禁用置灰 / 正常可用）与重做当期技能形态；
+ * 2. 控制赛场英雄出场时间（精确到日历上线日 / 赛场解禁日 / 赛事锁版本窗口：未上线隐藏 / 冷却或官方规则禁用置灰 / 正常可用）与重做当期技能形态；
  * 3. 提供当前阶段的各位置英雄 T 度表（含核弹级高优 T0+）；
  * 4. 输出当前阶段的真实赛场 BP 回合序列（S6 经典 6-Ban 16名额 vs S7–S9 两阶段 10-Ban 20名额）。
  */
@@ -11,6 +11,139 @@ export function patchToOrdinal(patchStr) {
   if (typeof patchStr === 'number') return patchStr;
   const [maj, min] = String(patchStr).split('.').map(Number);
   return maj * 100 + (min || 0);
+}
+
+// S6–S9（2016–2019）新英雄上线、赛场解禁、重做与官方赛事禁用时间轴（唯一事实源）
+export const CHAMPION_TIMELINE_EVENTS = [
+  // ==================== S6 (2016) 新英雄 ====================
+  { id: 'Jhin', nameCn: '烬', season: 'S6', patch: '6.2', type: 'NEW_RELEASE', date: '2016-02-01', unlockDate: '2016-02-15', note: '6.2 客户端上线（2016-02-15 随 6.3 补丁周期赛场解禁）' },
+  { id: 'Jhin', nameCn: '烬', season: 'S6', patch: '6.3', type: 'PRO_UNLOCK', date: '2016-02-15', note: '戏命师·烬 职业赛场正式解禁（LPL 春季赛可用）' },
+  { id: 'AurelionSol', nameCn: '奥瑞利安·索尔', season: 'S6', patch: '6.6', type: 'NEW_RELEASE', date: '2016-03-24', unlockDate: '2016-04-07', note: '6.6 客户端上线（2016-04-07 随 6.7 补丁周期赛场解禁）' },
+  { id: 'AurelionSol', nameCn: '奥瑞利安·索尔', season: 'S6', patch: '6.7', type: 'PRO_UNLOCK', date: '2016-04-07', note: '铸星龙王 职业赛场正式解禁（S6 春季季后赛可用）' },
+  { id: 'Taliyah', nameCn: '塔莉垭', season: 'S6', patch: '6.10', type: 'NEW_RELEASE', date: '2016-05-18', unlockDate: '2016-06-01', note: '6.10 客户端上线（2016 上海 MSI 6.8 版本尚未发布）' },
+  { id: 'Taliyah', nameCn: '塔莉垭', season: 'S6', patch: '6.11', type: 'PRO_UNLOCK', date: '2016-06-01', note: '岩雀 职业赛场正式解禁（LPL 夏季赛可用）' },
+  { id: 'Kled', nameCn: '克烈', season: 'S6', patch: '6.16', type: 'NEW_RELEASE', date: '2016-08-10', unlockDate: '2016-08-24', note: '6.16 客户端上线（2016-08-24 随 6.17 补丁周期赛场解禁）' },
+  { id: 'Kled', nameCn: '克烈', season: 'S6', patch: '6.17', type: 'PRO_UNLOCK', date: '2016-08-24', note: '暴怒骑士·克烈 职业赛场正式解禁' },
+  { id: 'Ivern', nameCn: '艾翁', season: 'S6', patch: '6.20', type: 'NEW_RELEASE', date: '2016-10-05', unlockDate: '2016-10-19', note: '6.20 客户端上线（S6 全球总决赛 6.18 版本尚未上线）' },
+  { id: 'Ivern', nameCn: '艾翁', season: 'S6', patch: '6.21', type: 'PRO_UNLOCK', date: '2016-10-19', note: '翠神·艾翁 职业赛场解禁（S6 世界赛期间版本锁定 6.18 不可用）' },
+  { id: 'Camille', nameCn: '卡蜜尔', season: 'S6', patch: '6.24', type: 'NEW_RELEASE', date: '2016-12-07', unlockDate: '2016-12-21', note: '6.24 客户端上线（2016-12-21 解禁，S7 春季赛起正式登场）' },
+  { id: 'Camille', nameCn: '卡蜜尔', season: 'S6', patch: '6.24', type: 'PRO_UNLOCK', date: '2016-12-21', note: '青钢影·卡蜜尔 职业赛场解禁' },
+
+  // ==================== S7 (2017) 新英雄 ====================
+  { id: 'Xayah', nameCn: '霞', season: 'S7', patch: '7.8', type: 'NEW_RELEASE', date: '2017-04-19', unlockDate: '2017-05-22', note: '7.8 与洛同日上线；2017 巴西 MSI 7.8 版本官方全程禁用' },
+  { id: 'Rakan', nameCn: '洛', season: 'S7', patch: '7.8', type: 'NEW_RELEASE', date: '2017-04-19', unlockDate: '2017-05-22', note: '7.8 与霞同日上线；2017 巴西 MSI 7.8 版本官方全程禁用' },
+  { id: 'Xayah', nameCn: '霞', season: 'S7', patch: '7.10', type: 'PRO_UNLOCK', date: '2017-05-22', note: '逆羽·霞 MSI 结束后正式解禁（LPL 夏季赛起可用）' },
+  { id: 'Rakan', nameCn: '洛', season: 'S7', patch: '7.10', type: 'PRO_UNLOCK', date: '2017-05-22', note: '幻翎·洛 MSI 结束后正式解禁（LPL 夏季赛起可用）' },
+  { id: 'Kayn', nameCn: '凯隐', season: 'S7', patch: '7.14', type: 'NEW_RELEASE', date: '2017-07-12', unlockDate: '2017-07-26', note: '7.14 客户端上线（2017-07-26 随 7.15 补丁周期赛场解禁）' },
+  { id: 'Kayn', nameCn: '凯隐', season: 'S7', patch: '7.15', type: 'PRO_UNLOCK', date: '2017-07-26', note: '影流之镰·凯隐 职业赛场正式解禁' },
+  { id: 'Ornn', nameCn: '奥恩', season: 'S7', patch: '7.17', type: 'NEW_RELEASE', date: '2017-08-23', unlockDate: '2017-11-05', note: '7.17 客户端上线；S7 全球总决赛 7.18 版本官方全程禁用' },
+  { id: 'Ornn', nameCn: '奥恩', season: 'S7', patch: '7.21', type: 'PRO_UNLOCK', date: '2017-11-05', note: '山隐之焰·奥恩 S7 世界赛落幕后全面解禁' },
+  { id: 'Zoe', nameCn: '佐伊', season: 'S7', patch: '7.23', type: 'NEW_RELEASE', date: '2017-11-21', unlockDate: '2017-12-05', note: '7.23 客户端上线（2017-12-05 解禁，S8 春季赛起正式登场）' },
+  { id: 'Zoe', nameCn: '佐伊', season: 'S7', patch: '7.23', type: 'PRO_UNLOCK', date: '2017-12-05', note: '暮光星灵·佐伊 职业赛场解禁' },
+
+  // ==================== S8 (2018) 新英雄 ====================
+  { id: 'Kaisa', nameCn: '卡莎', season: 'S8', patch: '8.5', type: 'NEW_RELEASE', date: '2018-03-07', unlockDate: '2018-03-21', note: '8.5 客户端上线（2018-03-21 随 8.6 补丁周期赛场解禁）' },
+  { id: 'Kaisa', nameCn: '卡莎', season: 'S8', patch: '8.6', type: 'PRO_UNLOCK', date: '2018-03-21', note: '虚空之女·卡莎 职业赛场正式解禁（LPL 春季赛后半段可用）' },
+  { id: 'Pyke', nameCn: '派克', season: 'S8', patch: '8.11', type: 'NEW_RELEASE', date: '2018-05-31', unlockDate: '2018-06-14', note: '8.11 客户端上线（2018-06-14 随 8.12 补丁周期赛场解禁）' },
+  { id: 'Pyke', nameCn: '派克', season: 'S8', patch: '8.12', type: 'PRO_UNLOCK', date: '2018-06-14', note: '血港鬼影·派克 职业赛场正式解禁（LPL 夏季赛可用）' },
+  { id: 'Neeko', nameCn: '妮蔻', season: 'S8', patch: '8.24', type: 'NEW_RELEASE', date: '2018-12-05', unlockDate: '2018-12-19', note: '8.24 客户端上线（2018-12-19 解禁，S9 春季赛起正式登场）' },
+  { id: 'Neeko', nameCn: '妮蔻', season: 'S8', patch: '8.24', type: 'PRO_UNLOCK', date: '2018-12-19', note: '万花通灵·妮蔻 职业赛场解禁' },
+
+  // ==================== S9 (2019) 新英雄 ====================
+  { id: 'Sylas', nameCn: '塞拉斯', season: 'S9', patch: '9.2', type: 'NEW_RELEASE', date: '2019-01-25', unlockDate: '2019-02-08', note: '9.2 客户端上线（2019-02-08 随 9.3 补丁周期赛场解禁）' },
+  { id: 'Sylas', nameCn: '塞拉斯', season: 'S9', patch: '9.3', type: 'PRO_UNLOCK', date: '2019-02-08', note: '解脱者·塞拉斯 职业赛场正式解禁（LPL 春季赛年后可用）' },
+  { id: 'Yuumi', nameCn: '悠米', season: 'S9', patch: '9.10', type: 'NEW_RELEASE', date: '2019-05-14', unlockDate: '2019-05-28', note: '9.10 客户端上线（2019 台北 MSI 为 9.8 版本，悠米未上线）' },
+  { id: 'Yuumi', nameCn: '悠米', season: 'S9', patch: '9.11', type: 'PRO_UNLOCK', date: '2019-05-28', note: '魔法猫咪·悠米 职业赛场正式解禁（LPL 夏季赛起可用）' },
+  { id: 'Qiyana', nameCn: '奇亚娜', season: 'S9', patch: '9.13', type: 'NEW_RELEASE', date: '2019-06-28', unlockDate: '2019-07-12', note: '9.13 客户端上线（2019 首尔洲际赛及 9.13 版本官方禁用）' },
+  { id: 'Qiyana', nameCn: '奇亚娜', season: 'S9', patch: '9.14', type: 'PRO_UNLOCK', date: '2019-07-12', note: '元素女皇·奇亚娜 洲际赛结束后随 9.14 正式解禁' },
+  { id: 'Senna', nameCn: '赛娜', season: 'S9', patch: '9.22', type: 'NEW_RELEASE', date: '2019-11-10', unlockDate: '2019-11-24', note: '9.22 客户端上线（S9 全球总决赛决赛日发布，9.19 世界赛不可用）' },
+  { id: 'Senna', nameCn: '赛娜', season: 'S9', patch: '9.23', type: 'PRO_UNLOCK', date: '2019-11-24', note: '涤魂圣枪·赛娜 职业赛场解禁' },
+  { id: 'Aphelios', nameCn: '厄斐琉斯', season: 'S9', patch: '9.24', type: 'NEW_RELEASE', date: '2019-12-11', unlockDate: '2019-12-25', note: '9.24 客户端上线（2019-12-25 解禁，S10 季前/春季赛可用）' },
+  { id: 'Aphelios', nameCn: '厄斐琉斯', season: 'S9', patch: '9.24', type: 'PRO_UNLOCK', date: '2019-12-25', note: '残月之肃·厄斐琉斯 职业赛场解禁' },
+
+  // ==================== S6–S9 重做英雄（VGU / 职业体系大改） ====================
+  { id: 'Shen', nameCn: '慎', season: 'S6', patch: '6.2', type: 'REWORK', date: '2016-01-28', note: 'VGU 重做上线：魂刃剑阵重做（Q 拖拽强化普攻 + W 剑阵格挡普攻）' },
+  { id: 'Taric', nameCn: '塔里克', season: 'S6', patch: '6.8', type: 'REWORK', date: '2016-04-20', note: 'VGU 重做上线：宇宙之辉 2.5 秒延迟群体无敌重做' },
+  { id: 'Malzahar', affectedIds: ['Malzahar', 'Vladimir', 'Zyra'], nameCn: '玛尔扎哈 / 吸血鬼 / 婕拉等', season: 'S6', patch: '6.9', type: 'REWORK', date: '2016-05-04', note: '6.9 季中法师大改：玛尔扎哈女妖盾、吸血鬼蓄力E、婕拉被动植物海' },
+  { id: 'Ryze', nameCn: '瑞兹', season: 'S6', patch: '6.14', type: 'REWORK', date: '2016-07-13', note: 'VGU 重做上线：曲境折跃群体传送开车形态' },
+  { id: 'Yorick', nameCn: '约里克', season: 'S6', patch: '6.18', type: 'REWORK', date: '2016-09-08', note: 'VGU 重做上线：牧魂人迷雾室女（S6 全球总决赛 6.18 官方全程禁用）' },
+  { id: 'Leblanc', affectedIds: ['Leblanc', 'Rengar'], nameCn: '乐芙兰 / 狮子狗 / 卡特 / 男刀', season: 'S6', patch: '6.22', type: 'REWORK', date: '2016-11-10', note: '6.22 季前赛刺客大改：延迟印记妖姬、游泳Q免控狮子狗' },
+  { id: 'Warwick', nameCn: '沃里克', season: 'S7', patch: '7.2', type: 'REWORK', date: '2017-01-25', note: 'VGU 重做上线：祖安怒兽血迹追踪重做' },
+  { id: 'Galio', nameCn: '加里奥', season: 'S7', patch: '7.6', type: 'REWORK', date: '2017-03-22', note: 'VGU 重做上线：正义巨像 W 减伤群嘲 + R 半图英雄登场' },
+  { id: 'Maokai', affectedIds: ['Maokai', 'Sejuani', 'Zac'], nameCn: '茂凯 / 猪妹 / 扎克', season: 'S7', patch: '7.9', type: 'REWORK', date: '2017-05-03', note: '7.9 季中坦克大改：大树自然之握、猪妹猪皮永冻、扎克打包抓回大招' },
+  { id: 'Urgot', nameCn: '厄加特', season: 'S7', patch: '7.15', type: 'REWORK', date: '2017-07-26', note: 'VGU 重做上线：散弹膝盖重装战士 + 处决斩杀大招' },
+  { id: 'Evelynn', nameCn: '伊芙琳', season: 'S7', patch: '7.20', type: 'REWORK', date: '2017-10-11', note: 'VGU 重做上线：6 级伪装魅惑斩杀形态（S7 世界赛 7.18 仍为旧版）' },
+  { id: 'Swain', nameCn: '斯维因', season: 'S8', patch: '8.3', type: 'REWORK', date: '2018-02-07', note: 'VGU 重做上线：诺克萨斯统领拉魂乌鸦' },
+  { id: 'Irelia', nameCn: '艾瑞莉娅', season: 'S8', patch: '8.7', type: 'REWORK', date: '2018-04-04', note: 'VGU 重做上线：完全体刀妹（含 R 缴械与 W 减魔伤）' },
+  { id: 'Leblanc', nameCn: '乐芙兰', season: 'S8', patch: '8.8', type: 'REWORK', date: '2018-04-18', note: '8.8 刺客回调：乐芙兰回归瞬发魔影迷踪秒杀形态' },
+  { id: 'Aatrox', nameCn: '亚托克斯', season: 'S8', patch: '8.13', type: 'REWORK', date: '2018-06-27', note: 'VGU 重做上线：天神下凡三段 Q 剑锋击飞 + 开 R 复活' },
+  { id: 'Akali', nameCn: '阿卡丽', season: 'S8', patch: '8.15', type: 'REWORK', date: '2018-07-31', note: 'VGU 重做上线：霞阵无视防御塔真隐身刺客' },
+  { id: 'Nunu', nameCn: '努努和威朗普', season: 'S8', patch: '8.17', type: 'REWORK', date: '2018-08-28', note: 'VGU 重做上线：推雪球强 Gank 节奏打野' },
+  { id: 'Ezreal', nameCn: '伊泽瑞尔', season: 'S8', patch: '8.20', type: 'REWORK', date: '2018-10-09', note: 'VGU 重做上线：W 精华跃动标记引爆重做' },
+  { id: 'Kayle', nameCn: '凯尔 / 莫甘娜', season: 'S9', patch: '9.5', type: 'REWORK', date: '2019-03-06', note: 'VGU 重做上线：凯尔登神长阶 6/11/16 级进化机制（莫甘娜同步视觉更新）' },
+  { id: 'Mordekaiser', nameCn: '莫德凯撒', season: 'S9', patch: '9.12', type: 'REWORK', date: '2019-06-11', note: 'VGU 重做上线：轮回绝境强制 1v1 单挑死界大招' },
+  { id: 'Pantheon', nameCn: '潘森', season: 'S9', patch: '9.16', type: 'REWORK', date: '2019-08-16', note: 'VGU 重做上线：E 举盾正面免伤四路摇摆（S9 世界赛 9.19 已解禁）' },
+  { id: 'Diana', nameCn: '黛安娜', season: 'S9', patch: '9.24', type: 'REWORK', date: '2019-12-11', note: '玩法重做上线：E 月神冲刺与 R 新月降临技能互换' },
+
+  // ==================== S6–S9 官方赛事禁用（EVENT_DISABLED） ====================
+  { id: 'Yorick', nameCn: '约里克', season: 'S6', stageId: 'S6_WORLDS', patch: '6.18', type: 'EVENT_DISABLED', date: '2016-09-29', endDate: '2016-10-29', note: 'S6 全球总决赛（6.18 版本）官方默认全程禁用（6.18 重做刚上线）' },
+  { id: 'Xayah', nameCn: '霞', season: 'S7', stageId: 'S7_MSI', patch: '7.8', type: 'EVENT_DISABLED', date: '2017-05-10', endDate: '2017-05-21', note: '2017 巴西 MSI 季中冠军赛（7.8 版本）官方全程禁用' },
+  { id: 'Rakan', nameCn: '洛', season: 'S7', stageId: 'S7_MSI', patch: '7.8', type: 'EVENT_DISABLED', date: '2017-05-10', endDate: '2017-05-21', note: '2017 巴西 MSI 季中冠军赛（7.8 版本）官方全程禁用' },
+  { id: 'Ornn', nameCn: '奥恩', season: 'S7', stageId: 'S7_WORLDS', patch: '7.18', type: 'EVENT_DISABLED', date: '2017-10-05', endDate: '2017-11-04', note: 'S7 全球总决赛（7.18 版本）官方默认全程禁用' },
+  { id: 'Qiyana', nameCn: '奇亚娜', season: 'S9', stageId: 'S9_SUMMER_REG', patch: '9.13', type: 'EVENT_DISABLED', date: '2019-06-28', endDate: '2019-07-11', note: '2019 首尔洲际赛及 9.13 版本赛场禁用，9.14 起正式解禁' },
+];
+
+// 国际大赛正赛锁版本窗口：比赛期间比赛服严格锁定指定补丁，比赛日落幕后才进入休赛期最新客户端进度
+const LOCKED_TOURNAMENT_PATCH_WINDOWS = [
+  { stageId: 'S6_MSI', from: '2016-05-04', to: '2016-05-15', patchOrd: 608 },
+  { stageId: 'S6_WORLDS', from: '2016-09-29', to: '2016-10-29', patchOrd: 618 },
+  { stageId: 'S7_MSI', from: '2017-05-10', to: '2017-05-21', patchOrd: 708 },
+  { stageId: 'S7_WORLDS', from: '2017-09-23', to: '2017-11-04', patchOrd: 718 },
+  { stageId: 'S8_MSI', from: '2018-05-11', to: '2018-05-20', patchOrd: 808 },
+  { stageId: 'S8_WORLDS', from: '2018-10-01', to: '2018-11-03', patchOrd: 819 },
+  { stageId: 'S9_MSI', from: '2019-05-10', to: '2019-05-19', patchOrd: 908 },
+  { stageId: 'S9_WORLDS', from: '2019-10-02', to: '2019-11-10', patchOrd: 919 },
+];
+
+// 非 VGU 但影响职业 BP 分路/核心机制的精确补丁分水岭（与 champions.json 的 era_forms 一一对应）
+const MECHANIC_FORM_SHIFT_EVENTS = [
+  { id: 'Rengar', patch: '8.4', date: '2018-02-22' },
+  { id: 'Akali', patch: '9.3', date: '2019-02-06' },
+  { id: 'Camille', patch: '9.3', date: '2019-02-06' },
+  { id: 'Irelia', patch: '9.3', date: '2019-02-06' },
+  { id: 'Aatrox', patch: '9.9', date: '2019-05-01' },
+  { id: 'Zac', patch: '9.11', date: '2019-05-30' },
+  { id: 'Pyke', patch: '9.13', date: '2019-06-28' },
+  { id: 'Aatrox', patch: '9.14', date: '2019-07-17' },
+];
+
+const RELEASE_BY_ID = new Map(
+  CHAMPION_TIMELINE_EVENTS.filter((e) => e.type === 'NEW_RELEASE').map((e) => [e.id, e]),
+);
+const DISABLED_EVENTS_BY_ID = new Map();
+const REWORK_EVENTS_BY_ID = new Map();
+function registerFormShift(champId, ev) {
+  if (!REWORK_EVENTS_BY_ID.has(champId)) REWORK_EVENTS_BY_ID.set(champId, []);
+  REWORK_EVENTS_BY_ID.get(champId).push({ ...ev, id: champId, patchOrd: patchToOrdinal(ev.patch) });
+}
+for (const ev of CHAMPION_TIMELINE_EVENTS) {
+  if (ev.type === 'EVENT_DISABLED') {
+    if (!DISABLED_EVENTS_BY_ID.has(ev.id)) DISABLED_EVENTS_BY_ID.set(ev.id, []);
+    DISABLED_EVENTS_BY_ID.get(ev.id).push(ev);
+  } else if (ev.type === 'REWORK') {
+    const ids = Array.isArray(ev.affectedIds) && ev.affectedIds.length ? ev.affectedIds : [ev.id];
+    for (const cid of ids) registerFormShift(cid, ev);
+  }
+}
+for (const ev of MECHANIC_FORM_SHIFT_EVENTS) {
+  registerFormShift(ev.id, ev);
+}
+for (const list of REWORK_EVENTS_BY_ID.values()) {
+  list.sort((a, b) => a.patchOrd - b.patchOrd || a.date.localeCompare(b.date));
+}
+
+function isIsoDateString(v) {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 }
 
 /**
@@ -73,7 +206,129 @@ export function resolveChampionEraForm(champion, patchOrdinal) {
 }
 
 /**
- * 根据选定的时间轴阶段，生成全英雄池的出场可用性、重做形态与阶段 T 度视图
+ * 结合精确日历日期（上线日 / 解禁日 / 赛事锁版本窗口 / 重做日）判定单个英雄的出场状态与有效形态补丁序号
+ */
+export function resolveChampionCalendarState(champion, stageMeta, patchOrd, fallbackDisabledSet) {
+  const currentDate = isIsoDateString(stageMeta?.currentDate) ? stageMeta.currentDate : null;
+  // 若未提供日历日期，或调用方通过 patchWindows 显式注入了自定义补丁覆盖，沿用补丁序数 + event_disabled 规则
+  if (!currentDate || stageMeta?.patch_covered === true) {
+    if (champion.release_ordinal > patchOrd) {
+      return { status: 'NOT_RELEASED', effectivePatchOrd: patchOrd, releaseDate: null, unlockDate: null, disabledReason: null };
+    }
+    const isDis = fallbackDisabledSet.has(champion.id);
+    return {
+      status: isDis ? 'EVENT_DISABLED' : 'AVAILABLE',
+      effectivePatchOrd: patchOrd,
+      releaseDate: null,
+      unlockDate: null,
+      disabledReason: isDis ? `${stageMeta?.stage_name || '当前赛事'} 官方规则默认禁用` : null,
+    };
+  }
+
+  const lockedTournament = LOCKED_TOURNAMENT_PATCH_WINDOWS.find(
+    (w) => currentDate >= w.from && currentDate <= w.to && (!stageMeta.id || stageMeta.id === w.stageId),
+  );
+  const lockedCapOrd = lockedTournament ? lockedTournament.patchOrd : null;
+
+  const relEv = RELEASE_BY_ID.get(champion.id);
+  const releaseDate = relEv?.date || null;
+  const unlockDate = relEv ? (relEv.unlockDate || relEv.date) : null;
+
+  // 1. 国际大赛锁版本期间（如 S6 世界赛锁 6.18、S9 MSI 锁 9.8、S9 世界赛锁 9.19），晚于赛事补丁的新英雄在比赛服不存在
+  if (lockedCapOrd !== null && champion.release_ordinal > lockedCapOrd) {
+    return {
+      status: 'NOT_RELEASED',
+      effectivePatchOrd: lockedCapOrd,
+      releaseDate,
+      unlockDate,
+      disabledReason: null,
+    };
+  }
+
+  // 2. 有精确上线日记录的 S6–S9 新英雄：严格按上线日隐藏、解禁日前置灰禁用、解禁日后开放
+  if (relEv) {
+    if (currentDate < releaseDate) {
+      return {
+        status: 'NOT_RELEASED',
+        effectivePatchOrd: patchOrd,
+        releaseDate,
+        unlockDate,
+        disabledReason: null,
+      };
+    }
+  } else if (champion.release_ordinal > patchOrd) {
+    return {
+      status: 'NOT_RELEASED',
+      effectivePatchOrd: patchOrd,
+      releaseDate: null,
+      unlockDate: null,
+      disabledReason: null,
+    };
+  }
+
+  // 3. 计算重做与新英雄对应的当期有效技能形态补丁号
+  let effectivePatchOrd = lockedCapOrd ?? patchOrd;
+  if (relEv && currentDate >= releaseDate && effectivePatchOrd < champion.release_ordinal) {
+    effectivePatchOrd = champion.release_ordinal;
+  }
+  const reworks = REWORK_EVENTS_BY_ID.get(champion.id);
+  if (reworks && lockedCapOrd === null) {
+    for (const rw of reworks) {
+      if (currentDate >= rw.date && effectivePatchOrd < rw.patchOrd) {
+        effectivePatchOrd = rw.patchOrd;
+      } else if (currentDate < rw.date && effectivePatchOrd >= rw.patchOrd) {
+        effectivePatchOrd = rw.patchOrd - 1;
+      }
+    }
+  }
+
+  // 4. 官方赛事禁用精确日期区间检查（如 S6 世界赛约里克、S7 MSI 霞洛、S7 世界赛奥恩、S9 洲际赛奇亚娜）
+  const activeEventBan = (DISABLED_EVENTS_BY_ID.get(champion.id) || []).find(
+    (ev) => currentDate >= ev.date && currentDate <= (ev.endDate || ev.date),
+  );
+  if (activeEventBan) {
+    return {
+      status: 'EVENT_DISABLED',
+      effectivePatchOrd,
+      releaseDate,
+      unlockDate,
+      disabledReason: activeEventBan.note || `${stageMeta?.stage_name || '当前赛事'} 官方规则禁用`,
+    };
+  }
+
+  // 5. 已在客户端上线但尚未到达职业赛场解禁日（新英雄赛场冷却期）
+  if (relEv && unlockDate && currentDate < unlockDate) {
+    return {
+      status: 'EVENT_DISABLED',
+      effectivePatchOrd,
+      releaseDate,
+      unlockDate,
+      disabledReason: `新英雄赛场冷却禁用（${releaseDate} 上线，${unlockDate} 正式解禁）`,
+    };
+  }
+
+  // 6. 若该英雄未收录在精确禁用时间表，但外部自定义了 stageMeta.event_disabled（如测试手动传入的非时间轴英雄）
+  if (!DISABLED_EVENTS_BY_ID.has(champion.id) && !relEv && fallbackDisabledSet.has(champion.id)) {
+    return {
+      status: 'EVENT_DISABLED',
+      effectivePatchOrd,
+      releaseDate,
+      unlockDate,
+      disabledReason: `${stageMeta?.stage_name || '当前赛事'} 官方规则默认禁用`,
+    };
+  }
+
+  return {
+    status: 'AVAILABLE',
+    effectivePatchOrd,
+    releaseDate,
+    unlockDate,
+    disabledReason: null,
+  };
+}
+
+/**
+ * 根据选定的时间轴阶段（及可选的精确日历日期 currentDate），生成全英雄池的出场可用性、重做形态与阶段 T 度视图
  */
 export function buildStageChampionPool(championsDict, stageMeta) {
   const patchOrd = stageMeta.patch_ordinal ?? patchToOrdinal(stageMeta.patch);
@@ -104,15 +359,21 @@ export function buildStageChampionPool(championsDict, stageMeta) {
   const byId = {};
 
   for (const champ of Object.values(championsDict)) {
-    if (champ.release_ordinal > patchOrd) {
-      const item = { ...champ, status: 'NOT_RELEASED' };
+    const calState = resolveChampionCalendarState(champ, stageMeta, patchOrd, disabledSet);
+    if (calState.status === 'NOT_RELEASED') {
+      const item = {
+        ...champ,
+        status: 'NOT_RELEASED',
+        release_date: calState.releaseDate,
+        unlock_date: calState.unlockDate,
+      };
       unreleased.push(item);
       byId[champ.id] = item;
       continue;
     }
 
-    const eraForm = resolveChampionEraForm(champ, patchOrd);
-    const isEventDisabled = disabledSet.has(champ.id);
+    const eraForm = resolveChampionEraForm(champ, calState.effectivePatchOrd);
+    const isEventDisabled = calState.status === 'EVENT_DISABLED';
     const topTier = isEventDisabled
       ? 'DISABLED'
       : bestTierRank[champ.id] || (nuclearSet.has(champ.id) ? 'T0+' : 'T3');
@@ -120,7 +381,9 @@ export function buildStageChampionPool(championsDict, stageMeta) {
     const enriched = {
       ...champ,
       status: isEventDisabled ? 'EVENT_DISABLED' : 'AVAILABLE',
-      disabled_reason: isEventDisabled ? `${stageMeta.stage_name} 官方规则默认禁用` : null,
+      disabled_reason: calState.disabledReason,
+      release_date: calState.releaseDate,
+      unlock_date: calState.unlockDate,
       active_form: eraForm.form,
       active_form_note: eraForm.note,
       is_nuclear_threat: nuclearSet.has(champ.id),

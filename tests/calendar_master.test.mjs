@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createCalendarMaster, isCalendarDate } from '../engine/calendar_master.js';
-import { buildStageChampionPool } from '../engine/timeline_rules.js';
+import { CHAMPION_TIMELINE_EVENTS, createCalendarMaster, getChampionEventsForDate, getChampionEventsForSeason, isCalendarDate } from '../engine/calendar_master.js';
+import { CalendarTab } from '../ui/tab_calendar_draw.js';
 import { AppShell, makeHubConfig } from '../ui/app_shell.js';
+import { buildStageChampionPool } from '../engine/timeline_rules.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 const timeline = load('timeline_meta');
@@ -84,4 +85,91 @@ test('大厅旧赛段迁移到日期；选日联动席位但不改变已开棋�
   app.setDate('2017-03-12');
   assert.match(app.seatDateIssues(app.config.redTeam, 'RED').join(''), /不适用于/);
   assert.ok(!app.summary().includes('EDG'));
+});
+
+
+
+test('S6–S9 新英雄上线、赛场解禁、重做与赛事禁用时间轴完整且在日历正确渲染', () => {
+  const newReleases = CHAMPION_TIMELINE_EVENTS.filter((e) => e.type === 'NEW_RELEASE');
+  assert.equal(newReleases.length, 19);
+  for (const ev of CHAMPION_TIMELINE_EVENTS) {
+    assert.equal(isCalendarDate(ev.date), true, `无效日期 ${ev.id} ${ev.date}`);
+    if (ev.unlockDate) assert.ok(ev.unlockDate >= ev.date, `${ev.id} 解禁日不得早于上线日`);
+  }
+  const s6NewIds = newReleases.filter((e) => e.season === 'S6').map((e) => e.id);
+  assert.deepEqual(s6NewIds, ['Jhin', 'AurelionSol', 'Taliyah', 'Kled', 'Ivern', 'Camille']);
+  const disabledIds = CHAMPION_TIMELINE_EVENTS.filter((e) => e.type === 'EVENT_DISABLED').map((e) => e.id);
+  assert.deepEqual(disabledIds, ['Yorick', 'Xayah', 'Rakan', 'Ornn', 'Qiyana']);
+  assert.ok(getChampionEventsForDate('2017-04-19').some((e) => e.id === 'Xayah' && e.type === 'NEW_RELEASE'));
+  assert.ok(getChampionEventsForSeason('S9').some((e) => e.id === 'Pantheon' && e.type === 'REWORK'));
+
+  const history = load('tournament_history');
+  const schedule = load('lpl_schedule');
+  const tab = new CalendarTab({ timelineStages: timeline, worldbookPresets: presets, history, lplSchedule: schedule });
+  const master = createCalendarMaster(timeline, presets, config, champions);
+  const resolved = master.resolve('2017-04-19');
+  const stagePool = buildStageChampionPool(champions, resolved.stage);
+  const html = tab.render(resolved.stage, stagePool, {}, '2017-04-19');
+  assert.match(html, /当日英雄版本与赛场变动/);
+  assert.match(html, /霞/);
+  assert.match(html, /洛/);
+  assert.match(html, /重要比赛/);
+  assert.match(html, /英雄上线与解禁/);
+  assert.match(html, /重做英雄/);
+  assert.match(html, /比赛禁用英雄/);
+
+  // 验证 S6 精确日期标注与 S6 英雄上线/重做/禁用标签页内容
+  assert.equal(master.dateForStage('S6_SPRING_REG'), '2016-01-14');
+  assert.equal(master.dateForStage('S6_MSI'), '2016-05-04');
+  const s6Res = master.resolve('2016-02-01');
+  const s6Html = tab.render(s6Res.stage, buildStageChampionPool(champions, s6Res.stage), {}, '2016-02-01');
+  assert.match(s6Html, /2016-02-01 上线 \/ 2016-02-15 解禁/);
+  assert.match(s6Html, /约里克/);
+  assert.match(s6Html, /🆕烬/);
+
+  // 验证 S7 精确日期标注与 S7 英雄上线/重做/禁用标签页内容
+  assert.equal(master.dateForStage('S7_SPRING_REG'), '2017-01-19');
+  assert.equal(master.dateForStage('S7_MSI'), '2017-05-10');
+  assert.equal(master.dateForStage('S7_SUMMER_REG'), '2017-06-08');
+  assert.equal(master.dateForStage('S7_WORLDS'), '2017-09-23');
+  const s7Res = master.resolve('2017-08-23');
+  const s7Html = tab.render(s7Res.stage, buildStageChampionPool(champions, s7Res.stage), {}, '2017-08-23');
+  assert.match(s7Html, /2017-08-23 上线 \/ 2017-11-05 解禁/);
+  assert.match(s7Html, /🆕奥恩/);
+  assert.match(s7Html, /奥恩/);
+
+  // 验证 S8 与 S9 精确日期标注及英雄上线/重做/禁用标签页内容
+  assert.equal(master.dateForStage('S8_SPRING_REG'), '2018-01-15');
+  assert.equal(master.dateForStage('S8_MSI'), '2018-05-11');
+  assert.equal(master.dateForStage('S8_SUMMER_REG'), '2018-06-11');
+  assert.equal(master.dateForStage('S8_WORLDS'), '2018-10-01');
+  assert.equal(master.dateForStage('S9_SPRING_REG'), '2019-01-14');
+  assert.equal(master.dateForStage('S9_MSI'), '2019-05-10');
+  assert.equal(master.dateForStage('S9_SUMMER_REG'), '2019-06-01');
+  assert.equal(master.dateForStage('S9_WORLDS'), '2019-10-02');
+  const s8Res = master.resolve('2018-03-07');
+  const s8Html = tab.render(s8Res.stage, buildStageChampionPool(champions, s8Res.stage), {}, '2018-03-07');
+  assert.match(s8Html, /🆕卡莎/);
+  const s9Res = master.resolve('2019-06-28');
+  const s9Html = tab.render(s9Res.stage, buildStageChampionPool(champions, s9Res.stage), {}, '2019-06-28');
+  assert.match(s9Html, /奇亚娜/);
+});
+
+
+test('重要比赛按赛事分类配色，生涯模式主角所在队伍比赛标注星号', () => {
+  const history = load('tournament_history');
+  const schedule = load('lpl_schedule');
+  const tab = new CalendarTab({ timelineStages: timeline, worldbookPresets: presets, history, lplSchedule: schedule });
+  const master = createCalendarMaster(timeline, presets, config, champions);
+  const res = master.resolve('2016-04-23');
+  const pool = buildStageChampionPool(champions, res.stage);
+  const career = { enabled: true, teamTag: 'RNG', protagonistIgn: 'LinChen', startedAtDate: '2016-01-14' };
+  const html = tab.render(res.stage, pool, {}, '2016-04-23', {}, {}, career);
+  assert.match(html, /is-cat-worlds/);
+  assert.match(html, /is-cat-msi/);
+  assert.match(html, /is-cat-regional/);
+  assert.match(html, /is-cat-po/);
+  assert.match(html, /★ 主角出战/);
+  assert.match(html, /★ 主角战队赛程/);
+  assert.match(html, /mc-syscal-star/);
 });

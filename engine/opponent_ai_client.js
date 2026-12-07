@@ -6,7 +6,7 @@
  * 3. 本地高策略兜底棋手（供未填 Key 时离线体验测试或网络超时救急）
  */
 
-import { ROLES, ROLE_LABELS_CN, getCurrentTurn, getOtherSide, getTeamForSide, getPublicDraftPicks, isChampionSelectable } from './bp_board_state.js';
+import { ROLES, ROLE_LABELS_CN, getCurrentTurn, getOtherSide, getTeamForSide, getPublicDraftPicks, isChampionSelectable, resolveSeriesTacticalBrief } from './bp_board_state.js';
 import { swapBenchWithStarter } from './roster_manager.js';
 import { getStageSignatures, getStageWorldbook } from './stage_team_profile.js';
 
@@ -248,12 +248,28 @@ export function computeSmartFallbackMove(state, actingSide = getCurrentTurn(stat
   const enemyMissingRoles = ROLES.filter((r) => !enemyCoveredRoles.has(r));
   const enemyMissingSigs = new Set(enemyMissingRoles.flatMap((r) => getStageSignatures(state.stagePool, userTeam.players?.[r]?.signatures)));
 
+  // 败局防头铁 & 生死局搏至无憾战术修正
+  const brief = resolveSeriesTacticalBrief(state, actingSide);
+  const enemyMvpId = brief.isComingOffLoss ? (brief.lastGameMvp?.champId || '') : '';
+  const enemyStandoutIds = new Set(
+    brief.isComingOffLoss ? (brief.enemyStandoutHeroes || []).map((h) => h.champId).filter(Boolean) : [],
+  );
+  const ownLastPickIds = new Set(
+    brief.isComingOffLoss ? (brief.ownLastLineup || []).map((h) => h.champId).filter(Boolean) : [],
+  );
+  const starSigIds = new Set(
+    ROLES.filter((r) => Number(aiTeam.players?.[r]?.ovr ?? 85) >= 88)
+      .flatMap((r) => getStageSignatures(state.stagePool, aiTeam.players?.[r]?.signatures)),
+  );
+
   const TIER_SCORE = { 'T0+': 100, T0: 85, T1: 68, T2: 50, T3: 30 };
   const candidates = state.stagePool.available
     .filter((c) => isChampionSelectable(state, c.id))
     .map((c) => {
       let score = TIER_SCORE[c.best_tier] || 30;
       if (turn.type === 'BAN') {
+        if (enemyMvpId && c.id === enemyMvpId) score += 52; // 败局防头铁：最高优先级按死对方上局 MVP
+        else if (enemyStandoutIds.has(c.id)) score += 38;  // 败局防头铁：重点封锁对方上局发挥亮眼英雄
         if (enemyMissingSigs.has(c.id)) score += 36; // 二轮/提前封禁敌方缺口位置绝活
         else if (userSigs.has(c.id)) score += 26;
         if (aiSigs.has(c.id)) score -= 12; // 尽量避免自 Ban 绝活
@@ -263,6 +279,22 @@ export function computeSmartFallbackMove(state, actingSide = getCurrentTurn(stat
         if (enemyMissingSigs.has(c.id) && !coveredPrimaryRoles.has(c.roles[0])) score += 16; // 以抢代 Ban 加权
         if (c.roles.length >= 2 && turn.phase === 'PICK_1') score += 12; // 一轮偏好多路摇摆
         if (coveredPrimaryRoles.has(c.roles[0])) score -= 35; // 避免位置严重重叠
+
+        // 败局变阵与防头铁：优先以抢代 Ban 敌方上局亮眼点，并拒绝头铁复刻上局失利常规阵容
+        if (brief.isComingOffLoss) {
+          if ((c.id === enemyMvpId || enemyStandoutIds.has(c.id)) && !coveredPrimaryRoles.has(c.roles[0])) {
+            score += 24;
+          }
+          if (ownLastPickIds.has(c.id) && c.best_tier !== 'T0+') {
+            score -= 24;
+          }
+        }
+        // 生死局搏至无憾：解放压箱底绝活（Pocket Pick）与非常规多路摇摆巧思
+        if (brief.isDoOrDie) {
+          if (aiSigs.has(c.id)) score += 24;
+          if (starSigIds.has(c.id)) score += 10;
+          if (c.roles.length >= 2) score += 14;
+        }
       }
       score += Math.random() * 6;
       return { id: c.id, name: c.name_cn, score };
@@ -286,9 +318,18 @@ export function computeSmartFallbackMove(state, actingSide = getCurrentTurn(stat
     else break;
   }
 
+  let coachReasoning = `${aiTeam.coach_name} 基于版本优先级与双方绝活池做出稳健${turn.type === 'BAN' ? '封锁' : '选人'}决策。`;
+  if (brief.isComingOffLoss && turn.type === 'BAN' && chosen.some((id) => id === enemyMvpId || enemyStandoutIds.has(id))) {
+    coachReasoning = `${aiTeam.coach_name} 拒绝头铁，果断针对并封锁敌方上局发挥亮眼的 MVP/核心英雄！`;
+  } else if (brief.isDoOrDie && turn.type === 'PICK' && chosen.some((id) => aiSigs.has(id) || (state.stagePool.byId[id]?.roles?.length ?? 0) >= 2)) {
+    coachReasoning = `${aiTeam.coach_name} 生死局搏至无憾，果断掏出压箱底绝活与摇摆新巧思破局！`;
+  } else if (brief.isComingOffLoss && turn.type === 'PICK') {
+    coachReasoning = `${aiTeam.coach_name} 吸取上局失利教训主动变阵，拒绝照搬败阵重构团队节奏。`;
+  }
+
   return {
     championIds: chosen,
-    coachReasoning: `${aiTeam.coach_name} 基于版本优先级与双方绝活池做出稳健${turn.type === 'BAN' ? '封锁' : '选人'}决策。`,
+    coachReasoning,
   };
 }
 
@@ -403,18 +444,21 @@ async function requestMove(state, actingSide, apiConfig, signal) {
     return `${prefix}：[${t.label}] ${who}(${sideLabel}) ${t.type === 'BAN' ? '禁用' : '选用'} ${t.slots.length} 个`;
   }).join(' → ');
 
-  // 系列赛比分与选边背景块（仅含公开事实，绝不泄露敌方私有思考）
+  // 系列赛比分、选边、败局防头铁复盘与生死局战术块（仅含公开事实，绝不泄露敌方私有思考）
   const sc = state.seriesContext;
+  const brief = resolveSeriesTacticalBrief(state, actingSide);
+  const enemyBrief = resolveSeriesTacticalBrief(state, otherSide);
   let seriesBlock = `- 本局阵营：我方为【${actingSide === 'BLUE' ? '蓝色方（先禁先选、B1 一抢优势）' : '红色方（二轮先禁先选、R5 尾楼 Counter 优势）'}】，敌方为【${otherSide === 'BLUE' ? '蓝色方' : '红色方'}】`;
+  let tacticalMandateBlock = '';
   if (sc) {
     const myScore = sc.scoreBySide?.[actingSide] ?? 0;
     const enemyScore = sc.scoreBySide?.[otherSide] ?? 0;
-    const pressure = myScore === sc.winsRequired - 1 && enemyScore === sc.winsRequired - 1
-      ? '🔥 决胜局生死战（赢则夺胜，输则淘汰）'
+    const pressure = brief.isDeciderGame
+      ? '🔥 决胜局生死战（战歌响起，赢则晋级夺胜，输则直接出局）'
       : myScore === sc.winsRequired - 1
         ? '我方赛点局（再赢 1 局拿下系列赛）'
-        : enemyScore === sc.winsRequired - 1
-          ? '⚠️ 敌方赛点局（我方背水一战，必须变阵破局）'
+        : brief.isFacingElimination
+          ? '⚠️ 敌方赛点局·我方绝境生死局（退无可退背水一战，必须变阵破局）'
           : '系列赛进行中';
     const sideOrigin = sc.sideSelectorSide
       ? `${sc.sideSelectorSide === actingSide ? '我方' : '敌方'}(${sc.sideSelectorTag})通过「${sc.sideSelectReason === 'COIN_TOSS' ? '赛前抛硬币' : '上局败者选边权'}」主动选择了【${sc.sideSelectorSide === 'BLUE' ? '蓝色方' : '红色方'}】`
@@ -424,6 +468,49 @@ async function requestMove(state, actingSide, apiConfig, signal) {
       : '';
     seriesBlock = `- 系列赛制：${sc.format}${sc.roundLabel ? ` · ${sc.roundLabel}` : ''}｜当前第 ${sc.currentGame} 局｜大比分：**我方 ${aiTeam.team_tag} ${myScore} : ${enemyScore} ${userTeam.team_tag} 敌方**（${pressure}）
 - 双方选边事实：${sideOrigin}；本局我方在【${actingSide === 'BLUE' ? '蓝色方' : '红色方'}】，敌方在【${otherSide === 'BLUE' ? '蓝色方' : '红色方'}】${prevGamesText ? `\n- 前序小局回顾：\n${prevGamesText}` : ''}`;
+
+    const fmtLineupDetail = (lineup) => (lineup || [])
+      .map((item) => `${item.roleLabel || item.role}${item.ign ? ` ${item.ign}` : ''}:${item.champId ? `${item.champId}(${item.champName})` : item.champName}`)
+      .join(' / ');
+
+    const subBlocks = [];
+    if (brief.lastGame) {
+      const mvpDesc = brief.lastGameMvp
+        ? `${brief.lastGameMvp.teamTag ? `[${brief.lastGameMvp.teamTag}] ` : ''}${brief.lastGameMvp.ign ? `${brief.lastGameMvp.ign} · ` : ''}${brief.lastGameMvp.champId}(${brief.lastGameMvp.champName})`
+        : '暂无记录';
+      const standoutsDesc = (brief.standoutHeroes || [])
+        .map((h) => `${h.ign ? `${h.ign}·` : ''}${h.champId}(${h.champName})`)
+        .join('、') || mvpDesc;
+
+      if (brief.isComingOffLoss) {
+        subBlocks.push(`【⚠️ 败局复盘 · 防头铁变阵硬约束（我方上局落败，本局严禁头铁！）】
+- 上局 MVP（敌方致胜核心）：**${mvpDesc}**
+- 敌方上局完整五路阵容：[${fmtLineupDetail(brief.enemyLastLineup) || '见前序回顾'}]
+- 我方上局失利五路阵容：[${fmtLineupDetail(brief.ownLastLineup) || '见前序回顾'}]
+- 敌方上局发挥亮眼英雄：**${standoutsDesc}**${brief.reviewNote ? `\n- 上局败因复盘备注：${brief.reviewNote}` : ''}
+- 防头铁死命令：
+  1. 严禁盲目头铁把敌方上局 MVP【${mvpDesc}】及发挥亮眼英雄【${standoutsDesc}】继续舒服放给对手！必须优先在 Ban 位按死、以抢代 Ban 拆体系，或预留明确对线/团战 Counter 英雄针对；
+  2. 严禁原封不动照抄我方上局失利阵容，必须结合本局选边主动变阵、切换发力节奏点！`);
+      } else if (enemyBrief.isComingOffLoss) {
+        subBlocks.push(`【🔍 上局赛后情报（我方上局获胜，警惕败方针对变阵）】
+- 上局我方 MVP：**${mvpDesc}**｜上局亮眼英雄：[${standoutsDesc}]
+- 我方上局获胜阵容：[${fmtLineupDetail(brief.ownLastLineup)}]｜敌方上局阵容：[${fmtLineupDetail(brief.enemyLastLineup)}]
+- 博弈提示：敌方刚输一局大概率针对封锁或抢夺我方上局 MVP 与亮眼英雄，请做好体系备选与反针对心理准备。`);
+      }
+    }
+
+    if (brief.isDoOrDie) {
+      subBlocks.push(`【🔥 生死局 · 搏至无憾新战术巧思令（${brief.isDeciderGame ? '决胜局战歌响起，一局定生死' : '对手手握赛点，我方退无可退'}）】
+- 破釜沉舟定调：当前已至绝境生死战，解除常规局保守求稳束缚，严禁选出被动挨打的“慢性死亡”阵容！
+- 允许并鼓励祭出【新战术、新巧思】：
+  1. 敢于亮出选手的**压箱底本命绝活（Pocket Pick）**——哪怕只是版本 T2/T3 冷门奇兵，只要契合选手绝活与局部克制即可果断锁下；
+  2. 善用**多位置非常规摇摆（Flex 心理战）**与**尾楼奇招 Counter**打乱对手部署；
+  3. 敢于设计极致前中期进攻提速、全球流支援抓边、四一分推或大核奇袭等新巧思体系，宁可站着打光最后一颗子弹搏至无憾，绝不抱残守缺遗憾离场！`);
+    }
+
+    if (subBlocks.length) {
+      tacticalMandateBlock = `\n${subBlocks.join('\n\n')}`;
+    }
   }
 
   const systemPrompt = `你是《英雄联盟》S6–S9 职业赛场顶级主教练 AI 棋手。
@@ -446,7 +533,7 @@ async function requestMove(state, actingSide, apiConfig, signal) {
   const buildUserPrompt = (retryError = '') => `【一、时间线版本、系列赛比分与双方选边】
 - 赛事阶段：${stage.stage_name} | 比赛补丁：Patch ${stage.patch} | 规则：${stage.draft_rule === '6ban' ? 'S6经典6-Ban(无二轮Ban!)' : '两阶段10-Ban(二轮红先禁先选)'}
 - 版本核心生态：${stage.landmark_notes}
-${seriesBlock}
+${seriesBlock}${tacticalMandateBlock}
 
 【二、双方完整世界书档案与选手英雄池（双方全可见 · 含版本强度与存活态）】
 ▶ 我方（${actingSide === 'BLUE' ? '蓝色方' : '红色方'} · ${aiTeam.team_name}｜主教练：${aiTeam.coach_name}）世界书：
@@ -684,9 +771,13 @@ export async function requestAICoachSideChoice({ stagePool, ownTeam, opponentTea
 必须仅输出合法 JSON，不要输出其他文字：
 {"side":"BLUE" 或 "RED","reasoning":"30~60字简明说明选边战术理由"}`;
 
+  const lastMvpInfo = lastGame?.mvp ? `｜上局MVP：${lastGame.mvp.ign ? `${lastGame.mvp.ign}·` : ''}${lastGame.mvp.champName || lastGame.mvp.champId}` : '';
+  const lastStandoutInfo = lastGame?.standoutHeroes?.length
+    ? `｜对方亮眼英雄：[${lastGame.standoutHeroes.map((h) => h.champName || h.champId).join('、')}]`
+    : '';
   const userPrompt = `【赛事与版本】${stage.stage_name || ''} | Patch ${stage.patch || ''} | ${series?.format || 'BO3'} 第 ${series?.currentGame || 1} 局
 【当前总比分】${series?.teams?.A?.team_tag || 'A'} ${series?.score?.A ?? 0} : ${series?.score?.B ?? 0} ${series?.teams?.B?.team_tag || 'B'}
-${lastGame ? `【上一局】蓝方 ${lastGame.blueTag}${lastGame.bluePicks?.length ? `(${lastGame.bluePicks.join('/')})` : ''} vs 红方 ${lastGame.redTag}${lastGame.redPicks?.length ? `(${lastGame.redPicks.join('/')})` : ''} -> ${lastGame.winnerTag} 胜` : '【选边来源】赛前抛硬币获胜'}
+${lastGame ? `【上一局复盘】蓝方 ${lastGame.blueTag}${lastGame.bluePicks?.length ? `(${lastGame.bluePicks.join('/')})` : ''} vs 红方 ${lastGame.redTag}${lastGame.redPicks?.length ? `(${lastGame.redPicks.join('/')})` : ''} -> ${lastGame.winnerTag} 胜${lastMvpInfo}${lastStandoutInfo}` : '【选边来源】赛前抛硬币获胜'}
 【我方世界书与阵容】${ownTeam?.team_name || ''}（主教练：${ownTeam?.coach_name || ''}）
 ${getStageWorldbook(stagePool, ownTeam?.worldbook_entry || '')}
 - 五人：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${ownTeam?.players?.[r]?.ign || r}(OVR ${ownTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}
@@ -807,9 +898,13 @@ export async function requestAICoachPostLossDecision({
 必须仅输出合法 JSON，不要输出其他文字：
 {"side":"BLUE" 或 "RED","subBenchIndex": null 或 合法替补编号整数,"reasoning":"40~80字说明选边理由与是否换人变阵的战术考量"}`;
 
+  const postLossMvp = lastGame?.mvp ? `｜上局MVP：${lastGame.mvp.ign ? `${lastGame.mvp.ign}·` : ''}${lastGame.mvp.champName || lastGame.mvp.champId}` : '';
+  const postLossStandout = lastGame?.standoutHeroes?.length
+    ? `｜对方亮眼英雄：[${lastGame.standoutHeroes.map((h) => h.champName || h.champId).join('、')}]`
+    : '';
   const userPrompt = `【赛事与比分】${stage.stage_name || ''} | Patch ${stage.patch || ''} | ${series?.format || 'BO3'} 第 ${series?.currentGame || 2} 局
 - 总比分：${series?.teams?.A?.team_tag || 'A'} ${series?.score?.A ?? 0} : ${series?.score?.B ?? 0} ${series?.teams?.B?.team_tag || 'B'}
-${lastGame ? `- 上一局回顾：蓝方 ${lastGame.blueTag}${lastGame.bluePicks?.length ? `(${lastGame.bluePicks.join('/')})` : ''} vs 红方 ${lastGame.redTag}${lastGame.redPicks?.length ? `(${lastGame.redPicks.join('/')})` : ''} → ${lastGame.winnerTag} 胜` : ''}
+${lastGame ? `- 上一局回顾：蓝方 ${lastGame.blueTag}${lastGame.bluePicks?.length ? `(${lastGame.bluePicks.join('/')})` : ''} vs 红方 ${lastGame.redTag}${lastGame.redPicks?.length ? `(${lastGame.redPicks.join('/')})` : ''} → ${lastGame.winnerTag} 胜${postLossMvp}${postLossStandout}` : ''}
 【我方世界书与当前首发】${ownTeam?.team_name || ''}
 ${getStageWorldbook(stagePool, ownTeam?.worldbook_entry || '')}
 - 当前首发：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${ownTeam?.players?.[r]?.ign || r}(OVR ${ownTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}
