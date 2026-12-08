@@ -37,10 +37,11 @@ export class DraftDirector {
   #task = null;
   #disposed = false;
 
-  constructor({ board, channels = {}, enableChannelB = false, pace = 0, onUpdate = () => {} }) {
+  constructor({ board, channels = {}, enableChannelB = false, thinkingMode = null, pace = 0, onUpdate = () => {} }) {
     this.board = board;
     this.channels = channels;
     this.enableChannelB = enableChannelB;
+    this.thinkingMode = thinkingMode === 'fast' || thinkingMode === 'strategic' ? thinkingMode : null;
     const requestedPace = Number(pace?.delayMs ?? pace);
     this.pace = Number.isFinite(requestedPace) ? Math.max(0, requestedPace) : 0;
     this.onUpdate = onUpdate;
@@ -105,12 +106,13 @@ export class DraftDirector {
 
   #controllerConfig(side, useLocal) {
     const controller = useLocal ? 'LOCAL_SMART' : getControllerForSide(this.board, side);
+    const modePatch = this.thinkingMode ? { thinkingMode: this.thinkingMode } : {};
     switch (controller) {
       case 'LOCAL_SMART': return { mode: 'local_smart' };
-      case 'SILLYTAVERN': return { mode: 'sillytavern' };
+      case 'SILLYTAVERN': return { mode: 'sillytavern', ...modePatch };
       case 'SESSION_BRIDGE': return { mode: 'session_bridge' };
-      case 'OPENAI_A': return { ...this.channels.A, mode: 'openai_compat' };
-      case 'OPENAI_B': return { ...this.channels[this.enableChannelB ? 'B' : 'A'], mode: 'openai_compat' };
+      case 'OPENAI_A': return { ...this.channels.A, mode: 'openai_compat', ...modePatch };
+      case 'OPENAI_B': return { ...this.channels[this.enableChannelB ? 'B' : 'A'], mode: 'openai_compat', ...modePatch };
       default: throw new Error('该方未配置可用的 AI 棋手');
     }
   }

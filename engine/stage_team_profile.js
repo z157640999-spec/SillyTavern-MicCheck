@@ -73,3 +73,50 @@ export function getStageWorldbook(stagePool, entry) {
     return MASK;
   });
 }
+
+const FAST_WORLDBOOK_MAX_CHARS = 220;
+const STRATEGIC_WORLDBOOK_MAX_CHARS = 1800;
+const DEFAULT_WORLDBOOK_MAX_CHARS = 2500;
+
+/**
+ * 根据思考模式裁剪并提炼赛段脱敏后的世界书：
+ * - 'fast'（快速思考）：提炼核心执教风格首段与最新转会/主角动态锚点，压缩至 ~220 字以内，大幅降低推理耗时与断连率；
+ * - 'strategic'（战略审视）：保留完整战术体系、选手联动细节与补充词条（安全封顶 1800 字防极端粘贴撑爆上下文）；
+ * - 未指定（兼容旧接口）：仅执行脱敏与 2500 字安全上限。
+ */
+export function formatWorldbookForThinkingMode(stagePool, entry, thinkingMode) {
+  const clean = getStageWorldbook(stagePool, entry).replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (!clean) return '';
+  if (thinkingMode === 'fast') {
+    const lines = clean.split('\n').map((l) => l.trim()).filter(Boolean);
+    const dynamicNotes = lines.filter((l) => /^【(?:转会锁定|自定义主角)/.test(l));
+    const coreLines = lines.filter((l) => !/^【(?:转会锁定|自定义主角)/.test(l));
+    const coreJoined = coreLines.join(' ').replace(/\s+/g, ' ');
+    // 取前两句核心战术定调（按句号/分号切分），避免截出半截句子
+    const sentences = coreJoined.split(/(?<=[。！？；;])/u).map((s) => s.trim()).filter(Boolean);
+    let digest = '';
+    const capCore = dynamicNotes.length ? 150 : FAST_WORLDBOOK_MAX_CHARS;
+    for (const s of sentences) {
+      if (digest && digest.length + s.length > capCore) break;
+      digest += s;
+      if (digest.length >= capCore) break;
+    }
+    if (!digest) digest = coreJoined;
+    if (digest.length > capCore) digest = `${digest.slice(0, capCore - 1)}…`;
+    if (dynamicNotes.length) {
+      const latestNote = dynamicNotes.at(-1).replace(/\s+/g, ' ');
+      const shortNote = latestNote.length > 66 ? `${latestNote.slice(0, 65)}…` : latestNote;
+      const combined = `${digest} ${shortNote}`.trim();
+      return combined.length > FAST_WORLDBOOK_MAX_CHARS ? `${combined.slice(0, FAST_WORLDBOOK_MAX_CHARS - 1)}…` : combined;
+    }
+    return digest;
+  }
+  if (thinkingMode === 'strategic') {
+    return clean.length > STRATEGIC_WORLDBOOK_MAX_CHARS
+      ? `${clean.slice(0, STRATEGIC_WORLDBOOK_MAX_CHARS - 1)}…`
+      : clean;
+  }
+  return clean.length > DEFAULT_WORLDBOOK_MAX_CHARS
+    ? clean.slice(0, DEFAULT_WORLDBOOK_MAX_CHARS)
+    : clean;
+}

@@ -16,6 +16,7 @@ export function withoutApiKeys(config) {
   };
   if (copy.api) copy.api = redact(copy.api);
   if (copy.apiChannels) copy.apiChannels = Object.fromEntries(Object.entries(copy.apiChannels).map(([name, channel]) => [name, redact(channel)]));
+  if (Array.isArray(copy.apiPresets)) copy.apiPresets = copy.apiPresets.map(redact);
   return copy;
 }
 
@@ -30,10 +31,17 @@ export function apiKeyEndpoint(baseUrl) {
   }
 }
 
-// A separate, explicitly opted-in record for each channel. This is browser storage,
-// not encrypted storage; normal settings must still pass through withoutApiKeys().
+const SAFE_PRESET_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+// A separate, explicitly opted-in record for each channel (and saved API preset).
+// This is browser storage, not encrypted storage; normal settings must still pass through withoutApiKeys().
 export function createApiKeyStore(storage) {
   const nameFor = (id) => id === 'A' || id === 'B' ? `st_miccheck_remembered_api_key_v1_${id}` : null;
+  const presetNameFor = (presetId) => typeof presetId === 'string' && SAFE_PRESET_ID.test(presetId)
+    ? `st_miccheck_remembered_api_key_preset_v1_${presetId}`
+    : null;
+  const sessionPresetKeys = new Map();
+
   return {
     load(id, baseUrl) {
       const name = nameFor(id), endpoint = apiKeyEndpoint(baseUrl);
@@ -53,6 +61,55 @@ export function createApiKeyStore(storage) {
     },
     forget(id) {
       const name = nameFor(id);
+      if (!storage || !name) return false;
+      try { storage.removeItem(name); return true; } catch { return false; }
+    },
+    setSessionPreset(presetId, baseUrl, key) {
+      if (typeof presetId !== 'string' || !SAFE_PRESET_ID.test(presetId)) return false;
+      const trimmedUrl = String(baseUrl ?? '').trim();
+      const trimmedKey = typeof key === 'string' ? key.trim() : '';
+      if (!trimmedUrl || !trimmedKey) {
+        sessionPresetKeys.delete(presetId);
+        return false;
+      }
+      sessionPresetKeys.set(presetId, { baseUrl: trimmedUrl, endpoint: apiKeyEndpoint(trimmedUrl), key: trimmedKey });
+      return true;
+    },
+    loadPreset(presetId, baseUrl) {
+      if (typeof presetId !== 'string' || !SAFE_PRESET_ID.test(presetId)) return '';
+      const trimmedUrl = String(baseUrl ?? '').trim();
+      const endpoint = apiKeyEndpoint(trimmedUrl);
+      const mem = sessionPresetKeys.get(presetId);
+      if (mem && ((endpoint && mem.endpoint === endpoint) || mem.baseUrl === trimmedUrl)) {
+        return mem.key;
+      }
+      const name = presetNameFor(presetId);
+      if (!name || !endpoint) return '';
+      try {
+        const saved = JSON.parse(storage?.getItem(name) ?? 'null');
+        return saved?.endpoint === endpoint && typeof saved.key === 'string' ? saved.key.trim() : '';
+      } catch { return ''; }
+    },
+    isPresetRemembered(presetId, baseUrl) {
+      const name = presetNameFor(presetId), endpoint = apiKeyEndpoint(baseUrl);
+      if (!name || !endpoint) return false;
+      try {
+        const saved = JSON.parse(storage?.getItem(name) ?? 'null');
+        return Boolean(saved?.endpoint === endpoint && typeof saved.key === 'string' && saved.key.trim());
+      } catch { return false; }
+    },
+    rememberPreset(presetId, baseUrl, key) {
+      const name = presetNameFor(presetId), endpoint = apiKeyEndpoint(baseUrl);
+      if (!storage || !name || !endpoint || typeof key !== 'string' || !key.trim()) return false;
+      sessionPresetKeys.set(presetId, { baseUrl: String(baseUrl).trim(), endpoint, key: key.trim() });
+      try {
+        storage.setItem(name, JSON.stringify({ endpoint, key: key.trim() }));
+        return true;
+      } catch { return false; }
+    },
+    forgetPreset(presetId) {
+      sessionPresetKeys.delete(presetId);
+      const name = presetNameFor(presetId);
       if (!storage || !name) return false;
       try { storage.removeItem(name); return true; } catch { return false; }
     },

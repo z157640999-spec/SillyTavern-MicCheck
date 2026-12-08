@@ -46,6 +46,6 @@ npm test
    - `constructor({ timelineStages, worldbookPresets, lplSchedule, history })`
    - `hydrateState({ seasonPlaces, bracketWinners, worldsDecisions })` & `exportState() -> { seasonPlaces, bracketWinners }`（世界赛决策通过 `reconcileSchedule(config)` 更新到 `config.calendarWorldsDecisions`）
    - `reconcileSchedule(config)`
-   - `render(stage, stagePool, teamOverrides, currentDate, drawOverrides, matchResults, careerMode, dateControlHtml)`
+   - `render(stage, stagePool, teamOverrides, currentDate, drawOverrides, matchResults, careerMode, dateControlHtml, careerView?)` —— 主壳可传入 `{ date, stage, check }` 启用只读日期预览，`currentDate` 仍是已提交的生涯日期。宿主在浏览回调中只更新临时预览；`data-cal-career-jump` 绑定显式跳转，提交时须再次校验。独立调试台无生涯模式，不传该参数即可保持原有行为。
    - `setWorldsGroups(stageId, draw, config)` —— `draw` 为抽签后的四组数据，传 `null` 恢复历史。赛程缺失或生涯小组赛已结算、经过或锁定时拒绝修改。
    - `bind(rootEl, callbacks)` —— 支持回调：`onStage`, `onDate`, `onGoTeams`, `onLoadMatch`, `onOpenMatch`, `onDrawOverride`, `onResetDrawOverride`, `onSetBracketBoard`, `onSetWorldsGroups`, `onBracketWinner`, `onSkipMatch`, `onResetMatchResult`, `onAnthemNext`, `onAnthemStop`, `onRefresh`。宿主在 `onSetWorldsGroups(stageId, draw)` 中调用校验方法，通过后才提交并重算；组件随后调用 `onRefresh({ persist: false })`，此时只需重绘。

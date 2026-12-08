@@ -8,15 +8,38 @@
 
 import { ROLES, ROLE_LABELS_CN, getCurrentTurn, getOtherSide, getTeamForSide, getPublicDraftPicks, isChampionSelectable, resolveSeriesTacticalBrief } from './bp_board_state.js';
 import { swapBenchWithStarter } from './roster_manager.js';
-import { getStageSignatures, getStageWorldbook } from './stage_team_profile.js';
+import { formatWorldbookForThinkingMode, getStageSignatures } from './stage_team_profile.js';
 
 const OPPONENT_DEADLINE_MS = 45_000;
+export const THINKING_MODE_PROFILES = Object.freeze({
+  fast: Object.freeze({
+    id: 'fast',
+    label: '⚡ 快速思考',
+    deadlineMs: 50_000,
+    summary: '轻量化世界书摘要 + 精简直出提示词 + 50 秒响应时限（防长考断连，适合日常流畅对弈）',
+  }),
+  strategic: Object.freeze({
+    id: 'strategic',
+    label: '♟️ 战略审视',
+    deadlineMs: 90_000,
+    summary: '完整战略世界书 + 四步法深度推演 + 90 秒宽裕思考时间（适合推理模型深度博弈）',
+  }),
+});
+
+export function resolveThinkingDeadlineMs(thinkingMode) {
+  if (thinkingMode === 'fast') return THINKING_MODE_PROFILES.fast.deadlineMs;
+  if (thinkingMode === 'strategic') return THINKING_MODE_PROFILES.strategic.deadlineMs;
+  return OPPONENT_DEADLINE_MS;
+}
+
 const TIER_ORDER = { 'T0+': 0, T0: 1, T1: 2, T2: 3, T3: 4 };
 
 // One budget for the whole operation (including response bodies and any invalid-response retry).
 // The race also discards late results from SillyTavern's generateRaw, which exposes no AbortSignal.
-async function withOpponentDeadline(signal, run) {
+async function withOpponentDeadline(signal, run, deadlineMs = OPPONENT_DEADLINE_MS) {
   signal?.throwIfAborted();
+  const budgetMs = Number.isFinite(deadlineMs) && deadlineMs > 0 ? deadlineMs : OPPONENT_DEADLINE_MS;
+  const budgetSec = Math.round(budgetMs / 1000);
   const request = new AbortController();
   const abortFromCaller = () => request.abort(signal.reason);
   signal?.addEventListener('abort', abortFromCaller, { once: true });
@@ -25,7 +48,7 @@ async function withOpponentDeadline(signal, run) {
     onAbort = () => reject(request.signal.reason);
     request.signal.addEventListener('abort', onAbort, { once: true });
   });
-  const timer = setTimeout(() => request.abort(new DOMException('对手请求超过 45 秒，请重试或改用本地模拟。', 'TimeoutError')), OPPONENT_DEADLINE_MS);
+  const timer = setTimeout(() => request.abort(new DOMException(`对手请求超过 ${budgetSec} 秒，请重试、切换思考模式或改用本地模拟。`, 'TimeoutError')), budgetMs);
   try {
     const result = await Promise.race([interrupted, Promise.resolve().then(() => {
       request.signal.throwIfAborted();
@@ -180,18 +203,71 @@ async function callOnlineLLM(apiConfig, systemPrompt, userPrompt, signal) {
 
   const json = await resp.json();
   signal.throwIfAborted();
-  return json?.choices?.[0]?.message?.content || '';
+  const content = json?.choices?.[0]?.message?.content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((part) => part && part.type !== 'thinking' && part.type !== 'reasoning' && typeof part.text === 'string')
+      .map((part) => part.text)
+      .join('\n');
+  }
+  return typeof content === 'string' ? content : String(content || '');
 }
 
 /**
- * 从大模型输出中鲁棒提取 JSON（自动剥离 DeepSeek/Gemini 的 <think> 思考块与 Markdown 代码块）
+ * 从大模型输出中鲁棒提取 JSON（自动剥离 DeepSeek/Gemini 的 <think> 思考块与 Markdown 代码块，
+ * 并抵抗模型在正文中引用修改后世界书的花括号 `{...}` 造成的首尾错切）
  */
-function extractJsonObject(rawText) {
-  const stripped = String(rawText || '')
+export function extractJsonObject(rawText) {
+  const withoutThink = String(rawText || '')
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/```json/gi, '')
-    .replace(/```/g, '')
-    .trim();
+    .replace(/^[\s\S]*?<\/think>/i, '');
+
+  const fencedMatch = /```(?:json)?\s*([\s\S]*?)```/gi;
+  let m;
+  const fencedCandidates = [];
+  while ((m = fencedMatch.exec(withoutThink)) !== null) {
+    if (m[1]?.trim()) fencedCandidates.push(m[1].trim());
+  }
+  for (let i = fencedCandidates.length - 1; i >= 0; i--) {
+    try {
+      const obj = JSON.parse(fencedCandidates[i]);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) return obj;
+    } catch { /* try next */ }
+  }
+
+  const stripped = withoutThink.replace(/```json/gi, '').replace(/```/g, '').trim();
+  // 平衡大括号扫描：优先从末尾提取合法的业务 JSON 对象，避免前文引用世界书 `{标签}` 干扰
+  const balanced = [];
+  let depth = 0;
+  let start = -1;
+  let inStr = false;
+  let escNext = false;
+  for (let i = 0; i < stripped.length; i++) {
+    const ch = stripped[i];
+    if (inStr) {
+      if (escNext) escNext = false;
+      else if (ch === '\\') escNext = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        balanced.push(stripped.slice(start, i + 1));
+        start = -1;
+      }
+    }
+  }
+  for (let i = balanced.length - 1; i >= 0; i--) {
+    try {
+      const obj = JSON.parse(balanced[i]);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) return obj;
+    } catch { /* continue */ }
+  }
 
   const firstBrace = stripped.indexOf('{');
   const lastBrace = stripped.lastIndexOf('}');
@@ -341,7 +417,8 @@ export async function requestOpponentMove(state, apiConfig, options = {}) {
 }
 
 export async function requestAICoachMove(state, actingSide, apiConfig, { signal } = {}) {
-  return withOpponentDeadline(signal, (requestSignal) => requestMove(state, actingSide, apiConfig, requestSignal));
+  const deadlineMs = resolveThinkingDeadlineMs(apiConfig?.thinkingMode);
+  return withOpponentDeadline(signal, (requestSignal) => requestMove(state, actingSide, apiConfig, requestSignal), deadlineMs);
 }
 
 async function requestMove(state, actingSide, apiConfig, signal) {
@@ -513,7 +590,21 @@ async function requestMove(state, actingSide, apiConfig, signal) {
     }
   }
 
-  const systemPrompt = `你是《英雄联盟》S6–S9 职业赛场顶级主教练 AI 棋手。
+  const thinkingMode = apiConfig?.thinkingMode === 'fast' || apiConfig?.thinkingMode === 'strategic'
+    ? apiConfig.thinkingMode
+    : null;
+  const isFastThinking = thinkingMode === 'fast';
+  const ownWorldbook = formatWorldbookForThinkingMode(state.stagePool, aiTeam.worldbook_entry, thinkingMode);
+  const enemyWorldbook = formatWorldbookForThinkingMode(state.stagePool, userTeam.worldbook_entry, thinkingMode);
+
+  const systemPrompt = isFastThinking
+    ? `你是《英雄联盟》S6–S9 职业赛场主教练 AI 棋手，执教【${actingSide === 'BLUE' ? '蓝色方' : '红色方'} · ${aiTeam.team_name}（主教练：${aiTeam.coach_name}）】。
+【⚡ 快速思考模式已启用 —— 请迅速直觉拍板，严禁长篇思维链发散！】
+1. 紧扣当期 T0+/T0 强度、双方轻量化战术摘要、五人招牌与缺口位置直接锁定最优 ${turn.type === 'BAN' ? '禁用(BAN)' : '选用(PICK)'}，确保己方五路位置不冲突；
+2. 只能从【当前可选合法英雄池】中挑选恰好 ${needed} 个不重复的标准英文英雄 ID，严禁选择已禁选、未上线或官方禁用英雄；
+3. 不要反复枚举长考，必须仅输出合法 JSON：
+{"championIds":[${needed === 2 ? '"HeroId1","HeroId2"' : '"HeroId1"'}],"coachReasoning":"用18~40字一句话犀利点明本手战术意图"}`
+    : `你是《英雄联盟》S6–S9 职业赛场顶级主教练 AI 棋手。
 你现在正站在赛场舞台上，全权负责【${actingSide === 'BLUE' ? '蓝色方' : '红色方'} · ${aiTeam.team_name}（主教练：${aiTeam.coach_name}）】的实时赛场 BP 对弈。
 
 请严格按以下职业教练四步法推演本手 ${turn.type === 'BAN' ? '禁用(BAN)' : '选用(PICK)'}：
@@ -530,23 +621,24 @@ async function requestMove(state, actingSide, apiConfig, signal) {
   "coachReasoning": "用50~90字简明犀利地写出你作为${aiTeam.coach_name}基于比分、选边、敌方英雄池与下回合预判（如提前封禁/以抢代Ban/留R5康特）做出的真实战术算计"
 }`;
 
+  const compactTierLine = (role) => (isFastThinking ? tierHighlights[role].slice(0, 8) : tierHighlights[role]).join(', ');
+  const compactValidDict = isFastThinking
+    ? selectable.map((c) => c.id).join(', ')
+    : allValidIdsCompact;
+
   const buildUserPrompt = (retryError = '') => `【一、时间线版本、系列赛比分与双方选边】
 - 赛事阶段：${stage.stage_name} | 比赛补丁：Patch ${stage.patch} | 规则：${stage.draft_rule === '6ban' ? 'S6经典6-Ban(无二轮Ban!)' : '两阶段10-Ban(二轮红先禁先选)'}
 - 版本核心生态：${stage.landmark_notes}
 ${seriesBlock}${tacticalMandateBlock}
 
-【二、双方完整世界书档案与选手英雄池（双方全可见 · 含版本强度与存活态）】
+【二、双方${isFastThinking ? '轻量化战术摘要' : '完整世界书档案'}与选手英雄池】
 ▶ 我方（${actingSide === 'BLUE' ? '蓝色方' : '红色方'} · ${aiTeam.team_name}｜主教练：${aiTeam.coach_name}）世界书：
-${getStageWorldbook(state.stagePool, aiTeam.worldbook_entry)}
-- 己方五人招牌速查：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${aiTeam.players[r].ign}(OVR:${aiTeam.players[r].ovr}): [${getStageSignatures(state.stagePool, aiTeam.players[r].signatures).join(', ')}]`).join(' | ')}
-我方五人英雄池（含版本 T 度与存活态）：
-${formatTeamRoster(aiTeam)}
+${ownWorldbook}
+- 己方五人招牌速查：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${aiTeam.players[r].ign}(OVR:${aiTeam.players[r].ovr}): [${getStageSignatures(state.stagePool, aiTeam.players[r].signatures).join(', ')}]`).join(' | ')}${isFastThinking ? '' : `\n我方五人英雄池（含版本 T 度与存活态）：\n${formatTeamRoster(aiTeam)}`}
 
 ▶ 敌方（${otherSide === 'BLUE' ? '蓝色方' : '红色方'} · ${userTeam.team_name}｜主教练：${userTeam.coach_name}）世界书：
-${getStageWorldbook(state.stagePool, userTeam.worldbook_entry)}
-- 敌方五人招牌速查：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${userTeam.players[r].ign}(OVR:${userTeam.players[r].ovr}): [${getStageSignatures(state.stagePool, userTeam.players[r].signatures).join(', ')}]`).join(' | ')}
-敌方五人英雄池（含版本 T 度与存活态）：
-${formatTeamRoster(userTeam)}
+${enemyWorldbook}
+- 敌方五人招牌速查：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${userTeam.players[r].ign}(OVR:${userTeam.players[r].ovr}): [${getStageSignatures(state.stagePool, userTeam.players[r].signatures).join(', ')}]`).join(' | ')}${isFastThinking ? '' : `\n敌方五人英雄池（含版本 T 度与存活态）：\n${formatTeamRoster(userTeam)}`}
 
 ▶ 局势焦点交集提示：
 - 敌方高危未封绝活（T0+/T0/T1）：[${enemyHighThreat.join(', ') || '暂无'}]
@@ -561,14 +653,14 @@ ${formatTeamRoster(userTeam)}
 ${boardHistoryText}
 
 【四、当前阶段各位置高优先级 T 表英雄（仅列当前仍可选）】
-- 上单: ${tierHighlights.Top.join(', ')}
-- 打野: ${tierHighlights.Jungle.join(', ')}
-- 中单: ${tierHighlights.Mid.join(', ')}
-- 下路: ${tierHighlights.ADC.join(', ')}
-- 辅助: ${tierHighlights.Support.join(', ')}
+- 上单: ${compactTierLine('Top')}
+- 打野: ${compactTierLine('Jungle')}
+- 中单: ${compactTierLine('Mid')}
+- 下路: ${compactTierLine('ADC')}
+- 辅助: ${compactTierLine('Support')}
 
 【全部当前仍可选的合法英雄 ID 字典】
-${allValidIdsCompact}
+${compactValidDict}
 
 【五、当前轮到你落子与未来顺位预告（预判对手下一步）】
 - 顺位链：${upcomingTurns}
@@ -672,7 +764,9 @@ export async function requestFinalSwapForSide(state, actingSide, apiConfig, { si
   }
 
   try {
-    const sys = `你是【${aiTeam.team_name}】主教练 ${aiTeam.coach_name}。现在双方10名英雄已全部锁定，进入最后20秒【英雄分路交换落位阶段】。
+    const thinkingMode = apiConfig?.thinkingMode === 'fast' || apiConfig?.thinkingMode === 'strategic' ? apiConfig.thinkingMode : null;
+    const deadlineMs = resolveThinkingDeadlineMs(thinkingMode);
+    const sys = `你是【${aiTeam.team_name}】主教练 ${aiTeam.coach_name}。现在双方10名英雄已全部锁定，进入最后20秒【英雄分路交换落位阶段】。${thinkingMode === 'fast' ? '\n【⚡ 快速思考模式：请直接拍板分路，勿长篇发散！】' : ''}
 请将你方已锁定的这5名英雄 [${lockedIds.join(', ')}] 一一分配给你的五名选手（Top/Jungle/Mid/ADC/Support），完成最终对位！只输出 JSON：
 {
   "roleMap": { "Top": "...", "Jungle": "...", "Mid": "...", "ADC": "...", "Support": "..." },
@@ -685,12 +779,12 @@ export async function requestFinalSwapForSide(state, actingSide, apiConfig, { si
     const usr = `${swapScoreLine}本局阵营：我方【${actingSide === 'BLUE' ? '蓝色方' : '红色方'}】 vs 敌方【${otherSide === 'BLUE' ? '蓝色方' : '红色方'}】｜蓝Ban:[${blueBansSwap}]｜红Ban:[${redBansSwap}]
 你方已锁5英雄：[${lockedIds.map((id) => `${id}(${state.stagePool.byId[id]?.name_cn})`).join(', ')}]
 你方五名选手：${ROLES.map((r) => `${r}:${aiTeam.players[r].ign}(招牌:${getStageSignatures(state.stagePool, aiTeam.players[r].signatures).join('/')})`).join(' | ')}
-你方世界书：${getStageWorldbook(state.stagePool, aiTeam.worldbook_entry)}
+你方世界书：${formatWorldbookForThinkingMode(state.stagePool, aiTeam.worldbook_entry, thinkingMode)}
 敌方(${userTeam.team_name})当前阵容：${userLineupDesc}
 敌方五名选手：${ROLES.map((r) => `${r}:${userTeam.players[r].ign}(招牌:${getStageSignatures(state.stagePool, userTeam.players[r].signatures).join('/')})`).join(' | ')}
-敌方世界书：${getStageWorldbook(state.stagePool, userTeam.worldbook_entry)}`;
+敌方世界书：${formatWorldbookForThinkingMode(state.stagePool, userTeam.worldbook_entry, thinkingMode)}`;
 
-    const raw = await withOpponentDeadline(signal, (requestSignal) => callOnlineLLM(apiConfig, sys, usr, requestSignal));
+    const raw = await withOpponentDeadline(signal, (requestSignal) => callOnlineLLM(apiConfig, sys, usr, requestSignal), deadlineMs);
     signal?.throwIfAborted();
     const parsed = extractJsonObject(raw);
     const roleMap = {};
@@ -775,18 +869,20 @@ export async function requestAICoachSideChoice({ stagePool, ownTeam, opponentTea
   const lastStandoutInfo = lastGame?.standoutHeroes?.length
     ? `｜对方亮眼英雄：[${lastGame.standoutHeroes.map((h) => h.champName || h.champId).join('、')}]`
     : '';
+  const thinkingMode = apiConfig?.thinkingMode === 'fast' || apiConfig?.thinkingMode === 'strategic' ? apiConfig.thinkingMode : null;
+  const deadlineMs = resolveThinkingDeadlineMs(thinkingMode);
   const userPrompt = `【赛事与版本】${stage.stage_name || ''} | Patch ${stage.patch || ''} | ${series?.format || 'BO3'} 第 ${series?.currentGame || 1} 局
 【当前总比分】${series?.teams?.A?.team_tag || 'A'} ${series?.score?.A ?? 0} : ${series?.score?.B ?? 0} ${series?.teams?.B?.team_tag || 'B'}
 ${lastGame ? `【上一局复盘】蓝方 ${lastGame.blueTag}${lastGame.bluePicks?.length ? `(${lastGame.bluePicks.join('/')})` : ''} vs 红方 ${lastGame.redTag}${lastGame.redPicks?.length ? `(${lastGame.redPicks.join('/')})` : ''} -> ${lastGame.winnerTag} 胜${lastMvpInfo}${lastStandoutInfo}` : '【选边来源】赛前抛硬币获胜'}
 【我方世界书与阵容】${ownTeam?.team_name || ''}（主教练：${ownTeam?.coach_name || ''}）
-${getStageWorldbook(stagePool, ownTeam?.worldbook_entry || '')}
+${formatWorldbookForThinkingMode(stagePool, ownTeam?.worldbook_entry || '', thinkingMode)}
 - 五人：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${ownTeam?.players?.[r]?.ign || r}(OVR ${ownTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}
 【敌方世界书与阵容】${opponentTeam?.team_name || ''}（主教练：${opponentTeam?.coach_name || ''}）
-${getStageWorldbook(stagePool, opponentTeam?.worldbook_entry || '')}
+${formatWorldbookForThinkingMode(stagePool, opponentTeam?.worldbook_entry || '', thinkingMode)}
 - 五人：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${opponentTeam?.players?.[r]?.ign || r}(OVR ${opponentTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}`;
 
   try {
-    const raw = await withOpponentDeadline(signal, (deadlineSignal) => callOnlineLLM(apiConfig, systemPrompt, userPrompt, deadlineSignal));
+    const raw = await withOpponentDeadline(signal, (deadlineSignal) => callOnlineLLM(apiConfig, systemPrompt, userPrompt, deadlineSignal), deadlineMs);
     signal?.throwIfAborted();
     const parsed = extractJsonObject(raw);
     const side = String(parsed?.side || '').trim().toUpperCase();
@@ -898,6 +994,8 @@ export async function requestAICoachPostLossDecision({
 必须仅输出合法 JSON，不要输出其他文字：
 {"side":"BLUE" 或 "RED","subBenchIndex": null 或 合法替补编号整数,"reasoning":"40~80字说明选边理由与是否换人变阵的战术考量"}`;
 
+  const thinkingMode = apiConfig?.thinkingMode === 'fast' || apiConfig?.thinkingMode === 'strategic' ? apiConfig.thinkingMode : null;
+  const deadlineMs = resolveThinkingDeadlineMs(thinkingMode);
   const postLossMvp = lastGame?.mvp ? `｜上局MVP：${lastGame.mvp.ign ? `${lastGame.mvp.ign}·` : ''}${lastGame.mvp.champName || lastGame.mvp.champId}` : '';
   const postLossStandout = lastGame?.standoutHeroes?.length
     ? `｜对方亮眼英雄：[${lastGame.standoutHeroes.map((h) => h.champName || h.champId).join('、')}]`
@@ -906,17 +1004,17 @@ export async function requestAICoachPostLossDecision({
 - 总比分：${series?.teams?.A?.team_tag || 'A'} ${series?.score?.A ?? 0} : ${series?.score?.B ?? 0} ${series?.teams?.B?.team_tag || 'B'}
 ${lastGame ? `- 上一局回顾：蓝方 ${lastGame.blueTag}${lastGame.bluePicks?.length ? `(${lastGame.bluePicks.join('/')})` : ''} vs 红方 ${lastGame.redTag}${lastGame.redPicks?.length ? `(${lastGame.redPicks.join('/')})` : ''} → ${lastGame.winnerTag} 胜${postLossMvp}${postLossStandout}` : ''}
 【我方世界书与当前首发】${ownTeam?.team_name || ''}
-${getStageWorldbook(stagePool, ownTeam?.worldbook_entry || '')}
+${formatWorldbookForThinkingMode(stagePool, ownTeam?.worldbook_entry || '', thinkingMode)}
 - 当前首发：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${ownTeam?.players?.[r]?.ign || r}(OVR ${ownTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}
 【我方合法可用替补（已通过同位置与拳头 2-Import Rule 校验）】
 ${subListText}
 【敌方世界书与阵容】${opponentTeam?.team_name || ''}
-${getStageWorldbook(stagePool, opponentTeam?.worldbook_entry || '')}
+${formatWorldbookForThinkingMode(stagePool, opponentTeam?.worldbook_entry || '', thinkingMode)}
 - 敌方首发：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${opponentTeam?.players?.[r]?.ign || r}(OVR ${opponentTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}`;
 
   const validIndices = new Set(eligibleSubs.map((s) => s.benchIndex));
   try {
-    const raw = await withOpponentDeadline(signal, (deadlineSignal) => callOnlineLLM(apiConfig, systemPrompt, userPrompt, deadlineSignal));
+    const raw = await withOpponentDeadline(signal, (deadlineSignal) => callOnlineLLM(apiConfig, systemPrompt, userPrompt, deadlineSignal), deadlineMs);
     signal?.throwIfAborted();
     const parsed = extractJsonObject(raw);
     const side = String(parsed?.side || '').trim().toUpperCase();
