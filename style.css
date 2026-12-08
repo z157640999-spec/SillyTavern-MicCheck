@@ -53,13 +53,12 @@
   transform: translateY(-1px);
 }
 
-/* 全屏遮罩容器 */
+/* 全屏遮罩容器（禁用 backdrop-filter 以消除酒馆/浏览器缩放下的合成层点击坐标偏移） */
 .mc-overlay {
   position: fixed;
   inset: 0;
   z-index: 10000;
-  background: rgba(1, 10, 19, 0.86);
-  backdrop-filter: blur(6px);
+  background: rgba(1, 10, 19, 0.93);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -266,6 +265,14 @@
   border-color: var(--mc-blue-bright);
   color: #fff;
   background: rgba(10, 200, 185, 0.18);
+}
+
+.mc-tool-btn.is-pick-ready {
+  border-color: var(--mc-blue-bright);
+  color: #ecfeff;
+  background: linear-gradient(135deg, rgba(10, 200, 185, 0.28), rgba(14, 48, 72, 0.92));
+  box-shadow: 0 0 10px rgba(10, 200, 185, 0.25);
+  font-weight: 700;
 }
 
 /* ==================== 主体三栏：蓝方5楼 | 中央选人池 | 红方5楼 ==================== */
@@ -705,12 +712,13 @@
 .mc-submodal {
   position: absolute;
   inset: 0;
-  z-index: 30;
+  z-index: 160;
   background: rgba(1, 9, 18, 0.92);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 18px;
+  box-sizing: border-box;
 }
 
 .mc-submodal-card {
@@ -1663,8 +1671,16 @@
   font-size: 12px;
   font-weight: 600;
 }
+.mc-series-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  box-sizing: border-box;
+}
 .mc-series-card {
-  max-width: 560px;
+  width: min(680px, 96vw);
+  max-width: 680px;
+  max-height: min(90dvh, 840px);
 }
 .mc-series-vs {
   display: flex;
@@ -1942,6 +1958,11 @@
   box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25), 0 6px 16px rgba(37, 99, 235, 0.45);
 }
 
+.mc-cal-split .mc-syscal-day.is-career-current {
+  outline: 1px solid var(--mc-gold-bright, #f0d799);
+  outline-offset: 2px;
+}
+
 .mc-cal-split .mc-syscal-legend {
   margin-top: 14px;
   padding-top: 12px;
@@ -2010,6 +2031,38 @@
   color: #f0d799;
   background: rgba(200, 155, 60, 0.14);
   border: 1px solid rgba(200, 170, 110, 0.35);
+}
+
+.mc-career-date-controls {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid rgba(147, 197, 253, 0.24);
+  border-radius: 8px;
+  background: rgba(37, 99, 235, 0.1);
+  font-size: 13px;
+}
+
+.mc-career-date-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mc-career-date-controls small {
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+.mc-career-date-controls button:disabled,
+.mc-cal-workspace .mc-cal-subtab:disabled,
+.mc-hub-actions [data-hub-quick-start]:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.mc-cal-events-pane .mc-syscal-match-card.is-preview {
+  cursor: default;
 }
 
 .mc-cal-milestone-pill {
@@ -3817,7 +3870,7 @@
 .mc-postloss-review-box {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .mc-postloss-lineups {
@@ -3835,13 +3888,48 @@
 .mc-postloss-row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.mc-postloss-row .mc-manual-skip-row {
+  gap: 8px;
+}
+
+.mc-tool-btn.mc-review-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  line-height: 1.25;
+  border-radius: 6px;
+  touch-action: manipulation;
+  user-select: none;
+  transform: none !important;
+  position: relative;
+}
+
+.mc-tool-btn.mc-review-chip * {
+  pointer-events: none;
+}
+
+.mc-tool-btn.is-mvp-selected {
+  border-color: #facc15 !important;
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.38), rgba(120, 53, 15, 0.72)) !important;
+  color: #fef08a !important;
+  font-weight: 800;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.38), inset 0 0 0 1px rgba(254, 240, 138, 0.35);
 }
 
 .mc-tool-btn.is-ban-alert {
-  border-color: rgba(248, 113, 113, 0.72);
-  background: linear-gradient(135deg, rgba(185, 28, 28, 0.36), rgba(30, 41, 59, 0.8));
+  border-color: rgba(248, 113, 113, 0.85);
+  background: linear-gradient(135deg, rgba(185, 28, 28, 0.44), rgba(30, 41, 59, 0.88));
   color: #fecaca;
+  font-weight: 700;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.25);
 }
 
 .mc-do-or-die-banner {
@@ -3852,4 +3940,104 @@
   color: #fde68a;
   font-size: 12.5px;
   line-height: 1.5;
+}
+
+/* === v4.3.3 AI 思考模式切换 & API 预设快捷栏 === */
+.mc-thinking-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.mc-thinking-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(200, 170, 110, 0.28);
+  background: rgba(10, 18, 32, 0.72);
+  color: #cbd5e1;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.mc-thinking-option:hover {
+  border-color: rgba(200, 170, 110, 0.62);
+  background: rgba(15, 28, 48, 0.85);
+}
+
+.mc-thinking-option.is-active {
+  border-color: #c8aa6e;
+  background: linear-gradient(135deg, rgba(200, 155, 60, 0.24), rgba(14, 28, 48, 0.92));
+  color: #f8fafc;
+  box-shadow: 0 0 12px rgba(200, 155, 60, 0.24), inset 0 0 0 1px rgba(240, 230, 210, 0.2);
+}
+
+.mc-thinking-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.mc-thinking-head strong {
+  font-size: 13.5px;
+  color: #f0e6d2;
+}
+
+.mc-thinking-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+}
+
+.mc-thinking-option.is-active .mc-thinking-badge {
+  background: rgba(200, 155, 60, 0.28);
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+}
+
+.mc-thinking-option small {
+  font-size: 12px;
+  line-height: 1.48;
+  color: #94a3b8;
+}
+
+.mc-thinking-option.is-active small {
+  color: #e2e8f0;
+}
+
+.mc-api-preset-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: rgba(7, 15, 28, 0.62);
+  border: 1px dashed rgba(200, 170, 110, 0.35);
+}
+
+.mc-api-preset-bar.is-compact {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+  margin-bottom: 0;
+}
+
+.mc-api-preset-bar.is-compact > label {
+  flex: 1 1 200px;
+  margin: 0;
 }

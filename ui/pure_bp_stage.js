@@ -79,6 +79,7 @@ export class PureBPStage extends LoLClientBPApp {
       board: this.board,
       channels: this.settings.apiChannels,
       enableChannelB: this.settings.enableChannelB,
+      thinkingMode: this.settings.thinkingMode,
       pace: this.settings.pace,
       onUpdate: () => {
         if (this.director !== director) return;
@@ -145,9 +146,10 @@ export class PureBPStage extends LoLClientBPApp {
 
   #sideSelectorApiConfig() {
     const controller = this.series?.controllers?.[this.series.sideSelector] || 'LOCAL_SMART';
-    if (controller === 'OPENAI_A') return { ...this.settings.apiChannels?.A, mode: 'openai_compat' };
-    if (controller === 'OPENAI_B') return { ...this.settings.apiChannels?.[this.settings.enableChannelB ? 'B' : 'A'], mode: 'openai_compat' };
-    if (controller === 'SILLYTAVERN') return { mode: 'sillytavern' };
+    const modePatch = this.settings?.thinkingMode ? { thinkingMode: this.settings.thinkingMode } : {};
+    if (controller === 'OPENAI_A') return { ...this.settings.apiChannels?.A, mode: 'openai_compat', ...modePatch };
+    if (controller === 'OPENAI_B') return { ...this.settings.apiChannels?.[this.settings.enableChannelB ? 'B' : 'A'], mode: 'openai_compat', ...modePatch };
+    if (controller === 'SILLYTAVERN') return { mode: 'sillytavern', ...modePatch };
     if (controller === 'SESSION_BRIDGE') return { mode: 'session_bridge' };
     return { mode: 'local_smart' };
   }
@@ -331,6 +333,7 @@ export class PureBPStage extends LoLClientBPApp {
 
   isNativeCleanMode() { return this.settings?.nativeCleanMode === true; }
   isMobileBpMode() { return this.settings?.mobileBpMode === true; }
+  getThinkingMode() { return this.settings?.thinkingMode === 'strategic' ? 'strategic' : 'fast'; }
   isSoundEnabled() { return isGlobalSoundEnabled() && this.settings?.soundEnabled !== false; }
   isBgmEnabled() { return this.isSoundEnabled() && this.settings?.bgmEnabled !== false; }
 
@@ -431,6 +434,15 @@ export class PureBPStage extends LoLClientBPApp {
     this.render();
   }
 
+  toggleThinkingMode() {
+    if (!this.settings) return;
+    const next = this.getThinkingMode() === 'strategic' ? 'fast' : 'strategic';
+    this.settings.thinkingMode = next;
+    if (this.director) this.director.thinkingMode = next;
+    this.onSettingsChange?.({ thinkingMode: next });
+    this.render();
+  }
+
   toggleSoundEnabled() {
     if (!this.settings) return;
     const next = !this.isSoundEnabled();
@@ -493,9 +505,12 @@ export class PureBPStage extends LoLClientBPApp {
   stageToolsPanelMarkup() {
     const option = (id, label, on, hint) => `<button type="button" class="mc-bp-option" id="${id}" aria-pressed="${on}" title="${esc(hint)}"><span>${label}</span><span class="mc-bp-option-status" aria-hidden="true">${on ? '已开启' : '已关闭'}</span></button>`;
     const track = this.isBgmEnabled() && this.currentGameBgmTrack?.title;
+    const isStrategic = this.getThinkingMode() === 'strategic';
+    const thinkingBtn = `<button type="button" class="mc-bp-option" id="mc-toggle-thinking-mode" aria-pressed="${isStrategic}" title="${esc(isStrategic ? '当前：战略审视（完整世界书 + 90s 深度推演）；点击切为快速思考' : '当前：快速思考（轻量化世界书 + 50s 限时快答）；点击切为战略审视')}"><span>AI 思考模式</span><span class="mc-bp-option-status" aria-hidden="true">${isStrategic ? '♟️ 战略审视' : '⚡ 快速思考'}</span></button>`;
     return `<div class="mc-bp-options-layer" id="mc-bp-options-layer"${this.stageToolsOpen ? '' : ' hidden'}>
       <div class="mc-bp-options-panel" id="mc-bp-options-panel" role="group" aria-labelledby="mc-bp-options-title">
         <h3 class="mc-bp-options-title" id="mc-bp-options-title">棋盘设置</h3>
+        ${thinkingBtn}
         ${option('mc-toggle-sound', '音效', this.isSoundEnabled(), track ? `当前曲目：${track}` : '开启或关闭棋盘音效与背景音乐')}
         ${option('mc-toggle-fullscreen', '全屏', this.isFullscreen, '切换棋盘全屏')}
         ${option('mc-toggle-native-clean', '纯净模式', this.isNativeCleanMode(), '隐藏版本锚点、绝活角标与教练备注')}
@@ -604,18 +619,19 @@ export class PureBPStage extends LoLClientBPApp {
               <div>🟥 <span>${esc(lastGame.redTag)} 上局阵容：</span>${fmtLineupRow(lastGame.redLineup)}</div>
             </div>
             <div class="mc-postloss-row">
-              <small>🏅 上局 MVP（${esc(lastGame.winnerTag)}）：</small>
-              <div class="mc-manual-skip-row">${winLineup.map((item) => {
-                const isMvp = (lastGame.mvp?.champId && lastGame.mvp.champId === item.champId) || lastGame.mvp?.champName === item.champName;
-                return `<button type="button" class="mc-tool-btn ${isMvp ? 'is-pick-ready' : ''}" data-review-mvp="${esc(item.champId || item.champName)}" aria-pressed="${Boolean(isMvp)}">🏅 ${esc(item.ign ? `${item.ign} · ` : '')}${esc(item.champName)}</button>`;
+              <small>🏅 上局 MVP（${esc(lastGame.winnerTag)} · 单选，金色高亮为当前选中）：</small>
+              <div class="mc-manual-skip-row" role="radiogroup" aria-label="上局 MVP 选择">${winLineup.map((item) => {
+                const key = item.champId || item.champName;
+                const isMvp = Boolean((lastGame.mvp?.champId && item.champId && lastGame.mvp.champId === item.champId) || (!item.champId && lastGame.mvp?.champName === item.champName) || (lastGame.mvp?.champName && lastGame.mvp.champName === item.champName && !lastGame.mvp?.champId));
+                return `<button type="button" class="mc-tool-btn mc-review-chip ${isMvp ? 'is-pick-ready is-mvp-selected' : ''}" data-review-mvp="${esc(key)}" aria-pressed="${isMvp}"><span>${isMvp ? '✓ 🏅' : '🏅'} ${esc(item.ign ? `${item.ign} · ` : '')}${esc(item.champName)}</span></button>`;
               }).join('')}</div>
             </div>
             <div class="mc-postloss-row">
-              <small>🔥 对方发挥亮眼英雄（可多选，下局重点封锁/抢断）：</small>
-              <div class="mc-manual-skip-row">${winLineup.map((item) => {
+              <small>🔥 对方发挥亮眼英雄（可多选，红色高亮为下局重点封锁/抢断目标）：</small>
+              <div class="mc-manual-skip-row" role="group" aria-label="对方发挥亮眼英雄选择">${winLineup.map((item) => {
                 const key = item.champId || item.champName;
-                const active = standoutSet.has(item.champId) || standoutSet.has(item.champName);
-                return `<button type="button" class="mc-tool-btn ${active ? 'is-ban-alert' : ''}" data-review-standout="${esc(key)}" aria-pressed="${active}">🔥 ${esc(item.champName)}</button>`;
+                const active = Boolean((item.champId && standoutSet.has(item.champId)) || (item.champName && standoutSet.has(item.champName)));
+                return `<button type="button" class="mc-tool-btn mc-review-chip ${active ? 'is-ban-alert' : ''}" data-review-standout="${esc(key)}" aria-pressed="${active}"><span>${active ? '✓ 🔥' : '🔥'} ${esc(item.champName)}</span></button>`;
               }).join('')}</div>
             </div>
             <input type="text" class="mc-input" id="mc-series-review-note" maxlength="160" placeholder="可选：补充上局关键败因或针对要求（如：加里奥游走无解，下局必须一轮按死或提速打前中期）" value="${esc(lastGame.reviewNote || '')}" />
@@ -673,6 +689,11 @@ export class PureBPStage extends LoLClientBPApp {
   }
 
   render() {
+    if (this.series && this.series.phase !== 'IN_GAME' && this.stageToolsOpen) {
+      this.stageToolsOpen = false;
+    }
+    const prevModalBody = this.overlayEl?.querySelector?.('[data-series-modal] .mc-submodal-body');
+    const savedModalScrollTop = prevModalBody ? prevModalBody.scrollTop : 0;
     const focused = globalThis.document?.activeElement;
     const panel = this.stageToolsOpen && this.overlayEl?.querySelector('#mc-bp-options-panel');
     const focusedOption = panel && panel.contains?.(focused) ? focused.id : null;
@@ -689,8 +710,39 @@ export class PureBPStage extends LoLClientBPApp {
       wrap.innerHTML = modalMarkup;
       if (wrap.firstElementChild) this.overlayEl.append(wrap.firstElementChild);
       else this.overlayEl.insertAdjacentHTML('beforeend', modalMarkup);
+      if (savedModalScrollTop > 0) {
+        const nextModalBody = this.overlayEl.querySelector?.('[data-series-modal] .mc-submodal-body');
+        if (nextModalBody) nextModalBody.scrollTop = savedModalScrollTop;
+      }
       this.bindSeriesModalEvents();
     }
+  }
+
+  #syncPostLossReviewDom(root) {
+    const last = this.series?.games?.at(-1);
+    if (!last || !root) return false;
+    const mvpBtns = root.querySelectorAll?.('[data-review-mvp]') || [];
+    const standoutBtns = root.querySelectorAll?.('[data-review-standout]') || [];
+    if (!mvpBtns.length && !standoutBtns.length) return false;
+    const standoutSet = new Set((last.standoutHeroes || []).flatMap((h) => [h.champId, h.champName]).filter(Boolean));
+    for (const btn of mvpBtns) {
+      const key = btn.dataset.reviewMvp;
+      const isMvp = Boolean(key && (last.mvp?.champId === key || last.mvp?.champName === key));
+      btn.classList?.toggle?.('is-pick-ready', isMvp);
+      btn.classList?.toggle?.('is-mvp-selected', isMvp);
+      btn.setAttribute?.('aria-pressed', String(isMvp));
+      const labelText = (btn.textContent || '').replace(/^(?:✓\s*)?🏅\s*/, '').trim();
+      btn.innerHTML = `<span>${isMvp ? '✓ 🏅' : '🏅'} ${esc(labelText)}</span>`;
+    }
+    for (const btn of standoutBtns) {
+      const key = btn.dataset.reviewStandout;
+      const active = Boolean(key && standoutSet.has(key));
+      btn.classList?.toggle?.('is-ban-alert', active);
+      btn.setAttribute?.('aria-pressed', String(active));
+      const labelText = (btn.textContent || '').replace(/^(?:✓\s*)?🔥\s*/, '').trim();
+      btn.innerHTML = `<span>${active ? '✓ 🔥' : '🔥'} ${esc(labelText)}</span>`;
+    }
+    return true;
   }
 
   bindSeriesModalEvents() {
@@ -706,21 +758,28 @@ export class PureBPStage extends LoLClientBPApp {
         this.render();
       } catch { /* ignore */ }
     }));
-    root.querySelectorAll('[data-review-mvp]').forEach((btn) => btn.addEventListener('click', () => {
-      if (!this.series || this.series.phase !== 'SIDE_SELECT') return;
-      updateLastGameReview(this.series, { mvpChampId: btn.dataset.reviewMvp });
-      this.render();
-    }));
-    root.querySelectorAll('[data-review-standout]').forEach((btn) => btn.addEventListener('click', () => {
-      if (!this.series || this.series.phase !== 'SIDE_SELECT') return;
+    const applyMvpPick = (mvpKey) => {
+      if (!mvpKey || !this.series || this.series.phase !== 'SIDE_SELECT') return;
+      updateLastGameReview(this.series, { mvpChampId: mvpKey });
+      if (!this.#syncPostLossReviewDom(root)) this.render();
+    };
+    const applyStandoutToggle = (key) => {
+      if (!key || !this.series || this.series.phase !== 'SIDE_SELECT') return;
       const last = this.series.games?.at(-1);
       if (!last) return;
-      const key = btn.dataset.reviewStandout;
       const cur = new Set((last.standoutHeroes || []).map((h) => h.champId || h.champName));
       if (cur.has(key) && cur.size > 1) cur.delete(key);
       else cur.add(key);
       updateLastGameReview(this.series, { standoutChampIds: [...cur] });
-      this.render();
+      if (!this.#syncPostLossReviewDom(root)) this.render();
+    };
+    root.querySelectorAll('[data-review-mvp]').forEach((btn) => btn.addEventListener('click', (e) => {
+      e?.stopPropagation?.();
+      applyMvpPick(btn.dataset.reviewMvp);
+    }));
+    root.querySelectorAll('[data-review-standout]').forEach((btn) => btn.addEventListener('click', (e) => {
+      e?.stopPropagation?.();
+      applyStandoutToggle(btn.dataset.reviewStandout);
     }));
     root.querySelector('#mc-series-review-note')?.addEventListener('input', (e) => {
       if (!this.series || this.series.phase !== 'SIDE_SELECT') return;
@@ -812,6 +871,7 @@ export class PureBPStage extends LoLClientBPApp {
     options?.addEventListener('focusout', (event) => {
       if (this.stageToolsOpen && event.relatedTarget && !options.contains(event.relatedTarget)) this.#showStageTools(false);
     });
+    root.querySelector('#mc-toggle-thinking-mode')?.addEventListener('click', () => this.toggleThinkingMode());
     root.querySelector('#mc-toggle-fullscreen')?.addEventListener('click', () => this.toggleFullscreen());
     root.querySelector('#mc-toggle-mobile-bp')?.addEventListener('click', () => this.toggleMobileBpMode());
     root.querySelector('#mc-toggle-native-clean')?.addEventListener('click', () => this.toggleNativeCleanMode());

@@ -51,8 +51,14 @@ export class SettingsTab {
     this.apiKeyStore = apiKeyStore;
   }
 
-  isKeyRemembered(id, config) {
-    return Boolean(config.apiKey && this.apiKeyStore?.load(id, config.baseUrl) === config.apiKey);
+  isKeyRemembered(id, config, activePresetId = '') {
+    if (!config?.apiKey) return false;
+    if (this.apiKeyStore?.load(id, config.baseUrl) === config.apiKey) return true;
+    return Boolean(
+      activePresetId
+      && this.apiKeyStore?.isPresetRemembered?.(activePresetId, config.baseUrl)
+      && this.apiKeyStore?.loadPreset?.(activePresetId, config.baseUrl) === config.apiKey,
+    );
   }
 
   abort() {
@@ -63,6 +69,33 @@ export class SettingsTab {
   render({ saved, stage, presets, bridgeAvailable, seatDateIssues, profilesResolved, careerScheduleReady = true }) {
     const groups = groupWorldbookPresets(presets, stage, profilesResolved || saved.showCrossEraPresets, saved.currentDate);
     const errors = launchIssues(saved, stage, presets, bridgeAvailable, seatDateIssues);
+    const thinkingMode = saved.thinkingMode === 'strategic' ? 'strategic' : 'fast';
+    const apiPresets = Array.isArray(saved.apiPresets) ? saved.apiPresets : [];
+    const activePresetIds = saved.activeApiPresetIds && typeof saved.activeApiPresetIds === 'object' ? saved.activeApiPresetIds : { A: '', B: '' };
+    const presetSelectOptions = (id) => {
+      const currentId = activePresetIds[id] || '';
+      return `<option value="">— 手动输入 / 选择已保存预设 (${apiPresets.length}) —</option>${apiPresets.map((p) => `<option value="${esc(p.id)}" ${chosen(currentId, p.id)}>${esc(p.name)}（${esc(p.model)}）</option>`).join('')}`;
+    };
+    const renderThinkingCard = ({ showQuickApiBar = false } = {}) => `<div class="mc-hub-card">
+      <h3>🧠 AI 思考模式${showQuickApiBar ? '与快捷 API 切换' : ''}</h3>
+      <div class="mc-thinking-grid" role="group" aria-label="AI 思考模式选择">
+        <button type="button" class="mc-thinking-option ${thinkingMode === 'fast' ? 'is-active' : ''}" data-thinking-mode="fast" aria-pressed="${thinkingMode === 'fast'}">
+          <div class="mc-thinking-head"><strong>⚡ 快速思考</strong><span class="mc-thinking-badge">轻量化世界书 · 50s 限时</span></div>
+          <small>将双方世界书智能压缩至核心战术纲领（≤220 字）并精简提示词，限制回复时间 50 秒，有效避免修改世界书后大模型长考超时断连，适合日常流畅 BP。</small>
+        </button>
+        <button type="button" class="mc-thinking-option ${thinkingMode === 'strategic' ? 'is-active' : ''}" data-thinking-mode="strategic" aria-pressed="${thinkingMode === 'strategic'}">
+          <div class="mc-thinking-head"><strong>♟️ 战略审视</strong><span class="mc-thinking-badge">略长世界书 · 90s 宽限</span></div>
+          <small>保留更丰富的战队世界书与战术细节（≤1800 字），启用四步法深度博弈推演并给予 90 秒宽泛响应时间，适合慢思考推理模型或关键局深度审视。</small>
+        </button>
+      </div>
+      ${showQuickApiBar ? `<div class="mc-api-preset-bar is-compact">
+        ${apiPresets.length ? `
+          <label>快捷切换通道 A 预设<select class="mc-select" data-api-preset-select="A">${presetSelectOptions('A')}</select></label>
+          ${saved.enableChannelB ? `<label>快捷切换通道 B 预设<select class="mc-select" data-api-preset-select="B">${presetSelectOptions('B')}</select></label>` : ''}
+          <button type="button" class="mc-tool-btn" data-goto-api-subtab>🔌 管理 API 预设</button>
+        ` : `<small>💡 可在「🔌 模型与 API」中保存多套常用模型/反代配置，保存后即可在此处一键切换。</small><button type="button" class="mc-tool-btn" data-goto-api-subtab>🔌 前往配置并保存预设</button>`}
+      </div>` : ''}
+    </div>`;
     const seats = SIDES.map((side) => {
       const team = saved[sideKey(side)];
       const list = groups.map((g) => `<optgroup label="${esc(g.label)}">${g.presets.map((p) => `<option value="${esc(p.preset_id)}" ${chosen(team?.preset_id, p.preset_id)}>[${esc(p.season)}] ${esc(p.team_name)}</option>`).join('')}</optgroup>`).join('');
@@ -73,8 +106,19 @@ export class SettingsTab {
     }).join('');
     const channel = (id) => {
       const cfg = saved.apiChannels[id];
-      const remembered = this.isKeyRemembered(id, cfg);
+      const activePresetId = activePresetIds[id] || '';
+      const activePreset = apiPresets.find((p) => p.id === activePresetId) || null;
+      const remembered = this.isKeyRemembered(id, cfg, activePresetId);
       return `<div class="mc-hub-card"><h3>API 通道 ${id}</h3>
+      <div class="mc-api-preset-bar">
+        <label>已保存预设（快速切换）<select class="mc-select" data-api-preset-select="${id}">${presetSelectOptions(id)}</select></label>
+        <label>预设名称<input class="mc-input" data-api-preset-name="${id}" maxlength="48" placeholder="如：DeepSeek 快速 / Gemini 战略" value="${esc(activePreset?.name || '')}"></label>
+        <div class="mc-hub-actions">
+          <button type="button" class="mc-tool-btn is-pick-ready" data-api-preset-save="${id}">💾 保存为新预设</button>
+          <button type="button" class="mc-tool-btn" data-api-preset-update="${id}" ${activePreset ? '' : 'disabled'}>🔄 更新此预设</button>
+          <button type="button" class="mc-tool-btn" data-api-preset-delete="${id}" ${activePreset ? '' : 'disabled'}>🗑️ 删除预设</button>
+        </div>
+      </div>
       <label>Base URL<input class="mc-input" data-api="${id}.baseUrl" value="${esc(cfg.baseUrl)}"></label>
       <label>API Key<input class="mc-input" data-api="${id}.apiKey" type="password" autocomplete="off" spellcheck="false" aria-describedby="mc-api-key-help mc-api-key-status-${id}"></label>
       <div class="mc-hub-actions"><label class="mc-switch-inline"><input type="checkbox" data-remember-api-key="${id}" ${bool(remembered)} aria-describedby="mc-api-key-help"> 在此浏览器记住 Key</label><button type="button" class="mc-tool-btn" data-clear-api-key="${id}">清除 Key</button></div>
@@ -144,6 +188,12 @@ export class SettingsTab {
             </div>
           </div>
           <div class="mc-hub-grid">${seats}</div>
+          ${renderThinkingCard({ showQuickApiBar: true })}
+          <div class="mc-hub-card">
+            <h3>📅 日历进程</h3>
+            <p><small id="mc-calendar-reset-help">恢复所有赛季的默认赛程，清除已登记赛果、抽签和晋级进度，并退出当前生涯。日期、战队与主角配置、API Key 和画面设置不变。</small></p>
+            <button type="button" class="mc-tool-btn" data-reset-calendar-progress aria-describedby="mc-calendar-reset-help">↺ 日历一键还原</button>
+          </div>
         </div>
       </div>
 
@@ -245,6 +295,7 @@ export class SettingsTab {
 
       <div class="mc-cal-panel" data-settings-panel="api" ${active === 'api' ? '' : 'hidden'}>
         <div class="mc-cal-stack">
+          ${renderThinkingCard({ showQuickApiBar: false })}
           <div class="mc-hub-card">
             <h3>🔌 线上大模型 API 通道</h3>
             <label class="mc-switch-inline"><input type="checkbox" data-setting="enableChannelB" ${bool(saved.enableChannelB)}> 启用独立 API 通道 B（双 AI 各自独立模型时开启，否则复用通道 A）</label>
@@ -258,12 +309,16 @@ export class SettingsTab {
     </section>`;
   }
 
-  bind(root, { saved, stage, timeline = [], schedule = null, presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, persistPreferences = persist, notify, updateSummary, setTeam, customize, launch }) {
+  bind(root, { saved, stage, timeline = [], schedule = null, presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, persistPreferences = persist, notify, updateSummary, setTeam, customize, launch, resetCalendarProgress }) {
     const seasonPresets = Array.isArray(allPresets) && allPresets.length ? allPresets : presets;
     const warnings = root.querySelector('[data-launch-issues]');
     const launchButton = root.querySelector('[data-hub-launch]');
-    root.querySelectorAll('[data-settings-subtab]').forEach((button) => button.addEventListener('click', () => {
-      const next = button.dataset.settingsSubtab;
+    const resetCalendarButton = root.querySelector('[data-reset-calendar-progress]');
+    if (resetCalendarButton && resetCalendarProgress) resetCalendarButton.onclick = () => {
+      const confirmMessage = '确定还原所有赛季的日历比赛进程？\n\n已登记赛果、抽签、晋级和排名改写将清除；当前生涯会退出，未完成的日历对局会关闭。\n当前日期、战队与主角配置及其他设置会保留。此操作不能撤销。';
+      if (globalThis.confirm?.(confirmMessage) === true) resetCalendarProgress();
+    };
+    const switchSubTab = (next) => {
       if (!['match', 'display', 'career', 'api'].includes(next) || this.subTab === next) return;
       this.subTab = next;
       root.querySelectorAll('[data-settings-subtab]').forEach((b) => {
@@ -274,7 +329,28 @@ export class SettingsTab {
       root.querySelectorAll('[data-settings-panel]').forEach((panel) => {
         panel.hidden = panel.dataset.settingsPanel !== next;
       });
+    };
+    root.querySelectorAll('[data-settings-subtab]').forEach((button) => button.addEventListener('click', () => {
+      switchSubTab(button.dataset.settingsSubtab);
     }));
+    for (const button of root.querySelectorAll('[data-goto-api-subtab]')) button.onclick = () => switchSubTab('api');
+    for (const button of root.querySelectorAll('[data-thinking-mode]')) button.onclick = () => {
+      const mode = button.dataset.thinkingMode === 'strategic' ? 'strategic' : 'fast';
+      if ((saved.thinkingMode || 'fast') === mode) return;
+      saved.thinkingMode = mode;
+      persistPreferences?.();
+      notify?.(mode === 'strategic'
+        ? '已切换为「♟️ 战略审视」：启用略长世界书（≤1800字）与 90 秒宽裕思考时限。'
+        : '已切换为「⚡ 快速思考」：启用轻量化世界书（≤220字）与 50 秒防断连限时。');
+      if (refresh) refresh();
+      else {
+        for (const opt of root.querySelectorAll('[data-thinking-mode]')) {
+          const isAct = opt.dataset.thinkingMode === mode;
+          opt.classList?.toggle?.('is-active', isAct);
+          opt.setAttribute?.('aria-pressed', String(isAct));
+        }
+      }
+    };
     root.querySelectorAll('[data-sound-preview]').forEach((button) => button.addEventListener('click', () => {
       const kind = button.dataset.soundPreview;
       if (kind === 'ban') playBanSound({ force: true });
@@ -396,13 +472,28 @@ export class SettingsTab {
       persistPreferences();
       if (key === 'showCrossEraPresets' || key === 'enableChannelB') refresh();
     };
+    const ensurePresetState = () => {
+      if (!Array.isArray(saved.apiPresets)) saved.apiPresets = [];
+      if (!saved.activeApiPresetIds || typeof saved.activeApiPresetIds !== 'object') saved.activeApiPresetIds = { A: '', B: '' };
+    };
+    const activePresetFor = (id) => {
+      const pid = saved.activeApiPresetIds?.[id] || '';
+      return pid && Array.isArray(saved.apiPresets) ? saved.apiPresets.find((p) => p.id === pid) || null : null;
+    };
+    const parseSafeHttpEndpoint = (baseUrl) => {
+      try {
+        const endpoint = new URL(String(baseUrl || '').trim());
+        if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password) return null;
+        return endpoint;
+      } catch { return null; }
+    };
     const apiKeyInput = (id) => root.querySelector(`[data-api="${id}.apiKey"]`);
     const keyStatus = (id, message) => {
       this.keyFeedback[id] = message;
       const status = root.querySelector(`[data-api-key-status="${id}"]`);
       const checkbox = root.querySelector(`[data-remember-api-key="${id}"]`);
       if (status) status.textContent = message;
-      if (checkbox) checkbox.checked = this.isKeyRemembered(id, saved.apiChannels[id]);
+      if (checkbox) checkbox.checked = this.isKeyRemembered(id, saved.apiChannels[id], saved.activeApiPresetIds?.[id] || '');
     };
     const resetApiFeedback = (id) => {
       this.pending.get(id)?.abort();
@@ -421,7 +512,8 @@ export class SettingsTab {
         const value = field === 'temperature' ? Math.max(0, Math.min(2, Number(input.value) || 0)) : input.value.trim();
         if (channel[field] === value) return;
         const oldEndpoint = field === 'baseUrl' ? apiKeyEndpoint(channel.baseUrl) : null;
-        const wasRemembered = this.isKeyRemembered(id, channel);
+        const activePreset = activePresetFor(id);
+        const wasRemembered = this.isKeyRemembered(id, channel, activePreset?.id || '');
         if (field !== 'temperature') resetApiFeedback(id);
         channel[field] = value;
         if (field === 'baseUrl' && (!oldEndpoint || oldEndpoint !== apiKeyEndpoint(value))) {
@@ -433,10 +525,16 @@ export class SettingsTab {
           if (hadKey) keyStatus(id, forgotten || !wasRemembered
             ? 'API 地址已变更，旧 Key 不会发往新地址。请重新填写。'
             : '当前 Key 已清空，但浏览器没能删除旧地址的保存记录。');
-        } else if (field === 'apiKey' && wasRemembered) {
-          keyStatus(id, this.apiKeyStore.forget(id)
-            ? '旧 Key 已从浏览器移除。要保存新 Key，请重新勾选。'
-            : '未能移除旧保存记录。新 Key 只在当前页面有效。');
+        } else if (field === 'apiKey') {
+          const samePresetUrl = Boolean(activePreset && activePreset.baseUrl.trim() === channel.baseUrl.trim());
+          if (wasRemembered) {
+            const forgotCh = this.apiKeyStore?.forget(id);
+            if (samePresetUrl) this.apiKeyStore?.forgetPreset?.(activePreset.id);
+            keyStatus(id, forgotCh
+              ? '旧 Key 已从浏览器移除。要保存新 Key，请重新勾选。'
+              : '未能移除旧保存记录。新 Key 只在当前页面有效。');
+          }
+          if (samePresetUrl) this.apiKeyStore?.setSessionPreset?.(activePreset.id, channel.baseUrl, value);
         }
         if (field !== 'apiKey') persistPreferences();
         validate();
@@ -445,13 +543,21 @@ export class SettingsTab {
     for (const checkbox of root.querySelectorAll('[data-remember-api-key]')) checkbox.onchange = () => {
       const id = checkbox.dataset.rememberApiKey;
       const channel = saved.apiChannels[id];
+      const activePreset = activePresetFor(id);
+      const samePresetEndpoint = Boolean(activePreset && apiKeyEndpoint(activePreset.baseUrl) && apiKeyEndpoint(activePreset.baseUrl) === apiKeyEndpoint(channel.baseUrl));
       if (!checkbox.checked) {
-        keyStatus(id, this.apiKeyStore?.forget(id) ? '已移除浏览器副本，当前页面仍可使用。' : '未能移除浏览器副本，请检查浏览器存储权限。');
+        const forgotCh = this.apiKeyStore?.forget(id);
+        if (samePresetEndpoint) {
+          this.apiKeyStore?.forgetPreset?.(activePreset.id);
+          if (channel.apiKey) this.apiKeyStore?.setSessionPreset?.(activePreset.id, channel.baseUrl, channel.apiKey);
+        }
+        keyStatus(id, forgotCh ? '已移除浏览器副本，当前页面仍可使用。' : '未能移除浏览器副本，请检查浏览器存储权限。');
       } else if (!channel.apiKey) {
         keyStatus(id, '请先填写 API Key。');
       } else if (!apiKeyEndpoint(channel.baseUrl)) {
         keyStatus(id, '要记住 Key，请使用 HTTPS 或本机回环地址，去掉地址里的凭据、参数及锚点。');
       } else if (this.apiKeyStore?.remember(id, channel.baseUrl, channel.apiKey)) {
+        if (samePresetEndpoint) this.apiKeyStore?.rememberPreset?.(activePreset.id, channel.baseUrl, channel.apiKey);
         keyStatus(id, '此浏览器已记住。下次打开同一站点可恢复。');
       } else {
         keyStatus(id, '浏览器未能保存 Key；当前页面仍可使用。');
@@ -459,12 +565,130 @@ export class SettingsTab {
     };
     for (const button of root.querySelectorAll('[data-clear-api-key]')) button.onclick = () => {
       const id = button.dataset.clearApiKey;
+      const activePreset = activePresetFor(id);
+      const samePresetUrl = Boolean(activePreset && activePreset.baseUrl.trim() === saved.apiChannels[id].baseUrl.trim());
       resetApiFeedback(id);
       saved.apiChannels[id].apiKey = '';
       const input = apiKeyInput(id);
       if (input) input.value = '';
+      if (samePresetUrl) this.apiKeyStore?.forgetPreset?.(activePreset.id);
       keyStatus(id, this.apiKeyStore?.forget(id) ? '已清除当前 Key 和浏览器副本。' : '已清空输入，但无法确认删除浏览器副本。');
       validate();
+    };
+    for (const select of root.querySelectorAll('[data-api-preset-select]')) select.onchange = () => {
+      const id = select.dataset.apiPresetSelect;
+      if (id !== 'A' && id !== 'B') return;
+      ensurePresetState();
+      const targetId = String(select.value || '').trim();
+      if (!targetId) {
+        saved.activeApiPresetIds[id] = '';
+        persistPreferences?.();
+        refresh?.();
+        return;
+      }
+      const preset = saved.apiPresets.find((p) => p.id === targetId);
+      if (!preset) return;
+      resetApiFeedback(id);
+      saved.activeApiPresetIds[id] = preset.id;
+      const ch = saved.apiChannels[id];
+      ch.baseUrl = preset.baseUrl;
+      ch.model = preset.model;
+      ch.temperature = Number.isFinite(Number(preset.temperature)) ? Number(preset.temperature) : 0.6;
+      const restoredKey = this.apiKeyStore?.loadPreset?.(preset.id, preset.baseUrl) || '';
+      ch.apiKey = restoredKey;
+      if (restoredKey && this.apiKeyStore?.isPresetRemembered?.(preset.id, preset.baseUrl)) {
+        this.apiKeyStore?.remember?.(id, preset.baseUrl, restoredKey);
+        this.keyFeedback[id] = `已切换至预设「${preset.name}」并恢复浏览器记住的 Key。`;
+      } else {
+        this.apiKeyStore?.forget?.(id);
+        this.keyFeedback[id] = restoredKey ? `已切换至预设「${preset.name}」（当前页面会话 Key）。` : `已切换至预设「${preset.name}」（未保存 Key，请按需填写）。`;
+      }
+      persistPreferences?.();
+      updateSummary?.();
+      validate();
+      notify?.(`通道 ${id} 已切换至 API 预设「${preset.name}」（${preset.model}）。`);
+      refresh?.();
+    };
+    for (const button of root.querySelectorAll('[data-api-preset-save]')) button.onclick = () => {
+      const id = button.dataset.apiPresetSave;
+      if (id !== 'A' && id !== 'B') return;
+      ensurePresetState();
+      const ch = saved.apiChannels[id];
+      const parsed = parseSafeHttpEndpoint(ch.baseUrl);
+      if (!parsed) {
+        notify?.('保存预设前请先填写不含内嵌凭据的合法 HTTP(S) Base URL。');
+        return;
+      }
+      if (saved.apiPresets.length >= 24) {
+        notify?.('最多可保存 24 套 API 预设，请先删除不再使用的旧预设。');
+        return;
+      }
+      const nameInput = root.querySelector(`[data-api-preset-name="${id}"]`);
+      const rawName = String(nameInput?.value || '').trim();
+      const model = String(ch.model || 'gpt-4o-mini').trim() || 'gpt-4o-mini';
+      const name = (rawName || `${model} · ${parsed.host}`).slice(0, 48);
+      const presetId = `ap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      const baseUrl = ch.baseUrl.trim();
+      const temperature = Math.max(0, Math.min(2, Number(ch.temperature ?? 0.6)));
+      saved.apiPresets.push({ id: presetId, name, baseUrl, model, temperature });
+      saved.activeApiPresetIds[id] = presetId;
+      const wantRemember = Boolean(root.querySelector(`[data-remember-api-key="${id}"]`)?.checked || this.isKeyRemembered(id, ch, presetId));
+      if (ch.apiKey) {
+        this.apiKeyStore?.setSessionPreset?.(presetId, baseUrl, ch.apiKey);
+        if (wantRemember && apiKeyEndpoint(baseUrl)) {
+          this.apiKeyStore?.rememberPreset?.(presetId, baseUrl, ch.apiKey);
+          this.apiKeyStore?.remember?.(id, baseUrl, ch.apiKey);
+        }
+      }
+      persistPreferences?.();
+      notify?.(`已保存 API 预设「${name}」，可在主设置或通道栏随时切换。`);
+      refresh?.();
+    };
+    for (const button of root.querySelectorAll('[data-api-preset-update]')) button.onclick = () => {
+      const id = button.dataset.apiPresetUpdate;
+      if (id !== 'A' && id !== 'B') return;
+      ensurePresetState();
+      const preset = activePresetFor(id);
+      if (!preset) return;
+      const ch = saved.apiChannels[id];
+      const parsed = parseSafeHttpEndpoint(ch.baseUrl);
+      if (!parsed) {
+        notify?.('更新预设前请先填写不含内嵌凭据的合法 HTTP(S) Base URL。');
+        return;
+      }
+      const nameInput = root.querySelector(`[data-api-preset-name="${id}"]`);
+      const rawName = String(nameInput?.value || '').trim();
+      preset.name = (rawName || preset.name).slice(0, 48);
+      preset.baseUrl = ch.baseUrl.trim();
+      preset.model = String(ch.model || 'gpt-4o-mini').trim() || 'gpt-4o-mini';
+      preset.temperature = Math.max(0, Math.min(2, Number(ch.temperature ?? 0.6)));
+      const wantRemember = Boolean(root.querySelector(`[data-remember-api-key="${id}"]`)?.checked || this.isKeyRemembered(id, ch, preset.id));
+      this.apiKeyStore?.forgetPreset?.(preset.id);
+      if (ch.apiKey) {
+        this.apiKeyStore?.setSessionPreset?.(preset.id, preset.baseUrl, ch.apiKey);
+        if (wantRemember && apiKeyEndpoint(preset.baseUrl)) {
+          this.apiKeyStore?.rememberPreset?.(preset.id, preset.baseUrl, ch.apiKey);
+          this.apiKeyStore?.remember?.(id, preset.baseUrl, ch.apiKey);
+        }
+      }
+      persistPreferences?.();
+      notify?.(`已更新 API 预设「${preset.name}」。`);
+      refresh?.();
+    };
+    for (const button of root.querySelectorAll('[data-api-preset-delete]')) button.onclick = () => {
+      const id = button.dataset.apiPresetDelete;
+      if (id !== 'A' && id !== 'B') return;
+      ensurePresetState();
+      const presetId = saved.activeApiPresetIds[id];
+      const idx = saved.apiPresets.findIndex((p) => p.id === presetId);
+      if (idx < 0) return;
+      const [removed] = saved.apiPresets.splice(idx, 1);
+      if (saved.activeApiPresetIds.A === presetId) saved.activeApiPresetIds.A = '';
+      if (saved.activeApiPresetIds.B === presetId) saved.activeApiPresetIds.B = '';
+      this.apiKeyStore?.forgetPreset?.(presetId);
+      persistPreferences?.();
+      notify?.(`已删除 API 预设「${removed.name}」。`);
+      refresh?.();
     };
     for (const button of root.querySelectorAll('[data-api-action]')) button.onclick = async () => {
       const [id, action] = button.dataset.apiAction.split('.');

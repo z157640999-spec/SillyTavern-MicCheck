@@ -30,11 +30,23 @@ const shape = (fields) => (value) => {
   return Object.keys(result).length ? result : undefined;
 };
 const channel = shape({ baseUrl: string, model: string, temperature: number });
+const apiPresetItem = shape({ id: string, name: string, baseUrl: string, model: string, temperature: number });
+const thinkingModeField = (value) => (value === 'fast' || value === 'strategic' ? value : undefined);
+const apiPresetList = (value) => {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .map(apiPresetItem)
+    .filter((item) => item && typeof item.id === 'string' && item.id && typeof item.name === 'string' && item.name && typeof item.baseUrl === 'string' && item.baseUrl)
+    .slice(0, 24);
+};
 const preferenceFields = {
   controllers: shape({ BLUE: string, RED: string }),
   showCrossEraPresets: boolean,
   enableChannelB: boolean,
+  thinkingMode: thinkingModeField,
   apiChannels: shape({ A: channel, B: channel }),
+  apiPresets: apiPresetList,
+  activeApiPresetIds: shape({ A: string, B: string }),
   povConfig: shape({ enabled: boolean, side: string, role: string }),
   seriesFormat: string,
   pace: number,
@@ -150,9 +162,11 @@ export function createHubStorage(storage, initialConfig) {
   let legacy = legacyPreferences(storage, career.raw);
 
   return {
-    save(config, { preferencesOnly = false } = {}) {
-      const nextPreferences = snapshot(config, true);
-      let preferences = attempt(storage, prefs, nextPreferences);
+    save(config, { preferencesOnly = false, campaignOnly = false } = {}) {
+      // A calendar reset must not also save pending preference edits. If legacy
+      // settings would be hidden by the split, seed them from the loaded baseline.
+      const nextPreferences = campaignOnly ? prefs.snapshot : snapshot(config, true);
+      let preferences = campaignOnly ? 'unchanged' : attempt(storage, prefs, nextPreferences);
       let campaign = 'unchanged';
       if (!preferencesOnly) {
         const next = snapshot(config, false);
