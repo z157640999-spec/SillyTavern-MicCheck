@@ -6,3 +6,5 @@ coverage/
 *.log
 *.zip
 交流区/
+.gemlatch/
+.mcp-trash/

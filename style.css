@@ -2461,6 +2461,8 @@
   color: #e2e8f0;
 }
 
+.mc-anthem-bar[hidden] { display: none; }
+
 .mc-anthem-info {
   display: inline-flex;
   align-items: center;
@@ -4040,4 +4042,88 @@
 .mc-api-preset-bar.is-compact > label {
   flex: 1 1 200px;
   margin: 0;
+}
+
+/* === v4.3.3 ZIP 压缩包批量导入游戏音乐 === */
+.mc-zip-import-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mc-now-playing-bar {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(7, 15, 28, 0.72);
+  border: 1px solid rgba(200, 170, 110, 0.25);
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.mc-zip-summary-banner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #a7f3d0;
+  font-size: 12.5px;
+}
+
+.mc-zip-pool-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.mc-zip-pool-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(8, 17, 32, 0.78);
+  border: 1px solid rgba(200, 170, 110, 0.22);
+}
+
+.mc-zip-pool-col > strong {
+  font-size: 12.5px;
+  color: #f6ebd4;
+}
+
+.mc-zip-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.mc-zip-track-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(15, 27, 48, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.mc-zip-track-row.is-playing {
+  border-color: #f0c869;
+  background: rgba(200, 155, 60, 0.16);
+  color: #fef08a;
+}
+
+.mc-zip-track-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-zip-track-name small {
+  color: #94a3b8;
 }

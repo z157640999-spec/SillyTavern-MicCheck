@@ -5,9 +5,185 @@
  * 3. S6–S16 全球总决赛主题曲库（11 首）：日历切换至比赛日时自动随机播放，进入 BP 时自动切回 BP 音乐。
  */
 
+import { parseAudioZipArchive } from './audio_zip_import.js';
+
 let sharedCtx = null;
 let globalSoundEnabled = true;
 const missingBuiltInAudioUrls = new Set();
+const managedObjectUrls = new Set();
+const audioStateListeners = new Set();
+let audioStateQueued = false;
+let lastAudioState = null;
+
+export function getAudioPlaybackState() {
+  return {
+    bp: { track: getCurrentBpBgmTrack(), status: bgmState.status },
+    anthem: { track: getCurrentAnthem(), status: anthemState.status },
+  };
+}
+
+export function subscribeAudioState(listener) {
+  audioStateListeners.add(listener);
+  return () => audioStateListeners.delete(listener);
+}
+
+function notifyAudioState() {
+  if (audioStateQueued) return;
+  audioStateQueued = true;
+  queueMicrotask(() => {
+    audioStateQueued = false;
+    const next = getAudioPlaybackState();
+    if (lastAudioState && ['bp', 'anthem'].every((kind) =>
+      lastAudioState[kind].track === next[kind].track && lastAudioState[kind].status === next[kind].status)) return;
+    lastAudioState = next;
+    for (const listener of audioStateListeners) {
+      try { listener(next); } catch (err) { console.error('音频状态监听器异常', err); }
+    }
+  });
+}
+
+function setPlaybackStatus(state, status) {
+  state.status = status;
+  notifyAudioState();
+}
+
+function createManagedObjectUrl(blob) {
+  if (!blob || typeof globalThis.URL?.createObjectURL !== 'function') return '';
+  const url = URL.createObjectURL(blob);
+  if (typeof url !== 'string' || !url || managedObjectUrls.has(url)) return '';
+  managedObjectUrls.add(url);
+  return url;
+}
+
+function revokeManagedObjectUrl(url) {
+  if (!managedObjectUrls.delete(url)) return;
+  try { globalThis.URL?.revokeObjectURL?.(url); } catch { /* ignore */ }
+}
+
+export function getManagedObjectUrlCount() {
+  return managedObjectUrls.size;
+}
+
+function isAutoplayNotAllowedError(err) {
+  if (!err) return false;
+  const name = String(err.name || '');
+  const msg = String(err.message || '');
+  return name === 'NotAllowedError' || /NotAllowedError|user didn't interact|autoplay/i.test(msg);
+}
+
+function detachManagedAudio(state) {
+  const audio = state.audioEl;
+  state.audioEl = null;
+  const cleanup = state.cleanupAudio;
+  state.cleanupAudio = null;
+  if (cleanup) cleanup();
+  else if (audio) {
+    try { audio.pause(); } catch { /* ignore */ }
+  }
+}
+
+function attachManagedAudio(state, audio, { onError, onEnded }) {
+  let cleaned = false;
+  let retryTarget = null;
+  let inFlight = false;
+  const retryEvents = ['pointerdown', 'keydown', 'click'];
+  const isCurrent = () => !cleaned && state.active && state.audioEl === audio;
+
+  const removeRetryListeners = () => {
+    for (const ev of retryEvents) retryTarget?.removeEventListener?.(ev, tryPlay, true);
+    retryTarget = null;
+  };
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    removeRetryListeners();
+    audio.removeEventListener?.('error', handleError);
+    if (onEnded) audio.removeEventListener?.('ended', handleEnded);
+    try { audio.pause(); } catch { /* ignore */ }
+    try {
+      audio.removeAttribute?.('src');
+      audio.load?.();
+    } catch { /* ignore */ }
+  };
+  const handleError = () => {
+    if (!isCurrent()) return;
+    detachManagedAudio(state);
+    onError();
+  };
+  const handleEnded = () => {
+    if (isCurrent()) onEnded();
+  };
+  const handleSuccess = () => {
+    inFlight = false;
+    if (!isCurrent()) return;
+    removeRetryListeners();
+    setPlaybackStatus(state, 'playing');
+  };
+  const handlePlayError = (err) => {
+    inFlight = false;
+    if (!isCurrent()) return;
+    if (!isAutoplayNotAllowedError(err)) {
+      handleError();
+      return;
+    }
+    setPlaybackStatus(state, 'blocked');
+    if (!retryTarget) {
+      retryTarget = globalThis.document || globalThis.window;
+      for (const ev of retryEvents) retryTarget?.addEventListener?.(ev, tryPlay, { capture: true, passive: true });
+    }
+  };
+  function tryPlay() {
+    if (inFlight || !isCurrent()) return;
+    inFlight = true;
+    try {
+      const play = audio.play();
+      if (play && typeof play.then === 'function') Promise.resolve(play).then(handleSuccess, handlePlayError);
+      else handleSuccess();
+    } catch (err) {
+      // Handle synchronous browser errors after the caller has installed its playback state.
+      queueMicrotask(() => handlePlayError(err));
+    }
+  }
+
+  state.audioEl = audio;
+  state.cleanupAudio = cleanup;
+  audio.addEventListener?.('error', handleError, { once: true });
+  if (onEnded) audio.addEventListener?.('ended', handleEnded, { once: true });
+  setPlaybackStatus(state, 'pending');
+  tryPlay();
+}
+
+function fadeOutAndDisconnectGain(stateObj, { immediate = false } = {}) {
+  if (stateObj.disconnectTimer) {
+    clearTimeout(stateObj.disconnectTimer);
+    stateObj.disconnectTimer = null;
+    try { stateObj.fadingGain?.disconnect?.(); } catch { /* ignore */ }
+    stateObj.fadingGain = null;
+  }
+  const gainNode = stateObj.masterGain;
+  stateObj.masterGain = null;
+  if (!gainNode) return;
+  if (immediate || !sharedCtx) {
+    try { gainNode.disconnect?.(); } catch { /* ignore */ }
+    return;
+  }
+  try {
+    const now = sharedCtx.currentTime;
+    gainNode.gain.cancelScheduledValues(now);
+    gainNode.gain.setValueAtTime(gainNode.gain.value || 0.001, now);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+  } catch { /* ignore */ }
+  const timer = setTimeout(() => {
+    if (stateObj.disconnectTimer === timer) {
+      stateObj.disconnectTimer = null;
+      stateObj.fadingGain = null;
+    }
+    try { gainNode.disconnect?.(); } catch { /* ignore */ }
+  }, 200);
+  timer.unref?.();
+  stateObj.disconnectTimer = timer;
+  stateObj.fadingGain = gainNode;
+}
 
 export function clearMissingAudioCache() {
   missingBuiltInAudioUrls.clear();
@@ -188,31 +364,53 @@ export const BP_BGM_TRACKS = Object.freeze([
 
 export const DEFAULT_ENABLED_BP_BGM = Object.freeze(BP_BGM_TRACKS.map((t) => t.id));
 
+function emptyImportedPools() {
+  return { archiveName: '', theme: [], bp: [], bpCursor: -1, themeCursor: -1, failedUrls: new Set() };
+}
+
+let importedPools = emptyImportedPools();
+let pendingAudioImport = null;
+const SYNTH_BP_TRACK = Object.freeze({ id: 'SYNTH_BP', title: '离线合成 BP 音乐', source: '离线合成 · 非原曲', isSynthetic: true });
+const SYNTH_THEME_TRACK = Object.freeze({ id: 'SYNTH_THEME', title: '离线合成主题音乐', artist: '离线合成 · 非原曲', isSynthetic: true });
+
 const bgmState = {
   active: false,
   mode: null, // 'custom' | 'synth'
+  status: 'stopped',
   currentTrack: null,
+  requestedTrackId: '',
   lastTrackId: '',
   customUrl: '',
   uploadedTrackUrls: new Map(),
   uploadedTrackNames: new Map(),
   audioEl: null,
+  cleanupAudio: null,
+  autoplayBlocked: false,
   timer: null,
   masterGain: null,
+  disconnectTimer: null,
   step: 0,
 };
 
 export function setUploadedBpTrackFile(trackId, file) {
-  if (!trackId || !file || typeof URL?.createObjectURL !== 'function') return '';
+  if (!trackId || !file) return '';
   const prev = bgmState.uploadedTrackUrls.get(trackId);
-  if (prev) {
-    try { URL.revokeObjectURL(prev); } catch { /* ignore */ }
-  }
-  const url = URL.createObjectURL(file);
+  const url = createManagedObjectUrl(file);
+  if (!url) return '';
+  revokeManagedObjectUrl(prev);
   bgmState.uploadedTrackUrls.set(trackId, url);
   const name = String(file.name || `${trackId}.mp3`);
   bgmState.uploadedTrackNames.set(trackId, name);
   return name;
+}
+
+export function clearUploadedBpTrackFile(trackId) {
+  if (!trackId) return false;
+  const prev = bgmState.uploadedTrackUrls.get(trackId);
+  if (prev) revokeManagedObjectUrl(prev);
+  bgmState.uploadedTrackUrls.delete(trackId);
+  bgmState.uploadedTrackNames.delete(trackId);
+  return Boolean(prev);
 }
 
 export function getUploadedBpTrackFileName(trackId) {
@@ -235,10 +433,22 @@ export function getCurrentBpBgmTrack() {
  * 为当前小局抽取一首随机且本场系列赛未播放过的 BP 背景音乐
  */
 export function pickUniqueBpBgmTrack({ enabledIds = DEFAULT_ENABLED_BP_BGM, excludeIds = [], rng = Math.random } = {}) {
+  const excludeSet = new Set(excludeIds || []);
+  if (importedPools.bp.length > 0) {
+    const usable = importedPools.bp.filter((t) => !importedPools.failedUrls.has(t.url));
+    if (!usable.length) return null;
+    let candidates = usable.filter((t) => !excludeSet.has(t.id));
+    if (!candidates.length) {
+      candidates = usable.length > 1 ? usable.filter((t) => t.id !== bgmState.lastTrackId) : usable;
+    }
+    const chosen = candidates[Math.floor(rng() * candidates.length)] || usable[0];
+    bgmState.lastTrackId = chosen.id;
+    importedPools.bpCursor = importedPools.bp.indexOf(chosen);
+    return chosen;
+  }
   const validSet = new Set(Array.isArray(enabledIds) && enabledIds.length ? enabledIds : DEFAULT_ENABLED_BP_BGM);
   const pool = BP_BGM_TRACKS.filter((t) => validSet.has(t.id));
   const usable = pool.length ? pool : [...BP_BGM_TRACKS];
-  const excludeSet = new Set(excludeIds || []);
   let candidates = usable.filter((t) => !excludeSet.has(t.id));
   if (!candidates.length) {
     candidates = usable.length > 1 ? usable.filter((t) => t.id !== bgmState.lastTrackId) : usable;
@@ -344,85 +554,179 @@ function startSynthLoop(track = BP_BGM_TRACKS[0], volume = 0.22) {
   return true;
 }
 
-/**
- * 启动 BP 专属背景音乐（支持传入指定曲目对象/ID，优先播放本地/上传 MP3，未找到则自动回退该曲目风格的离线合成循环）
- */
+// A broken local media file is skipped for the life of this pool. Each attempt
+// walks the pool at most once, and never replaces an imported song with fake audio.
+function playImportedPoolTrack(kind, preferred, volume, overrideUrl = '') {
+  const library = importedPools;
+  const pool = library[kind];
+  const isBp = kind === 'bp';
+  const state = isBp ? bgmState : anthemState;
+  const stop = isBp ? stopBpBgm : stopAnthem;
+  const stopOther = isBp ? stopAnthem : stopBpBgm;
+  const cursor = isBp ? 'bpCursor' : 'themeCursor';
+  const index = pool.findIndex((item) => item.id === preferred?.id && item.url === preferred.url);
+  if (index < 0) return null; // stale track object, possibly holding a revoked ObjectURL
+  const current = isBp ? state.currentTrack : state.current;
+  if (!overrideUrl && state.active && current?.isImportedPool && (
+    current === pool[index] || (library.failedUrls.has(preferred.url) && pool.includes(current))
+  )) return current;
+  stopOther();
+  stop();
+  if (typeof globalThis.Audio !== 'function') {
+    setPlaybackStatus(state, 'failed');
+    return null;
+  }
+  state.active = true;
+  const attempts = Array.from({ length: pool.length }, (_, offset) => pool[(index + offset) % pool.length]);
+  if (overrideUrl && overrideUrl !== preferred.url) attempts.unshift(preferred);
+  else overrideUrl = '';
+  let offset = 0;
+
+  function tryNext() {
+    while (library === importedPools && state.active && offset < attempts.length) {
+      const track = attempts[offset++];
+      const url = overrideUrl || track.url;
+      overrideUrl = '';
+      if (library.failedUrls.has(url)) continue;
+      try {
+        const audio = new globalThis.Audio(url);
+        const shouldAdvance = pool.some((item) => item !== track && !library.failedUrls.has(item.url));
+        audio.loop = !shouldAdvance;
+        audio.volume = Math.max(0.05, Math.min(1, volume * 1.6));
+        library[cursor] = pool.indexOf(track);
+        if (isBp) {
+          state.mode = 'custom';
+          state.currentTrack = track;
+          state.lastTrackId = track.id;
+        } else {
+          state.current = track;
+          state.lastId = track.id;
+        }
+        attachManagedAudio(state, audio, {
+          onError: () => {
+            if (url === track.url) library.failedUrls.add(url);
+            tryNext();
+          },
+          onEnded: shouldAdvance ? () => {
+            if (isBp) playNextBpBgmTrack({ volume, force: true });
+            else playNextAnthemTrack({ volume, force: true });
+          } : null,
+        });
+        return track;
+      } catch {
+        detachManagedAudio(state);
+        if (url === track.url) library.failedUrls.add(url);
+      }
+    }
+    stop();
+    setPlaybackStatus(state, 'failed');
+    return null;
+  }
+
+  return tryNext();
+}
+
 export function startBpBgm({ track = null, trackId = '', customUrl = '', customUrls = {}, volume = 0.24, force = false } = {}) {
   if (!force && !globalSoundEnabled) return false;
-  const resolvedTrack = track || BP_BGM_TRACKS.find((t) => t.id === trackId) || BP_BGM_TRACKS[0];
-  const uploadedUrl = bgmState.uploadedTrackUrls.get(resolvedTrack.id) || '';
+  if (track?.isSynthetic && bgmState.active && bgmState.mode === 'synth') return true;
+  const resolvedTrack = (track?.isSynthetic ? null : track)
+    || (trackId ? (importedPools.bp.find((t) => t.id === trackId) || BP_BGM_TRACKS.find((t) => t.id === trackId)) : null)
+    || (importedPools.bp.length > 0 ? pickUniqueBpBgmTrack() : BP_BGM_TRACKS[0]);
+  if (!resolvedTrack) return false;
   const explicitUrl = String(customUrl || customUrls?.[resolvedTrack.id] || '').trim();
-  const defaultFileUrl = new URL(`../${resolvedTrack.file}`, import.meta.url).href;
-  const isBuiltInDefault = !explicitUrl && !uploadedUrl;
-  const targetUrl = explicitUrl || uploadedUrl || (missingBuiltInAudioUrls.has(defaultFileUrl) ? '' : defaultFileUrl);
-  const stateKey = targetUrl || `synth:${resolvedTrack.id}`;
+  if (resolvedTrack.isImportedPool) return Boolean(playImportedPoolTrack('bp', resolvedTrack, volume, explicitUrl));
 
-  if (bgmState.active && bgmState.currentTrack?.id === resolvedTrack.id && bgmState.customUrl === stateKey) return true;
+  const uploadedUrl = bgmState.uploadedTrackUrls.get(resolvedTrack.id) || '';
+  const defaultFileUrl = resolvedTrack.file ? new URL(`../${resolvedTrack.file}`, import.meta.url).href : '';
+  const isBuiltInDefault = !explicitUrl && !uploadedUrl;
+  const targetUrl = explicitUrl || uploadedUrl || (defaultFileUrl && !missingBuiltInAudioUrls.has(defaultFileUrl) ? defaultFileUrl : '');
+  const synthKey = `synth:${resolvedTrack.id}`;
+  const stateKey = targetUrl || synthKey;
+
+  if (bgmState.active && bgmState.requestedTrackId === resolvedTrack.id && bgmState.customUrl === stateKey) return true;
   stopAnthem();
   stopBpBgm();
   bgmState.active = true;
   bgmState.currentTrack = resolvedTrack;
+  bgmState.requestedTrackId = resolvedTrack.id;
   bgmState.lastTrackId = resolvedTrack.id;
   bgmState.customUrl = stateKey;
 
+  const fallbackToSynth = () => {
+    try {
+      if (startSynthLoop(resolvedTrack, volume)) {
+        bgmState.currentTrack = SYNTH_BP_TRACK;
+        if (isBuiltInDefault) bgmState.customUrl = synthKey;
+        setPlaybackStatus(bgmState, 'playing');
+        return true;
+      }
+    } catch { /* A failed Web Audio context must not leave a false playing state. */ }
+    stopBpBgm({ immediate: true });
+    setPlaybackStatus(bgmState, 'failed');
+    return false;
+  };
   if (targetUrl && typeof globalThis.Audio === 'function') {
+    const onError = () => {
+      if (isBuiltInDefault) missingBuiltInAudioUrls.add(defaultFileUrl);
+      return fallbackToSynth();
+    };
     try {
       const audio = new globalThis.Audio(targetUrl);
       audio.loop = true;
       audio.volume = Math.max(0.05, Math.min(1, volume * 1.6));
       bgmState.mode = 'custom';
-      bgmState.audioEl = audio;
-      const fallbackToSynth = () => {
-        if (bgmState.active && bgmState.audioEl === audio) {
-          bgmState.audioEl = null;
-          startSynthLoop(resolvedTrack, volume);
-        }
-      };
-      audio.addEventListener?.('error', () => {
-        if (isBuiltInDefault) missingBuiltInAudioUrls.add(defaultFileUrl);
-        fallbackToSynth();
-      }, { once: true });
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(fallbackToSynth);
-      }
+      attachManagedAudio(bgmState, audio, { onError });
       return true;
     } catch {
-      // 回退到该曲目对应风格的合成循环
+      detachManagedAudio(bgmState);
+      return onError();
     }
   }
+  return fallbackToSynth();
+}
 
-  return startSynthLoop(resolvedTrack, volume);
+export function playNextBpBgmTrack({ random = false, volume = 0.24, force = true, enabledIds = DEFAULT_ENABLED_BP_BGM, rng = Math.random } = {}) {
+  if (!force && !globalSoundEnabled) return null;
+  if (importedPools.bp.length > 0) {
+    const pool = importedPools.bp;
+    let nextTrack;
+    if (random && pool.length > 1) {
+      const candidates = pool.filter((t) => t.id !== bgmState.currentTrack?.id);
+      nextTrack = candidates[Math.floor(rng() * candidates.length)] || pool[0];
+    } else {
+      const curIdx = bgmState.currentTrack
+        ? pool.findIndex((t) => t.id === bgmState.currentTrack.id)
+        : importedPools.bpCursor;
+      const nextIdx = curIdx >= 0 ? (curIdx + 1) % pool.length : 0;
+      nextTrack = pool[nextIdx];
+    }
+    return playImportedPoolTrack('bp', nextTrack, volume);
+  }
+
+  const validSet = new Set(Array.isArray(enabledIds) && enabledIds.length ? enabledIds : DEFAULT_ENABLED_BP_BGM);
+  const pool = BP_BGM_TRACKS.filter((t) => validSet.has(t.id));
+  const usable = pool.length ? pool : [...BP_BGM_TRACKS];
+  const curIdx = usable.findIndex((t) => t.id === bgmState.requestedTrackId);
+  const nextTrack = usable[curIdx >= 0 ? (curIdx + 1) % usable.length : 0];
+  return startBpBgm({ track: nextTrack, volume, force }) ? getCurrentBpBgmTrack() : null;
 }
 
 /**
  * 立即停止 BP 背景音乐（仅在 BP 期间播放，结束/收起/静音时立刻停播）
  */
-export function stopBpBgm() {
+export function stopBpBgm({ immediate = false } = {}) {
   bgmState.active = false;
   bgmState.mode = null;
   bgmState.currentTrack = null;
+  bgmState.requestedTrackId = '';
   bgmState.customUrl = '';
   if (bgmState.timer) {
     clearInterval(bgmState.timer);
     bgmState.timer = null;
   }
-  if (bgmState.audioEl) {
-    try {
-      bgmState.audioEl.pause();
-      bgmState.audioEl.currentTime = 0;
-    } catch { /* ignore */ }
-    bgmState.audioEl = null;
-  }
-  if (bgmState.masterGain && sharedCtx) {
-    try {
-      const now = sharedCtx.currentTime;
-      bgmState.masterGain.gain.cancelScheduledValues(now);
-      bgmState.masterGain.gain.setValueAtTime(bgmState.masterGain.gain.value || 0.001, now);
-      bgmState.masterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-    } catch { /* ignore */ }
-    bgmState.masterGain = null;
-  }
+  detachManagedAudio(bgmState);
+  fadeOutAndDisconnectGain(bgmState, { immediate });
+  setPlaybackStatus(bgmState, 'stopped');
 }
 
 export function isBpBgmPlaying() {
@@ -448,27 +752,39 @@ export const DEFAULT_ENABLED_ANTHEMS = Object.freeze(WORLDS_ANTHEMS.map((a) => a
 
 const anthemState = {
   active: false,
+  status: 'stopped',
   current: null,
   lastId: '',
   audioEl: null,
+  cleanupAudio: null,
+  autoplayBlocked: false,
   timer: null,
   masterGain: null,
+  disconnectTimer: null,
   step: 0,
   uploadedUrls: new Map(),
   uploadedNames: new Map(),
 };
 
 export function setUploadedAnthemFile(anthemId, file) {
-  if (!anthemId || !file || typeof URL?.createObjectURL !== 'function') return '';
+  if (!anthemId || !file) return '';
   const prev = anthemState.uploadedUrls.get(anthemId);
-  if (prev) {
-    try { URL.revokeObjectURL(prev); } catch { /* ignore */ }
-  }
-  const url = URL.createObjectURL(file);
+  const url = createManagedObjectUrl(file);
+  if (!url) return '';
+  revokeManagedObjectUrl(prev);
   anthemState.uploadedUrls.set(anthemId, url);
   const name = String(file.name || `${anthemId}.mp3`);
   anthemState.uploadedNames.set(anthemId, name);
   return name;
+}
+
+export function clearUploadedAnthemFile(anthemId) {
+  if (!anthemId) return false;
+  const prev = anthemState.uploadedUrls.get(anthemId);
+  if (prev) revokeManagedObjectUrl(prev);
+  anthemState.uploadedUrls.delete(anthemId);
+  anthemState.uploadedNames.delete(anthemId);
+  return Boolean(prev);
 }
 
 export function getUploadedAnthemFileName(anthemId) {
@@ -550,35 +866,53 @@ export function playAnthemById(anthemId, { customUrls = {}, volume = 0.26, force
   const isBuiltInDefault = !customUrl && !uploadedUrl;
   const targetUrl = customUrl || uploadedUrl || (missingBuiltInAudioUrls.has(defaultUrl) ? '' : defaultUrl);
 
+  const fallbackToSynth = () => {
+    try {
+      if (startAnthemSynthFallback(anthem, volume * 0.85)) {
+        anthemState.current = SYNTH_THEME_TRACK;
+        setPlaybackStatus(anthemState, 'playing');
+        return SYNTH_THEME_TRACK;
+      }
+    } catch { /* stop if Web Audio is unavailable */ }
+    stopAnthem({ immediate: true });
+    setPlaybackStatus(anthemState, 'failed');
+    return null;
+  };
   if (targetUrl && typeof globalThis.Audio === 'function') {
+    const onError = () => {
+      if (isBuiltInDefault) missingBuiltInAudioUrls.add(defaultUrl);
+      return fallbackToSynth();
+    };
     try {
       const audio = new globalThis.Audio(targetUrl);
       audio.loop = true;
       audio.volume = Math.max(0.05, Math.min(1, volume * 1.6));
-      anthemState.audioEl = audio;
-      const fallback = () => {
-        if (anthemState.active && anthemState.audioEl === audio) {
-          anthemState.audioEl = null;
-          startAnthemSynthFallback(anthem, volume * 0.85);
-        }
-      };
-      audio.addEventListener?.('error', () => {
-        if (isBuiltInDefault) missingBuiltInAudioUrls.add(defaultUrl);
-        fallback();
-      }, { once: true });
-      const p = audio.play();
-      if (p && typeof p.catch === 'function') p.catch(fallback);
+      attachManagedAudio(anthemState, audio, { onError });
       return anthem;
     } catch {
-      // fallback below
+      detachManagedAudio(anthemState);
+      return onError();
     }
   }
-  startAnthemSynthFallback(anthem, volume * 0.85);
-  return anthem;
+  return fallbackToSynth();
+}
+
+export function playImportedThemeTrack(trackOrId, { volume = 0.26, force = false } = {}) {
+  if (!force && !globalSoundEnabled) return null;
+  const track = typeof trackOrId === 'object' && trackOrId
+    ? trackOrId
+    : importedPools.theme.find((t) => t.id === trackOrId);
+  return playImportedPoolTrack('theme', track, volume);
 }
 
 export function playRandomMatchDayAnthem({ enabledIds = DEFAULT_ENABLED_ANTHEMS, customUrls = {}, rng = Math.random, volume = 0.26, force = false } = {}) {
   if (!force && !globalSoundEnabled) return null;
+  if (importedPools.theme.length > 0) {
+    const pool = importedPools.theme;
+    const candidates = pool.length > 1 ? pool.filter((t) => t.id !== anthemState.lastId) : pool;
+    const pick = candidates[Math.floor(rng() * candidates.length)] || pool[0];
+    return playImportedThemeTrack(pick, { volume, force });
+  }
   const validSet = new Set(Array.isArray(enabledIds) ? enabledIds : DEFAULT_ENABLED_ANTHEMS);
   const pool = WORLDS_ANTHEMS.filter((a) => validSet.has(a.id));
   if (!pool.length) return null;
@@ -587,27 +921,147 @@ export function playRandomMatchDayAnthem({ enabledIds = DEFAULT_ENABLED_ANTHEMS,
   return playAnthemById(pick.id, { customUrls, volume, force });
 }
 
-export function stopAnthem() {
+export function playNextAnthemTrack({ enabledIds = DEFAULT_ENABLED_ANTHEMS, customUrls = {}, volume = 0.26, force = true } = {}) {
+  if (!force && !globalSoundEnabled) return null;
+  if (importedPools.theme.length > 0) {
+    const pool = importedPools.theme;
+    const curIdx = anthemState.current
+      ? pool.findIndex((t) => t.id === anthemState.current.id)
+      : importedPools.themeCursor;
+    const nextIdx = curIdx >= 0 ? (curIdx + 1) % pool.length : 0;
+    return playImportedThemeTrack(pool[nextIdx], { volume, force });
+  }
+  const validSet = new Set(Array.isArray(enabledIds) ? enabledIds : DEFAULT_ENABLED_ANTHEMS);
+  const pool = WORLDS_ANTHEMS.filter((a) => validSet.has(a.id));
+  const usable = pool.length ? pool : [...WORLDS_ANTHEMS];
+  const curIdx = anthemState.current ? usable.findIndex((a) => a.id === anthemState.lastId) : -1;
+  const next = usable[curIdx >= 0 ? (curIdx + 1) % usable.length : 0];
+  return playAnthemById(next.id, { customUrls, volume, force });
+}
+
+export function stopAnthem({ immediate = false } = {}) {
   anthemState.active = false;
   anthemState.current = null;
   if (anthemState.timer) {
     clearInterval(anthemState.timer);
     anthemState.timer = null;
   }
-  if (anthemState.audioEl) {
-    try {
-      anthemState.audioEl.pause();
-      anthemState.audioEl.currentTime = 0;
-    } catch { /* ignore */ }
-    anthemState.audioEl = null;
+  detachManagedAudio(anthemState);
+  fadeOutAndDisconnectGain(anthemState, { immediate });
+  setPlaybackStatus(anthemState, 'stopped');
+}
+
+export function getImportedAudioPools() {
+  return {
+    archiveName: importedPools.archiveName,
+    themeTracks: [...importedPools.theme],
+    bpTracks: [...importedPools.bp],
+    themeCount: importedPools.theme.length,
+    bpCount: importedPools.bp.length,
+    totalCount: importedPools.theme.length + importedPools.bp.length,
+  };
+}
+
+function cancelAudioImport() {
+  const pending = pendingAudioImport;
+  pendingAudioImport = null;
+  pending?.abort();
+}
+
+function releaseImportedPools(library) {
+  for (const track of [...library.theme, ...library.bp]) revokeManagedObjectUrl(track.url);
+}
+
+function swapImportedPools(next) {
+  const old = importedPools;
+  const wasPlayingBp = Boolean(bgmState.active && bgmState.currentTrack?.isImportedPool);
+  const wasPlayingTheme = Boolean(anthemState.active && anthemState.current?.isImportedPool);
+  importedPools = next;
+  if (wasPlayingBp || (old.bp.length && bgmState.status === 'failed')) stopBpBgm({ immediate: true });
+  if (wasPlayingTheme || (old.theme.length && anthemState.status === 'failed')) stopAnthem({ immediate: true });
+  releaseImportedPools(old);
+  return { wasPlayingBp, wasPlayingTheme };
+}
+
+export function clearImportedAudioPools() {
+  cancelAudioImport();
+  swapImportedPools(emptyImportedPools());
+}
+
+export async function importAudioZipArchive(zipInput, { archiveName = '' } = {}) {
+  const previous = pendingAudioImport;
+  const controller = new AbortController();
+  pendingAudioImport = controller;
+  previous?.abort();
+  const { signal } = controller;
+  const stagedUrls = [];
+  try {
+    const parsed = await parseAudioZipArchive(zipInput, { signal });
+    signal.throwIfAborted();
+    if (!parsed.entries.length) {
+      throw new Error('压缩包内未找到支持的非空音频文件（.mp3 / .flac / .wav / .ogg / .m4a / .aac / .opus）。');
+    }
+    const staged = emptyImportedPools();
+    staged.archiveName = String(archiveName || zipInput?.name || '游戏音乐.zip');
+    for (const entry of parsed.entries) {
+      signal.throwIfAborted();
+      const url = createManagedObjectUrl(entry.blob);
+      if (!url) throw new Error(`无法创建本地音频链接（${entry.fileName}）。`);
+      stagedUrls.push(url);
+      const pool = staged[entry.category];
+      const isBp = entry.category === 'bp';
+      pool.push(Object.freeze({
+        id: `ZIP_${isBp ? 'BP' : 'THEME'}_${String(pool.length + 1).padStart(2, '0')}`,
+        title: entry.title || entry.fileName,
+        artist: entry.artist || (isBp ? 'BP 专用曲' : '英雄联盟主题曲'),
+        ...(isBp ? { source: 'ZIP 批量导入 · BP 专用曲池' } : {}),
+        fileName: entry.fileName,
+        path: entry.path,
+        mimeType: entry.mimeType,
+        category: entry.category,
+        isImportedPool: true,
+        url,
+      }));
+    }
+    signal.throwIfAborted();
+    const { wasPlayingBp, wasPlayingTheme } = swapImportedPools(staged);
+    stagedUrls.length = 0; // ownership transferred to importedPools
+    if (wasPlayingBp && staged.bp.length) startBpBgm({ force: true });
+    else if (wasPlayingTheme && staged.theme.length) playRandomMatchDayAnthem({ force: true });
+    return { ...getImportedAudioPools(), skippedEncrypted: parsed.skippedEncrypted, skippedUnsupported: parsed.skippedUnsupported };
+  } catch (err) {
+    for (const url of stagedUrls) revokeManagedObjectUrl(url);
+    signal.throwIfAborted();
+    throw err;
+  } finally {
+    if (pendingAudioImport === controller) pendingAudioImport = null;
   }
-  if (anthemState.masterGain && sharedCtx) {
-    try {
-      const now = sharedCtx.currentTime;
-      anthemState.masterGain.gain.cancelScheduledValues(now);
-      anthemState.masterGain.gain.setValueAtTime(anthemState.masterGain.gain.value || 0.001, now);
-      anthemState.masterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-    } catch { /* ignore */ }
-    anthemState.masterGain = null;
-  }
+}
+
+export function revokeAllUploadedAudio() {
+  cancelAudioImport();
+  stopBpBgm({ immediate: true });
+  stopAnthem({ immediate: true });
+  importedPools = emptyImportedPools();
+  bgmState.uploadedTrackUrls.clear();
+  bgmState.uploadedTrackNames.clear();
+  anthemState.uploadedUrls.clear();
+  anthemState.uploadedNames.clear();
+  for (const url of [...managedObjectUrls]) revokeManagedObjectUrl(url);
+}
+
+export function dispose() {
+  revokeAllUploadedAudio();
+}
+
+if (typeof globalThis.window?.addEventListener === 'function' && !globalThis.__miccheckAudioUnloadHooked) {
+  globalThis.__miccheckAudioUnloadHooked = true;
+  globalThis.window.addEventListener('pagehide', (event) => {
+    if (event.persisted) {
+      stopBpBgm({ immediate: true });
+      stopAnthem({ immediate: true });
+    } else {
+      dispose();
+    }
+  });
 }

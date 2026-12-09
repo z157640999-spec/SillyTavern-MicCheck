@@ -2,8 +2,8 @@ import { ROLES, ROLE_LABELS_CN } from '../engine/bp_board_state.js';
 import { fetchOnlineModels, testOnlineConnection } from '../engine/opponent_ai_client.js';
 import { CAREER_SCHEDULE_UNAVAILABLE, createCustomProtagonist, evaluateImportRule, getNextTransferWindowAfter, removeCustomProtagonist } from '../engine/roster_manager.js';
 import { groupWorldbookPresets, isPresetAvailable } from '../engine/worldbook_presets.js';
-import { apiKeyEndpoint, escapeHtml as esc } from './client_util.js';
-import { BP_BGM_TRACKS, DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, WORLDS_ANTHEMS, getCurrentAnthem, getCurrentBpBgmTrack, getUploadedAnthemFileName, getUploadedBpTrackFileName, isBpBgmPlaying, playAnthemById, playBanSound, playPickSound, playRandomMatchDayAnthem, setGlobalSoundEnabled, setUploadedAnthemFile, setUploadedBpTrackFile, startBpBgm, stopAnthem, stopBpBgm } from './bp_sound.js';
+import { apiKeyEndpoint, apiPresetKeyId, escapeHtml as esc } from './client_util.js';
+import { BP_BGM_TRACKS, DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, WORLDS_ANTHEMS, clearImportedAudioPools, getAudioPlaybackState, getImportedAudioPools, getUploadedAnthemFileName, getUploadedBpTrackFileName, importAudioZipArchive, isAnthemPlaying, isBpBgmPlaying, playAnthemById, playBanSound, playImportedThemeTrack, playNextAnthemTrack, playNextBpBgmTrack, playPickSound, playRandomMatchDayAnthem, setGlobalSoundEnabled, setUploadedAnthemFile, setUploadedBpTrackFile, startBpBgm, stopAnthem, stopBpBgm } from './bp_sound.js';
 
 export const CONTROLLER_LABELS = { HUMAN: '玩家手动', OPENAI_A: '线上 API · 通道 A', OPENAI_B: '线上 API · 通道 B', SILLYTAVERN: '酒馆当前连接', LOCAL_SMART: '本地模拟棋手', SESSION_BRIDGE: '本机回合桥（大肥龙）' };
 export const SIDES = ['BLUE', 'RED'];
@@ -11,6 +11,16 @@ const sideName = (side) => side === 'BLUE' ? '蓝方' : '红方';
 const sideKey = (side) => side === 'BLUE' ? 'blueTeam' : 'redTeam';
 const chosen = (a, b) => a === b ? 'selected' : '';
 const bool = (value) => value ? 'checked' : '';
+
+function audioDisplayLabel(playback) {
+  const bp = playback?.bp || { track: null, status: 'stopped' };
+  const anthem = playback?.anthem || { track: null, status: 'stopped' };
+  const current = bp.track ? bp : anthem;
+  if (!current.track) return bp.status === 'failed' || anthem.status === 'failed' ? '曲库没有可播放的音频，请检查文件或浏览器支持。' : '当前未播放音乐';
+  const prefix = current.status === 'blocked' ? '浏览器已阻止自动播放，请点击播放' : current.status === 'pending' ? '正在载入' : '当前播放';
+  const track = current.track;
+  return `${prefix}${current === bp ? ' BP 音乐' : '主题曲'}：${track.title}${track.artist ? ` — ${track.artist}` : ''}`;
+}
 
 export function launchIssues(saved, stage, presets, bridgeAvailable, seatDateIssues) {
   const errors = [];
@@ -45,20 +55,34 @@ export class SettingsTab {
   models = {};
   feedback = {};
   keyFeedback = {};
+  audioImportTask = null;
   subTab = 'match'; // 'match' | 'display' | 'career' | 'api'
 
   constructor(apiKeyStore = null) {
     this.apiKeyStore = apiKeyStore;
   }
 
-  isKeyRemembered(id, config, activePresetId = '') {
+  syncAudioDisplay(root, playback) {
+    if (!root || !playback?.bp || !playback?.anthem) return;
+    const label = root.querySelector?.('[data-audio-now-playing]');
+    if (label) label.textContent = audioDisplayLabel(playback);
+    const stop = root.querySelector?.('[data-audio-stop-all]');
+    if (stop) stop.disabled = !(playback.bp.track || playback.anthem.track);
+    for (const [kind, state] of [['bp', playback.bp], ['theme', playback.anthem]]) {
+      for (const button of root.querySelectorAll?.(`[data-zip-${kind}-play]`) || []) {
+        const active = state.status === 'playing' && state.track?.id === button.getAttribute?.(`data-zip-${kind}-play`);
+        button.closest?.('.mc-zip-track-row')?.classList.toggle('is-playing', active);
+        button.textContent = active ? '🔊 播放中' : '▶ 播放';
+      }
+    }
+  }
+
+  isKeyRemembered(id, config, preset = null) {
     if (!config?.apiKey) return false;
-    if (this.apiKeyStore?.load(id, config.baseUrl) === config.apiKey) return true;
-    return Boolean(
-      activePresetId
-      && this.apiKeyStore?.isPresetRemembered?.(activePresetId, config.baseUrl)
-      && this.apiKeyStore?.loadPreset?.(activePresetId, config.baseUrl) === config.apiKey,
-    );
+    const presetId = apiPresetKeyId(preset, config.baseUrl);
+    if (!presetId) return this.apiKeyStore?.load(id, config.baseUrl) === config.apiKey;
+    return Boolean(this.apiKeyStore?.isPresetRemembered?.(presetId, config.baseUrl)
+      && this.apiKeyStore?.loadPreset?.(presetId, config.baseUrl) === config.apiKey);
   }
 
   abort() {
@@ -108,7 +132,7 @@ export class SettingsTab {
       const cfg = saved.apiChannels[id];
       const activePresetId = activePresetIds[id] || '';
       const activePreset = apiPresets.find((p) => p.id === activePresetId) || null;
-      const remembered = this.isKeyRemembered(id, cfg, activePresetId);
+      const remembered = this.isKeyRemembered(id, cfg, activePreset);
       return `<div class="mc-hub-card"><h3>API 通道 ${id}</h3>
       <div class="mc-api-preset-bar">
         <label>已保存预设（快速切换）<select class="mc-select" data-api-preset-select="${id}">${presetSelectOptions(id)}</select></label>
@@ -167,8 +191,11 @@ export class SettingsTab {
     const matchDayAnthemOn = saved.matchDayAnthemEnabled !== false;
     const enabledAnthemSet = new Set(Array.isArray(saved.enabledAnthems) ? saved.enabledAnthems : DEFAULT_ENABLED_ANTHEMS);
     const enabledBpSet = new Set(Array.isArray(saved.enabledBpBgmIds) && saved.enabledBpBgmIds.length ? saved.enabledBpBgmIds : DEFAULT_ENABLED_BP_BGM);
-    const activeAnthem = getCurrentAnthem();
-    const activeBpTrack = getCurrentBpBgmTrack();
+    const playback = getAudioPlaybackState();
+    const activeAnthem = playback.anthem.status === 'playing' ? playback.anthem.track : null;
+    const activeBpTrack = playback.bp.status === 'playing' ? playback.bp.track : null;
+    const importedPools = getImportedAudioPools();
+    const nowPlayingLabel = audioDisplayLabel(playback);
 
     return `<section class="mc-settings-workspace" aria-label="设置与启动">
       <div class="mc-cal-topbar">
@@ -236,6 +263,46 @@ export class SettingsTab {
               <button type="button" class="mc-tool-btn" data-sound-preview="pick">🔊 试听 Pick 选人音效</button>
               <button type="button" class="mc-tool-btn" data-sound-preview="bgm">${isBpBgmPlaying() ? '⏹ 停止试听 BP 音乐' : '🎵 试听 BP 音乐'}</button>
             </div>
+          </div>
+          <div class="mc-hub-card mc-zip-import-box">
+            <h3>📦 一键通过压缩包（.zip）批量导入游戏音乐</h3>
+            <p><small>支持将本地文件夹（如含英雄联盟主题曲与 BP 专用曲的 .flac / .mp3 / .wav / .ogg / .m4a 音频）打包为 <code>.zip</code> 后一键批量导入，自动识别目录或曲名归类至<strong>英雄联盟主题曲池</strong>与<strong>BP 专用曲池</strong>，支持自动轮播与手动切歌（纯本地内存解析，替换或清空自动释放内存）。</small></p>
+            <div class="mc-hub-actions">
+              <label class="mc-tool-btn is-pick-ready" style="cursor:pointer;">📦 一键导入音乐压缩包 (.zip)<input type="file" accept=".zip,application/zip,application/x-zip-compressed" data-audio-zip-input style="display:none;"></label>
+              <button type="button" class="mc-tool-btn" data-audio-zip-clear ${importedPools.totalCount || this.audioImportTask ? '' : 'disabled'}>${this.audioImportTask ? '取消导入并清空曲库' : '🗑️ 清空导入曲库'}</button>
+              <button type="button" class="mc-tool-btn" data-audio-next-track>⏭ 切歌（下一首）</button>
+              <button type="button" class="mc-tool-btn" data-audio-stop-all ${playback.bp.track || playback.anthem.track ? '' : 'disabled'}>⏹ 停止播放</button>
+            </div>
+            <div class="mc-now-playing-bar">
+              <span data-audio-now-playing role="status">${esc(nowPlayingLabel)}</span>
+            </div>
+            ${importedPools.totalCount ? `
+              <div class="mc-zip-summary-banner" data-audio-zip-summary>
+                ✅ <strong>已导入 ${importedPools.themeCount} 首英雄联盟主题曲 + ${importedPools.bpCount} 首 BP 专用曲</strong>（共 ${importedPools.totalCount} 首 · 来源：${esc(importedPools.archiveName)}）
+              </div>
+              <div class="mc-zip-pool-columns">
+                <div class="mc-zip-pool-col">
+                  <strong>🎶 英雄联盟主题曲池（${importedPools.themeCount} 首 · 比赛日自动轮播）</strong>
+                  <div class="mc-zip-track-list">${importedPools.themeTracks.length ? importedPools.themeTracks.map((t, i) => {
+                    const isAct = activeAnthem?.id === t.id;
+                    return `<div class="mc-zip-track-row ${isAct ? 'is-playing' : ''}">
+                      <span class="mc-zip-track-name"><b>${i + 1}.</b> ${esc(t.title)}${t.artist ? ` <small>— ${esc(t.artist)}</small>` : ''}</span>
+                      <button type="button" class="mc-tool-btn" data-zip-theme-play="${esc(t.id)}">${isAct ? '🔊 播放中' : '▶ 播放'}</button>
+                    </div>`;
+                  }).join('') : '<small>暂无主题曲</small>'}</div>
+                </div>
+                <div class="mc-zip-pool-col">
+                  <strong>🎧 BP 专用曲池（${importedPools.bpCount} 首 · BP 期间自动轮播切歌）</strong>
+                  <div class="mc-zip-track-list">${importedPools.bpTracks.length ? importedPools.bpTracks.map((t, i) => {
+                    const isAct = activeBpTrack?.id === t.id;
+                    return `<div class="mc-zip-track-row ${isAct ? 'is-playing' : ''}">
+                      <span class="mc-zip-track-name"><b>${i + 1}.</b> ${esc(t.title)}${t.artist ? ` <small>— ${esc(t.artist)}</small>` : ''}</span>
+                      <button type="button" class="mc-tool-btn" data-zip-bp-play="${esc(t.id)}">${isAct ? '🔊 播放中' : '▶ 播放'}</button>
+                    </div>`;
+                  }).join('') : '<small>暂无 BP 专用曲</small>'}</div>
+                </div>
+              </div>
+            ` : `<p data-audio-zip-summary><small>尚未导入压缩包；未导入时默认使用下方内置合成器或单曲绑定音频。</small></p>`}
           </div>
           <div class="mc-hub-card">
             <h3>🎧 BP 背景音乐曲池（9 首电竞 BP 曲 · 单场系列赛每局不重复）</h3>
@@ -360,11 +427,78 @@ export class SettingsTab {
           stopBpBgm();
           button.textContent = '🎵 试听 BP 音乐';
         } else {
-          startBpBgm({ trackId: 'BP_01', force: true });
+          startBpBgm({ force: true });
           button.textContent = '⏹ 停止试听 BP 音乐';
         }
+        refresh?.();
       }
     }));
+    const clearAudioZip = root.querySelector('[data-audio-zip-clear]');
+    const updateImportControls = () => {
+      if (!clearAudioZip) return;
+      clearAudioZip.disabled = !this.audioImportTask && !getImportedAudioPools().totalCount;
+      clearAudioZip.textContent = this.audioImportTask ? '取消导入并清空曲库' : '🗑️ 清空导入曲库';
+    };
+    root.querySelector('[data-audio-zip-input]')?.addEventListener('change', async (e) => {
+      const input = e.target;
+      const file = input?.files?.[0];
+      if (!file) return;
+      input.value = '';
+      const task = this.audioImportTask = Symbol();
+      updateImportControls();
+      notify?.(`正在解压并验证音乐压缩包：${file.name}…`);
+      let aborted = false;
+      try {
+        const res = await importAudioZipArchive(file, { archiveName: file.name });
+        if (this.audioImportTask === task) notify?.(`已导入 ${res.themeCount} 首英雄联盟主题曲 + ${res.bpCount} 首 BP 专用曲（共 ${res.totalCount} 首）。`);
+      } catch (err) {
+        aborted = err?.name === 'AbortError';
+        if (!aborted && this.audioImportTask === task) notify?.(`导入压缩包失败：${err?.message || '未知错误'}。原曲库未改动。`);
+      } finally {
+        if (this.audioImportTask === task) {
+          this.audioImportTask = null;
+          updateImportControls();
+          if (!aborted) refresh?.();
+        }
+      }
+    });
+    clearAudioZip?.addEventListener('click', () => {
+      this.audioImportTask = null;
+      clearImportedAudioPools();
+      notify?.('已取消待处理的导入并清空批量导入曲库。');
+      updateImportControls();
+      refresh?.();
+    });
+    root.querySelector('[data-audio-next-track]')?.addEventListener('click', () => {
+      if (isAnthemPlaying()) {
+        const next = playNextAnthemTrack({ enabledIds: saved.enabledAnthems, customUrls: saved.customAnthemUrls, force: true });
+        if (next) notify?.(`尝试切换主题曲：${next.title}${next.artist ? ` — ${next.artist}` : ''}`);
+      } else {
+        const next = playNextBpBgmTrack({ enabledIds: saved.enabledBpBgmIds, force: true });
+        if (next) notify?.(`尝试切换 BP 音乐：${next.title}${next.artist ? ` — ${next.artist}` : ''}`);
+      }
+      refresh?.();
+    });
+    root.querySelector('[data-audio-stop-all]')?.addEventListener('click', () => {
+      stopBpBgm();
+      stopAnthem();
+      refresh?.();
+    });
+    for (const btn of root.querySelectorAll('[data-zip-theme-play]')) btn.onclick = () => {
+      const track = playImportedThemeTrack(btn.dataset.zipThemePlay, { force: true });
+      if (track) {
+        notify?.(`已选择主题曲：${track.title}${track.artist ? ` — ${track.artist}` : ''}`);
+        refresh?.();
+      }
+    };
+    for (const btn of root.querySelectorAll('[data-zip-bp-play]')) btn.onclick = () => {
+      const track = getImportedAudioPools().bpTracks.find((t) => t.id === btn.dataset.zipBpPlay);
+      if (track) {
+        startBpBgm({ track, force: true });
+        notify?.(`已选择 BP 专用曲：${track.title}${track.artist ? ` — ${track.artist}` : ''}`);
+        refresh?.();
+      }
+    };
     for (const box of root.querySelectorAll('[data-bp-bgm-toggle]')) box.onchange = () => {
       const id = box.dataset.bpBgmToggle;
       const next = new Set(Array.isArray(saved.enabledBpBgmIds) && saved.enabledBpBgmIds.length ? saved.enabledBpBgmIds : DEFAULT_ENABLED_BP_BGM);
@@ -412,11 +546,11 @@ export class SettingsTab {
       refresh();
     };
     for (const btn of root.querySelectorAll('[data-anthem-play]')) btn.onclick = () => {
-      const a = playAnthemById(btn.dataset.anthemPlay, { customUrls: saved.customAnthemUrls });
+      const a = playAnthemById(btn.dataset.anthemPlay, { customUrls: saved.customAnthemUrls, force: true });
       if (a) { notify?.(`正在试听 ${a.id} 主题曲《${a.title}》`); refresh(); }
     };
     root.querySelector('[data-anthem-random]')?.addEventListener('click', () => {
-      const a = playRandomMatchDayAnthem({ enabledIds: saved.enabledAnthems, customUrls: saved.customAnthemUrls });
+      const a = playRandomMatchDayAnthem({ enabledIds: saved.enabledAnthems, customUrls: saved.customAnthemUrls, force: true });
       if (a) { notify?.(`随机试听：${a.id}《${a.title}》— ${a.artist}`); refresh(); }
       else notify?.('请先至少勾选一首 S6–S16 主题曲。');
     });
@@ -493,7 +627,7 @@ export class SettingsTab {
       const status = root.querySelector(`[data-api-key-status="${id}"]`);
       const checkbox = root.querySelector(`[data-remember-api-key="${id}"]`);
       if (status) status.textContent = message;
-      if (checkbox) checkbox.checked = this.isKeyRemembered(id, saved.apiChannels[id], saved.activeApiPresetIds?.[id] || '');
+      if (checkbox) checkbox.checked = this.isKeyRemembered(id, saved.apiChannels[id], activePresetFor(id));
     };
     const resetApiFeedback = (id) => {
       this.pending.get(id)?.abort();
@@ -513,28 +647,31 @@ export class SettingsTab {
         if (channel[field] === value) return;
         const oldEndpoint = field === 'baseUrl' ? apiKeyEndpoint(channel.baseUrl) : null;
         const activePreset = activePresetFor(id);
-        const wasRemembered = this.isKeyRemembered(id, channel, activePreset?.id || '');
+        const presetId = apiPresetKeyId(activePreset, channel.baseUrl);
+        const wasRemembered = this.isKeyRemembered(id, channel, activePreset);
         if (field !== 'temperature') resetApiFeedback(id);
         channel[field] = value;
         if (field === 'baseUrl' && (!oldEndpoint || oldEndpoint !== apiKeyEndpoint(value))) {
-          const hadKey = Boolean(channel.apiKey);
           channel.apiKey = '';
           const input = apiKeyInput(id);
           if (input) input.value = '';
-          const forgotten = this.apiKeyStore?.forget(id);
-          if (hadKey) keyStatus(id, forgotten || !wasRemembered
+          const forgotten = presetId || !wasRemembered || this.apiKeyStore?.forget(id);
+          keyStatus(id, forgotten
             ? 'API 地址已变更，旧 Key 不会发往新地址。请重新填写。'
             : '当前 Key 已清空，但浏览器没能删除旧地址的保存记录。');
         } else if (field === 'apiKey') {
-          const samePresetUrl = Boolean(activePreset && activePreset.baseUrl.trim() === channel.baseUrl.trim());
-          if (wasRemembered) {
-            const forgotCh = this.apiKeyStore?.forget(id);
-            if (samePresetUrl) this.apiKeyStore?.forgetPreset?.(activePreset.id);
-            keyStatus(id, forgotCh
-              ? '旧 Key 已从浏览器移除。要保存新 Key，请重新勾选。'
-              : '未能移除旧保存记录。新 Key 只在当前页面有效。');
+          let forgotten = true;
+          if (presetId) {
+            const channelForgotten = this.apiKeyStore?.forget(id);
+            const presetForgotten = this.apiKeyStore?.forgetPreset?.(presetId);
+            forgotten = channelForgotten || presetForgotten;
+            this.apiKeyStore?.setSessionPreset?.(presetId, channel.baseUrl, value);
+          } else if (wasRemembered) {
+            forgotten = this.apiKeyStore?.forget(id);
           }
-          if (samePresetUrl) this.apiKeyStore?.setSessionPreset?.(activePreset.id, channel.baseUrl, value);
+          if (wasRemembered) keyStatus(id, forgotten
+            ? '旧 Key 已从浏览器移除。要保存新 Key，请重新勾选。'
+            : '未能移除旧保存记录。新 Key 只在当前页面有效。');
         }
         if (field !== 'apiKey') persistPreferences();
         validate();
@@ -543,21 +680,19 @@ export class SettingsTab {
     for (const checkbox of root.querySelectorAll('[data-remember-api-key]')) checkbox.onchange = () => {
       const id = checkbox.dataset.rememberApiKey;
       const channel = saved.apiChannels[id];
-      const activePreset = activePresetFor(id);
-      const samePresetEndpoint = Boolean(activePreset && apiKeyEndpoint(activePreset.baseUrl) && apiKeyEndpoint(activePreset.baseUrl) === apiKeyEndpoint(channel.baseUrl));
+      const presetId = apiPresetKeyId(activePresetFor(id), channel.baseUrl);
       if (!checkbox.checked) {
-        const forgotCh = this.apiKeyStore?.forget(id);
-        if (samePresetEndpoint) {
-          this.apiKeyStore?.forgetPreset?.(activePreset.id);
-          if (channel.apiKey) this.apiKeyStore?.setSessionPreset?.(activePreset.id, channel.baseUrl, channel.apiKey);
-        }
-        keyStatus(id, forgotCh ? '已移除浏览器副本，当前页面仍可使用。' : '未能移除浏览器副本，请检查浏览器存储权限。');
+        const channelForgotten = this.apiKeyStore?.forget(id);
+        const presetForgotten = presetId ? this.apiKeyStore?.forgetPreset?.(presetId) : false;
+        if (presetId && channel.apiKey) this.apiKeyStore?.setSessionPreset?.(presetId, channel.baseUrl, channel.apiKey);
+        keyStatus(id, channelForgotten || presetForgotten ? '已移除浏览器副本，当前页面仍可使用。' : '未能移除浏览器副本，请检查浏览器存储权限。');
       } else if (!channel.apiKey) {
         keyStatus(id, '请先填写 API Key。');
       } else if (!apiKeyEndpoint(channel.baseUrl)) {
         keyStatus(id, '要记住 Key，请使用 HTTPS 或本机回环地址，去掉地址里的凭据、参数及锚点。');
-      } else if (this.apiKeyStore?.remember(id, channel.baseUrl, channel.apiKey)) {
-        if (samePresetEndpoint) this.apiKeyStore?.rememberPreset?.(activePreset.id, channel.baseUrl, channel.apiKey);
+      } else if (presetId
+        ? this.apiKeyStore?.rememberPreset?.(presetId, channel.baseUrl, channel.apiKey)
+        : this.apiKeyStore?.remember(id, channel.baseUrl, channel.apiKey)) {
         keyStatus(id, '此浏览器已记住。下次打开同一站点可恢复。');
       } else {
         keyStatus(id, '浏览器未能保存 Key；当前页面仍可使用。');
@@ -565,14 +700,15 @@ export class SettingsTab {
     };
     for (const button of root.querySelectorAll('[data-clear-api-key]')) button.onclick = () => {
       const id = button.dataset.clearApiKey;
-      const activePreset = activePresetFor(id);
-      const samePresetUrl = Boolean(activePreset && activePreset.baseUrl.trim() === saved.apiChannels[id].baseUrl.trim());
+      const channel = saved.apiChannels[id];
+      const presetId = apiPresetKeyId(activePresetFor(id), channel.baseUrl);
       resetApiFeedback(id);
-      saved.apiChannels[id].apiKey = '';
+      channel.apiKey = '';
       const input = apiKeyInput(id);
       if (input) input.value = '';
-      if (samePresetUrl) this.apiKeyStore?.forgetPreset?.(activePreset.id);
-      keyStatus(id, this.apiKeyStore?.forget(id) ? '已清除当前 Key 和浏览器副本。' : '已清空输入，但无法确认删除浏览器副本。');
+      const channelForgotten = this.apiKeyStore?.forget(id);
+      const presetForgotten = presetId ? this.apiKeyStore?.forgetPreset?.(presetId) : false;
+      keyStatus(id, channelForgotten || presetForgotten ? '已清除当前 Key 和浏览器副本。' : '已清空输入，但无法确认删除浏览器副本。');
       validate();
     };
     for (const select of root.querySelectorAll('[data-api-preset-select]')) select.onchange = () => {
@@ -581,8 +717,14 @@ export class SettingsTab {
       ensurePresetState();
       const targetId = String(select.value || '').trim();
       if (!targetId) {
+        if (!saved.activeApiPresetIds[id]) return;
+        resetApiFeedback(id);
         saved.activeApiPresetIds[id] = '';
+        const ch = saved.apiChannels[id];
+        ch.apiKey = this.apiKeyStore?.load(id, ch.baseUrl) || '';
+        delete this.keyFeedback[id];
         persistPreferences?.();
+        validate();
         refresh?.();
         return;
       }
@@ -597,10 +739,8 @@ export class SettingsTab {
       const restoredKey = this.apiKeyStore?.loadPreset?.(preset.id, preset.baseUrl) || '';
       ch.apiKey = restoredKey;
       if (restoredKey && this.apiKeyStore?.isPresetRemembered?.(preset.id, preset.baseUrl)) {
-        this.apiKeyStore?.remember?.(id, preset.baseUrl, restoredKey);
         this.keyFeedback[id] = `已切换至预设「${preset.name}」并恢复浏览器记住的 Key。`;
       } else {
-        this.apiKeyStore?.forget?.(id);
         this.keyFeedback[id] = restoredKey ? `已切换至预设「${preset.name}」（当前页面会话 Key）。` : `已切换至预设「${preset.name}」（未保存 Key，请按需填写）。`;
       }
       persistPreferences?.();
@@ -630,15 +770,12 @@ export class SettingsTab {
       const presetId = `ap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
       const baseUrl = ch.baseUrl.trim();
       const temperature = Math.max(0, Math.min(2, Number(ch.temperature ?? 0.6)));
+      const wantRemember = Boolean(root.querySelector(`[data-remember-api-key="${id}"]`)?.checked || this.isKeyRemembered(id, ch, activePresetFor(id)));
       saved.apiPresets.push({ id: presetId, name, baseUrl, model, temperature });
       saved.activeApiPresetIds[id] = presetId;
-      const wantRemember = Boolean(root.querySelector(`[data-remember-api-key="${id}"]`)?.checked || this.isKeyRemembered(id, ch, presetId));
       if (ch.apiKey) {
         this.apiKeyStore?.setSessionPreset?.(presetId, baseUrl, ch.apiKey);
-        if (wantRemember && apiKeyEndpoint(baseUrl)) {
-          this.apiKeyStore?.rememberPreset?.(presetId, baseUrl, ch.apiKey);
-          this.apiKeyStore?.remember?.(id, baseUrl, ch.apiKey);
-        }
+        if (wantRemember) this.apiKeyStore?.rememberPreset?.(presetId, baseUrl, ch.apiKey);
       }
       persistPreferences?.();
       notify?.(`已保存 API 预设「${name}」，可在主设置或通道栏随时切换。`);
@@ -658,18 +795,16 @@ export class SettingsTab {
       }
       const nameInput = root.querySelector(`[data-api-preset-name="${id}"]`);
       const rawName = String(nameInput?.value || '').trim();
+      const wantRemember = Boolean(root.querySelector(`[data-remember-api-key="${id}"]`)?.checked || this.isKeyRemembered(id, ch, preset));
       preset.name = (rawName || preset.name).slice(0, 48);
       preset.baseUrl = ch.baseUrl.trim();
       preset.model = String(ch.model || 'gpt-4o-mini').trim() || 'gpt-4o-mini';
       preset.temperature = Math.max(0, Math.min(2, Number(ch.temperature ?? 0.6)));
-      const wantRemember = Boolean(root.querySelector(`[data-remember-api-key="${id}"]`)?.checked || this.isKeyRemembered(id, ch, preset.id));
-      this.apiKeyStore?.forgetPreset?.(preset.id);
-      if (ch.apiKey) {
-        this.apiKeyStore?.setSessionPreset?.(preset.id, preset.baseUrl, ch.apiKey);
-        if (wantRemember && apiKeyEndpoint(preset.baseUrl)) {
-          this.apiKeyStore?.rememberPreset?.(preset.id, preset.baseUrl, ch.apiKey);
-          this.apiKeyStore?.remember?.(id, preset.baseUrl, ch.apiKey);
-        }
+      if (ch.apiKey && wantRemember && apiKeyEndpoint(preset.baseUrl)) {
+        this.apiKeyStore?.rememberPreset?.(preset.id, preset.baseUrl, ch.apiKey);
+      } else {
+        this.apiKeyStore?.forgetPreset?.(preset.id);
+        if (ch.apiKey) this.apiKeyStore?.setSessionPreset?.(preset.id, preset.baseUrl, ch.apiKey);
       }
       persistPreferences?.();
       notify?.(`已更新 API 预设「${preset.name}」。`);
@@ -683,8 +818,14 @@ export class SettingsTab {
       const idx = saved.apiPresets.findIndex((p) => p.id === presetId);
       if (idx < 0) return;
       const [removed] = saved.apiPresets.splice(idx, 1);
-      if (saved.activeApiPresetIds.A === presetId) saved.activeApiPresetIds.A = '';
-      if (saved.activeApiPresetIds.B === presetId) saved.activeApiPresetIds.B = '';
+      for (const channelId of ['A', 'B']) {
+        if (saved.activeApiPresetIds[channelId] !== presetId) continue;
+        saved.activeApiPresetIds[channelId] = '';
+        const channel = saved.apiChannels[channelId];
+        if (apiPresetKeyId(removed, channel.baseUrl)) channel.apiKey = this.apiKeyStore?.load(channelId, channel.baseUrl) || '';
+        delete this.keyFeedback[channelId];
+        resetApiFeedback(channelId);
+      }
       this.apiKeyStore?.forgetPreset?.(presetId);
       persistPreferences?.();
       notify?.(`已删除 API 预设「${removed.name}」。`);

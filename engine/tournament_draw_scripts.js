@@ -780,17 +780,33 @@ export function classifyWorldsPools(season, regionalSeeds, msiTop4Regions = null
  * 递归前向可满足性校验（Exact Lookahead Satisfiability）：
  * 判断在当前已落位 groups 状态下，剩余未抽出的 orderedRemaining 队伍是否【至少存在一种不撞同赛区的完整合法结局】
  */
-function canCompleteGroupDraw(groups, slotCapByGroup, orderedRemaining, idx = 0) {
+const MAX_GROUP_DRAW_LOOKAHEAD_STEPS = 200000;
+
+function canCompleteGroupDraw(
+  groups,
+  slotCapByGroup,
+  orderedRemaining,
+  idx = 0,
+  budget = { steps: 0, maxSteps: MAX_GROUP_DRAW_LOOKAHEAD_STEPS },
+) {
   if (idx >= orderedRemaining.length) return true;
+  budget.steps += 1;
+  if (budget.steps > budget.maxSteps) return false;
   const team = orderedRemaining[idx];
+  const triedSignatures = new Set();
 
   for (const gName of ['A', 'B', 'C', 'D']) {
     const grp = groups[gName];
     if (grp.length >= slotCapByGroup[idx]) continue;
     if (grp.some((t) => t.region === team.region)) continue;
 
+    // 等价组对称剪枝：长度与已落位赛区分布完全相同的候选组对后续可行性完全等价
+    const sig = `${grp.length}:${grp.map((t) => t.region).sort().join(',')}`;
+    if (triedSignatures.has(sig)) continue;
+    triedSignatures.add(sig);
+
     grp.push(team);
-    if (canCompleteGroupDraw(groups, slotCapByGroup, orderedRemaining, idx + 1)) {
+    if (canCompleteGroupDraw(groups, slotCapByGroup, orderedRemaining, idx + 1, budget)) {
       grp.pop();
       return true;
     }
@@ -808,6 +824,17 @@ function canCompleteGroupDraw(groups, slotCapByGroup, orderedRemaining, idx = 0)
 export function drawWorldsMainGroups(pool1, pool2, pool3, rng = Math.random) {
   if (pool1.length !== 4 || pool2.length !== 8 || pool3.length !== 4) {
     throw new Error(`世界赛正赛 16 强抽签要求 Pool1=4, Pool2=8, Pool3=4，当前收到 ${pool1.length}/${pool2.length}/${pool3.length}`);
+  }
+
+  const regionCounts = new Map();
+  for (const team of [...pool1, ...pool2, ...pool3]) {
+    const region = typeof team?.region === 'string' ? team.region.trim() : '';
+    if (!region) continue;
+    const nextCount = (regionCounts.get(region) || 0) + 1;
+    regionCounts.set(region, nextCount);
+    if (nextCount > 4) {
+      throw new Error(`世界赛正赛 16 强抽签无合法解：赛区 ${region} 共有超过 4 支队伍，违反 4 组同赛区规避上限。`);
+    }
   }
 
   const drawOrder = [
@@ -847,7 +874,10 @@ export function drawWorldsMainGroups(pool1, pool2, pool3, rng = Math.random) {
       }
 
       groups[gName].push(team);
-      const feasible = canCompleteGroupDraw(groups, slotCapByStep, drawOrder, i + 1);
+      const feasible = canCompleteGroupDraw(groups, slotCapByStep, drawOrder, i + 1, {
+        steps: 0,
+        maxSteps: MAX_GROUP_DRAW_LOOKAHEAD_STEPS,
+      });
       if (feasible) {
         placedGroup = gName;
         break;
@@ -947,8 +977,12 @@ export function drawPlayInKnockoutPairs(groupResults, rng = Math.random) {
  * @param {Array<{group:'A'|'B'|'C'|'D', first: object, second: object}>} mainGroupResults
  */
 export function drawWorldsKnockoutBracket(mainGroupResults, rng = Math.random) {
-  if (!mainGroupResults || mainGroupResults.length !== 4) {
+  if (!Array.isArray(mainGroupResults) || mainGroupResults.length !== 4) {
     throw new Error('八强淘汰赛抽签需要 A/B/C/D 四个小组的头名与次名');
+  }
+  const groups = new Set(mainGroupResults.map((result) => result?.group));
+  if (!['A', 'B', 'C', 'D'].every((group) => groups.has(group))) {
+    throw new Error('八强淘汰赛抽签需要 A/B/C/D 四个不同的小组');
   }
 
   // 先随机抽出 4 个小组第一依次落入 QF1, QF2 (上半区) 与 QF3, QF4 (下半区)

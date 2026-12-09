@@ -2,7 +2,7 @@ import { ROLES } from '../engine/bp_board_state.js';
 import { TRANSFER_WINDOWS, getTransferWindowForDate, resolveEffectiveTeam } from '../engine/roster_manager.js';
 import { getPossibleScoresForFormat } from '../engine/series_manager.js';
 import { renderTeamLogo } from './team_logo.js';
-import { getCurrentAnthem } from './bp_sound.js';
+import { getAudioPlaybackState } from './bp_sound.js';
 import { isPresetAvailable } from '../engine/worldbook_presets.js';
 import { getChampionEventsForDate, getChampionEventsForSeason } from '../engine/calendar_master.js';
 import {
@@ -20,6 +20,13 @@ const findTeam = (pair, name) => [pair.blue, pair.red].find((side) => side && te
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const groups = ['A', 'B', 'C', 'D'];
 const worldsGroupOf = (match) => /^W_G([A-D])_\d+$/.exec(match.bracketRef?.matchId || '')?.[1];
+
+function anthemLabel(state) {
+  const track = state?.track;
+  if (!track) return state?.status === 'failed' ? '未找到可播放的主题曲' : '';
+  const prefix = state.status === 'blocked' ? '等待播放（请点击页面） · ' : state.status === 'pending' ? '载入中 · ' : '';
+  return `${prefix}《${track.title}》${track.artist ? ` — ${track.artist}` : ''}`;
+}
 
 function validWorldsGroups(draw) {
   if (!groups.every((group) => Array.isArray(draw?.[group]) && draw[group].length === 4)) return false;
@@ -585,6 +592,7 @@ export class CalendarTab {
       const settled = resultForMatch(m, matchResults?.[m.id]);
       const locked = Boolean(matchResults?.[m.id]?.locked || isCareerLockedMatch(m, careerMode, settled));
       const canPlay = matchPairKey(m) && !m.pending;
+      const canOpen = canPlay && !locked && !settled;
       const isRealHistorical = Boolean(findTeam(m, m.historicalResult?.winner)) && (!m.replacedByDraw || matchPairKey(m) === matchPairKey({ blue: m.origBlue, red: m.origRed }));
       const scores = getPossibleScoresForFormat(m.format);
       const score = seriesStartingScore(m.startingScore, m);
@@ -601,17 +609,17 @@ export class CalendarTab {
         : '';
       const actionStrip = `<div class="mc-syscal-card-actions">
         ${settled
-          ? `<span class="mc-syscal-settled-badge">${settled.locked ? '🔒 历史锁定' : '✅ 已结算'}：<b>${esc(settled.winner)}</b> 胜${settled.score ? ` (${esc(settled.score)})` : ''} · ${settled.source === 'HISTORICAL_LOCKED' ? '生涯前真实历史' : settled.source === 'HISTORICAL_SKIP' ? '按历史跳过' : settled.source === 'PLAYED' ? '对局完成' : '手动结算'}</span>${readOnlyPreview || (settled.locked && careerMode?.enabled) ? '' : `<button type="button" class="mc-tool-btn" data-cal-reset-result="${esc(m.id)}">↺ 重置赛果</button>`}`
+          ? `<span class="mc-syscal-settled-badge">${settled.locked ? '🔒 历史锁定' : '✅ 已结算'}：<b>${esc(settled.winner)}</b> 胜${settled.score ? ` (${esc(settled.score)})` : ''} · ${settled.source === 'HISTORICAL_LOCKED' ? '生涯前真实历史' : settled.source === 'HISTORICAL_SKIP' ? '按历史跳过' : settled.source === 'PLAYED' ? '对局完成' : '手动结算'}</span>${readOnlyPreview || locked ? '' : `<button type="button" class="mc-tool-btn" data-cal-reset-result="${esc(m.id)}">↺ 重置赛果</button><small>重新开赛前请先重置赛果。</small>`}`
           : !canPlay ? '<small>等待上游赛果确定对阵</small>' : locked ? '<small>🔒 生涯前历史</small>' : readOnlyPreview ? '<small>未结算 · 仅查看赛程</small>' : `${isRealHistorical && m.category === 'LPL_REG' ? `<span class="mc-syscal-default-badge" title="常规赛对阵锁定，未手动改写时默认按历史胜负计入积分榜">📌 默认胜负：${esc(m.historicalResult.winner)} ${esc(m.historicalResult.score)}</span>` : ''}${isRealHistorical ? `<button type="button" class="mc-tool-btn" data-cal-skip-hist="${esc(m.id)}">⏭ 确认历史（${esc(m.historicalResult.winner)} ${esc(m.historicalResult.score)}）</button>` : ''}<button type="button" class="mc-tool-btn" data-cal-skip-manual-toggle="${esc(m.id)}">✍️ 自定义胜负</button>`}
         ${!readOnlyPreview && m.replacedByDraw && !locked && !this.derivedDrawKeys?.has(m.overrideKey) ? `<button type="button" class="mc-tool-btn mc-syscal-reset-btn" data-cal-reset-override="${esc(m.overrideKey)}">↩ 恢复历史对阵</button>` : ''}
       </div>${manualPanel}`;
       const cardTag = readOnlyPreview ? 'article' : 'button';
-      const controls = readOnlyPreview ? '' : `type="button" data-cal-open-match="${esc(m.id)}" ${canPlay && !locked ? '' : 'disabled'}`;
+      const controls = readOnlyPreview ? '' : `type="button" data-cal-open-match="${esc(m.id)}" ${canOpen ? '' : 'disabled'}`;
       return `<div class="mc-syscal-card-wrap"><${cardTag} class="mc-syscal-match-card${readOnlyPreview ? ' is-preview' : ''}" ${controls}>
         <div class="mc-syscal-match-meta"><span>${catTag}${isProtagMatch ? ' <em class="mc-syscal-career-star-badge">★ 主角出战</em>' : ''} · ${esc(m.time)} · ${esc(m.format)}${esc(lead)} · ${esc(m.round)}${m.replacedByDraw && !m.pending ? ` <em class="mc-syscal-badge-draw" title="原历史对阵：${esc(m.origBlue)} vs ${esc(m.origRed)}">🎲 抽签已替换</em>` : ''}</span><small>${esc(m.venue || '')}</small></div>
         <div class="mc-syscal-match-vs"><b class="mc-team-inline">${m.blue ? renderTeamLogo(m.blue, { size: 24 }) : ''}🟦 ${blueIsProtag ? '<span class="mc-career-star-inline" title="主角所在战队">★</span> ' : ''}${esc(m.blue || '待定')}${blueR.modified ? ' <em>🔄已调阵</em>' : ''}</b> <span>VS</span> <b class="mc-team-inline">${m.red ? renderTeamLogo(m.red, { size: 24 }) : ''}🟥 ${redIsProtag ? '<span class="mc-career-star-inline" title="主角所在战队">★</span> ' : ''}${esc(m.red || '待定')}${redR.modified ? ' <em>🔄已调阵</em>' : ''}</b></div>
         ${blueR.line || redR.line ? `<div class="mc-syscal-match-rosters"><div>🟦 ${esc(blueR.line)}</div><div>🟥 ${esc(redR.line)}</div></div>` : ''}
-        ${!readOnlyPreview && canPlay && !locked ? `<span class="mc-syscal-match-cta">📺 查看赛前首发指令 → 抛硬币选边开打 ${esc(m.format)}</span>` : ''}
+        ${!readOnlyPreview && canOpen ? `<span class="mc-syscal-match-cta">📺 查看赛前首发指令 → 抛硬币选边开打 ${esc(m.format)}</span>` : ''}
       </${cardTag}>${actionStrip}</div>`;
     };
 
@@ -726,9 +734,9 @@ export class CalendarTab {
         ${selectedMilestone ? `<div class="mc-cal-milestone-pill">🏅 历史里程碑：${esc(selectedMilestone)}</div>` : ''}
         ${selectedChampHtml}
         ${(() => {
-          const playing = !readOnlyPreview && selectedMatches.length ? getCurrentAnthem() : null;
-          if (!playing) return '';
-          return `<div class="mc-anthem-bar"><span class="mc-anthem-info">🎵 <strong>比赛日主题曲</strong> · ${esc(playing.id)}《${esc(playing.title)}》<small>${esc(playing.artist)}</small></span><span class="mc-anthem-btns"><button type="button" class="mc-tool-btn" data-cal-anthem-next>🔀 换一首</button><button type="button" class="mc-tool-btn" data-cal-anthem-stop>⏹ 停播</button></span></div>`;
+          if (readOnlyPreview || !selectedMatches.length) return '';
+          const label = anthemLabel(getAudioPlaybackState().anthem);
+          return `<div class="mc-anthem-bar" data-cal-anthem-bar ${label ? '' : 'hidden'}><span class="mc-anthem-info">🎵 <strong>比赛日主题曲</strong> · <span data-cal-anthem-label role="status">${esc(label)}</span></span><span class="mc-anthem-btns"><button type="button" class="mc-tool-btn" data-cal-anthem-next>🔀 换一首</button><button type="button" class="mc-tool-btn" data-cal-anthem-stop>⏹ 停播</button></span></div>`;
         })()}
         ${careerMode?.enabled ? `<div class="mc-transfer-banner is-open"><small>🧭 <strong>生涯模式生效中</strong>（主角：${esc(careerMode.protagonistIgn || '')} · 起点：${esc(careerMode.startedAtDate || '')}）：时间轴单向前进，不可跳过关键赛点。</small></div>` : ''}
         ${transferBannerHtml}
@@ -738,6 +746,17 @@ export class CalendarTab {
       </aside>
     </div>
     ${bottomHighlightHub}`;
+  }
+
+  syncAnthemDisplay(root, state) {
+    const bar = root?.querySelector?.('[data-cal-anthem-bar]');
+    const text = bar?.querySelector?.('[data-cal-anthem-label]');
+    if (!text) return;
+    const label = anthemLabel(state);
+    bar.hidden = !label;
+    text.textContent = label;
+    const stop = bar.querySelector('[data-cal-anthem-stop]');
+    if (stop) stop.disabled = !state?.track;
   }
 
   getDraft(stage) {
@@ -781,7 +800,11 @@ export class CalendarTab {
     for (const [stageId, board] of Object.entries(boards)) {
       if (!board || typeof board !== 'object') continue;
       const draft = this.getDraft({ id: stageId });
-      if (stageId.endsWith('_PO') && draft.fields.league !== 'LCK') draft.bracket = board;
+      if (stageId.endsWith('_PO') && draft.fields.league !== 'LCK') {
+        draft.bracket = board;
+        draft.manualBracket = true;
+        draft.autoBracket = false;
+      }
       else if (stageId.endsWith('_WORLDS')) draft.quarters = board;
       else if (stageId.endsWith('_MSI')) {
         draft.fields.msi ??= board.enteredMsi;
@@ -1221,17 +1244,21 @@ export class CalendarTab {
     </div>`;
   }
 
-  render(stage, stagePool, teamOverrides = {}, currentDate = null, drawOverrides = {}, matchResults = {}, careerMode = null, dateControlHtml = '', careerView = null) {
+  render(stage, stagePool, teamOverrides = {}, currentDate = null, drawOverrides = {}, matchResults = {}, careerMode = null, dateControlHtml = '', careerView = null, { lazyPanels = false } = {}) {
     const phase = stage.id.slice(3);
     const previewing = Boolean(careerView && careerView.date !== currentDate);
     this.renderedStage = stage;
     this.renderedDate = currentDate || this.selectedDate || '';
     this.careerMode = careerMode;
     this.viewingCareerDate = previewing;
+    const active = !previewing && ['calendar', 'points', 'draw'].includes(this.subTab) ? this.subTab : 'calendar';
+    const renderCalendarPanel = !lazyPanels || active === 'calendar';
+    const renderPointsPanel = !previewing && (!lazyPanels || active === 'points');
+    const renderDrawPanel = !previewing && (!lazyPanels || active === 'draw');
     const draft = previewing ? null : this.getDraft(stage);
-    const champions = Object.values(stagePool?.byId || {});
+    const champions = renderPointsPanel ? Object.values(stagePool?.byId || {}) : [];
     const championChips = (list) => list.length ? list.map((c) => `${c.icon_url ? `<img src="${esc(c.icon_url)}" alt="" width="23" height="23" loading="lazy" /> ` : ''}${esc(c.name_cn)}`).join(' · ') : '无';
-    const info = previewing ? '' : `<div class="mc-hub-card mc-meta-card"><h3>⚡ ${esc(stage.stage_name)} · 版本生态速查</h3><p class="mc-meta-lead">Patch ${esc(stage.patch)} · ${esc(stage.draft_rule)} ｜ ${esc(stage.landmark_notes)}</p>
+    const info = !renderPointsPanel ? '' : `<div class="mc-hub-card mc-meta-card"><h3>⚡ ${esc(stage.stage_name)} · 版本生态速查</h3><p class="mc-meta-lead">Patch ${esc(stage.patch)} · ${esc(stage.draft_rule)} ｜ ${esc(stage.landmark_notes)}</p>
       <p><b>赛事禁用：</b>${championChips(champions.filter((c) => c.status === 'EVENT_DISABLED'))}</p><p><b>版本 T0+：</b>${championChips(champions.filter((c) => c.best_tier === 'T0+'))}</p>
       <div class="mc-meta-roles">${Object.entries(roles).map(([role, label]) => `<div><b>${label}</b><span>${championChips(['T0+', 'T0', 'T1', 'T2'].flatMap((tier) => champions.filter((c) => c.role_tiers?.[role] === tier)).slice(0, 5))}</span></div>`).join('')}</div>
       ${(() => {
@@ -1247,11 +1274,13 @@ export class CalendarTab {
         </div>`;
       })()}</div>`;
     const hist = this.history || {};
-    const calHtml = this.renderSystemCalendar(stage, teamOverrides, currentDate, drawOverrides, matchResults, careerMode, careerView);
+    this.lastDrawOverrides = drawOverrides || {};
+    this.lastMatchResults = matchResults || {};
+    const calHtml = renderCalendarPanel ? this.renderSystemCalendar(stage, teamOverrides, currentDate, drawOverrides, matchResults, careerMode, careerView) : '';
     const effectiveDate = currentDate || this.selectedDate || '';
-    const pointsHub = previewing ? '' : this.renderPointsHub(stage, hist, effectiveDate, matchResults);
-    const annualRegBoard = previewing ? '' : this.renderAnnualRegularBoard(stage, hist, effectiveDate, matchResults);
-    const right = previewing ? '' : phase.endsWith('_REG') ? `${this.renderRegular(stage, draft, hist, effectiveDate, matchResults)}${annualRegBoard || ''}` : phase.endsWith('_PO')
+    const pointsHub = renderPointsPanel ? this.renderPointsHub(stage, hist, effectiveDate, matchResults) : '';
+    const annualRegBoard = renderDrawPanel && phase.endsWith('_REG') ? this.renderAnnualRegularBoard(stage, hist, effectiveDate, matchResults) : '';
+    const right = !renderDrawPanel ? '' : phase.endsWith('_REG') ? `${this.renderRegular(stage, draft, hist, effectiveDate, matchResults)}${annualRegBoard || ''}` : phase.endsWith('_PO')
       ? this.renderPlayoffs(stage, draft, hist, phase === 'SUMMER_PO') : phase === 'MSI' ? this.renderMSI(stage, draft, hist) : this.renderWorlds(stage, draft, hist);
 
     const drawTabLabel = phase.endsWith('_REG') ? '📋 常规赛与对阵' : phase.endsWith('_PO') ? '🔥 季后赛与冒泡' : phase === 'MSI' ? '🟣 MSI 对阵' : '🎲 世界赛抽签';
@@ -1260,7 +1289,6 @@ export class CalendarTab {
       ['points', '🏆 积分与版本'],
       ['draw', drawTabLabel],
     ];
-    const active = !previewing && ['calendar', 'points', 'draw'].includes(this.subTab) ? this.subTab : 'calendar';
     const subTabBar = `<div class="mc-cal-topbar">
       <div class="mc-cal-subtabs" role="tablist" aria-label="日历板块视图">${subTabs.map(([id, label]) => `<button type="button" role="tab" class="mc-cal-subtab ${active === id ? 'is-active' : ''}" data-cal-subtab="${id}" aria-selected="${active === id}"${previewing && id !== 'calendar' ? ' disabled title="请先返回当前生涯日或跳转到预览日"' : ''}>${label}</button>`).join('')}</div>
       ${dateControlHtml ? `<div class="mc-cal-date-slot">${dateControlHtml}</div>` : ''}
@@ -1268,12 +1296,12 @@ export class CalendarTab {
 
     return `<section class="mc-cal-workspace" aria-label="日历与抽签">
       ${subTabBar}
-      <div class="mc-cal-panel" data-cal-panel="calendar" ${active === 'calendar' ? '' : 'hidden'}>${calHtml}</div>
-      <div class="mc-cal-panel" data-cal-panel="points" ${active === 'points' ? '' : 'hidden'}>
-        <div class="mc-cal-stack">${pointsHub || ''}${info}</div>
+      <div class="mc-cal-panel" data-cal-panel="calendar" ${renderCalendarPanel ? '' : 'data-cal-panel-lazy="true" '}${active === 'calendar' ? '' : 'hidden'}>${calHtml}</div>
+      <div class="mc-cal-panel" data-cal-panel="points" ${renderPointsPanel ? '' : 'data-cal-panel-lazy="true" '}${active === 'points' ? '' : 'hidden'}>
+        ${renderPointsPanel ? `<div class="mc-cal-stack">${pointsHub || ''}${info}</div>` : ''}
       </div>
-      <div class="mc-cal-panel" data-cal-panel="draw" ${active === 'draw' ? '' : 'hidden'}>
-        <div class="mc-cal-stack">${right}</div>
+      <div class="mc-cal-panel" data-cal-panel="draw" ${renderDrawPanel ? '' : 'data-cal-panel-lazy="true" '}${active === 'draw' ? '' : 'hidden'}>
+        ${renderDrawPanel ? `<div class="mc-cal-stack">${right}</div>` : ''}
       </div>
     </section>`;
   }
@@ -1313,7 +1341,7 @@ export class CalendarTab {
     const seasonPlaces = this.getSeasonPlaces(stage.season, hist);
 
     // 默认按真实常规赛积分自动展开季后赛对阵树（S6-S8 AB/东西部各前4，S9 单榜前8），无需先手动点击
-    if (!draft.manualBracket && !draft.errors?.playoffs && !useLck) {
+    if (!draft.manualBracket && (!draft.bracket || draft.autoBracket) && !draft.errors?.playoffs && !useLck) {
       const regular = stage.id.replace(/_PO$/, '_REG');
       const live = this.getRegularStandings(regular, hist, '', this.lastMatchResults, true);
       const raw = (live && live.totalMatches >= 10 && live.overriddenCount > 0 ? live.computedStandings : null)
@@ -1321,6 +1349,7 @@ export class CalendarTab {
       if (raw) {
         try {
           draft.bracket = classifyLPLPlayoffBracket(stage.season, raw, { split: summer ? 'summer' : 'spring' });
+          draft.autoBracket = true;
         } catch { /* ignore */ }
       }
     }
@@ -1504,6 +1533,13 @@ export class CalendarTab {
       const next = button.dataset.calSubtab;
       if ((this.viewingCareerDate && next !== 'calendar') || !['calendar', 'points', 'draw'].includes(next) || this.subTab === next) return;
       this.subTab = next;
+      const targetPanel = [...root.querySelectorAll('[data-cal-panel]')].find((panel) => panel.dataset.calPanel === next);
+      if (targetPanel?.dataset?.calPanelLazy === 'true' && onRefresh) {
+        const restoreFocus = button.ownerDocument?.activeElement === button;
+        onRefresh({ persist: false });
+        if (restoreFocus) root.querySelector(`[data-cal-subtab="${next}"]`)?.focus({ preventScroll: true });
+        return;
+      }
       root.querySelectorAll('[data-cal-subtab]').forEach((b) => {
         const isAct = b.dataset.calSubtab === next;
         b.classList.toggle('is-active', isAct);
@@ -1642,7 +1678,8 @@ export class CalendarTab {
     root.querySelectorAll('[data-cal-skip-manual-win]').forEach((button) => button.addEventListener('click', () => {
       const id = button.dataset.calSkipManualWin;
       const winner = button.dataset.calSkipWinner;
-      const score = root.querySelector(`[data-cal-manual-score="${id}"]`)?.value || '';
+      const scoreEl = [...root.querySelectorAll('[data-cal-manual-score]')].find((el) => el.dataset.calManualScore === id);
+      const score = scoreEl?.value || '';
       const match = activeMatch(id);
       this.manualSkipMatchId = null;
       if (match && onSkipMatch) onSkipMatch(match, { winner, score });
@@ -1723,6 +1760,7 @@ export class CalendarTab {
             else if (onSetBracketBoard(stage.id, board) === false) return;
             draft.bracket = board;
             draft.manualBracket = true;
+            draft.autoBracket = false;
           }
         } else if (key === 'qualification') {
           const lockedSplit = this.careerMode?.enabled ? this.careerMode.lockedHistoricalSplits?.[stage.season] : null;

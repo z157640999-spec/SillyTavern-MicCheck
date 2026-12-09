@@ -275,7 +275,43 @@ test('calendar_preview.html 独立调试页契约：修改季后赛晋级胜者�
   assert.doesNotThrow(() => new vm.Script(`(async () => {\n${bodyWithoutImports}\n})` ));
 });
 
+// The synth fallback reports "playing" only when Web Audio can actually run.
+function installMockAudioContext(t) {
+  const previous = globalThis.AudioContext;
+  const instances = [];
+  const node = () => ({ connect() { return this; }, disconnect() {} });
+  const param = (value = 0) => ({
+    value,
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+    cancelScheduledValues() {},
+  });
+  class MockAudioContext {
+    constructor() {
+      this.state = 'running';
+      this.currentTime = 0;
+      this.sampleRate = 8000;
+      this.destination = node();
+      instances.push(this);
+    }
+    createGain() { return { ...node(), gain: param(1) }; }
+    createOscillator() { return { ...node(), type: 'sine', frequency: param(440), start() {}, stop() {} }; }
+    createBiquadFilter() { return { ...node(), type: 'lowpass', frequency: param(350), Q: param(1) }; }
+    createBuffer(channels, length) { return { getChannelData: () => new Float32Array(length) }; }
+    createBufferSource() { return { ...node(), buffer: null, start() {}, stop() {} }; }
+    resume() { return Promise.resolve(); }
+  }
+  globalThis.AudioContext = MockAudioContext;
+  t.after(() => {
+    for (const context of instances) context.state = 'closed';
+    if (previous === undefined) delete globalThis.AudioContext;
+    else globalThis.AudioContext = previous;
+  });
+}
+
 test('CSS url() 转义防注入与内置缺省音频 404 缓存防重复请求', (t) => {
+  installMockAudioContext(t);
   // 1. CSS url() 转义：单引号、括号、反斜杠均被百分号编码，无法闭合 url('...')
   const maliciousUrl = "https://example.com/a').png);color:red;/*";
   const escaped = escapeCssUrl(maliciousUrl);

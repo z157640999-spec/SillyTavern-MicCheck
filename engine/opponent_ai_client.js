@@ -109,9 +109,10 @@ function validateEndpointUrl(rawUrl, urlBuilder) {
  */
 export async function fetchOnlineModels(apiConfig, { signal } = {}) {
   return withOpponentDeadline(signal, async (requestSignal) => {
-    const url = validateEndpointUrl(apiConfig.baseUrl, normalizeModelsUrl);
+    const cfg = apiConfig && typeof apiConfig === 'object' ? apiConfig : {};
+    const url = validateEndpointUrl(cfg.baseUrl, normalizeModelsUrl);
     const headers = { 'Content-Type': 'application/json' };
-    if (apiConfig.apiKey) headers.Authorization = `Bearer ${apiConfig.apiKey.trim()}`;
+    if (typeof cfg.apiKey === 'string' && cfg.apiKey.trim()) headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
 
     const resp = await fetch(url, { method: 'GET', headers, signal: requestSignal, redirect: 'error' });
     requestSignal.throwIfAborted();
@@ -128,11 +129,12 @@ export async function fetchOnlineModels(apiConfig, { signal } = {}) {
  */
 export async function testOnlineConnection(apiConfig, { signal } = {}) {
   return withOpponentDeadline(signal, async (requestSignal) => {
-    const url = validateEndpointUrl(apiConfig.baseUrl, normalizeChatCompletionsUrl);
-    const model = String(apiConfig.model || '').trim();
+    const cfg = apiConfig && typeof apiConfig === 'object' ? apiConfig : {};
+    const url = validateEndpointUrl(cfg.baseUrl, normalizeChatCompletionsUrl);
+    const model = String(cfg.model || '').trim();
     if (!model) throw new Error('请先填写要测试的模型名称');
     const headers = { 'Content-Type': 'application/json' };
-    if (apiConfig.apiKey) headers.Authorization = `Bearer ${apiConfig.apiKey.trim()}`;
+    if (typeof cfg.apiKey === 'string' && cfg.apiKey.trim()) headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
 
     const resp = await fetch(url, {
       method: 'POST',
@@ -163,7 +165,8 @@ export async function testOnlineConnection(apiConfig, { signal } = {}) {
  */
 async function callOnlineLLM(apiConfig, systemPrompt, userPrompt, signal) {
   signal.throwIfAborted();
-  if (apiConfig.mode === 'sillytavern') {
+  const cfg = apiConfig && typeof apiConfig === 'object' ? apiConfig : {};
+  if (cfg.mode === 'sillytavern') {
     const tavern = globalThis.window?.SillyTavern ?? globalThis.SillyTavern;
     const stCtx = tavern?.getContext?.();
     if (typeof stCtx?.generateRaw !== 'function') {
@@ -173,13 +176,17 @@ async function callOnlineLLM(apiConfig, systemPrompt, userPrompt, signal) {
     return stCtx.generateRaw({ prompt: userPrompt, systemPrompt });
   }
 
-  const url = validateEndpointUrl(apiConfig.baseUrl, normalizeChatCompletionsUrl);
+  const url = validateEndpointUrl(cfg.baseUrl, normalizeChatCompletionsUrl);
   const headers = { 'Content-Type': 'application/json' };
-  if (apiConfig.apiKey) headers.Authorization = `Bearer ${apiConfig.apiKey.trim()}`;
+  if (typeof cfg.apiKey === 'string' && cfg.apiKey.trim()) headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
 
+  const rawTemp = cfg.temperature === '' || cfg.temperature === null || cfg.temperature === undefined
+    ? 0.6
+    : Number(cfg.temperature);
+  const temperature = Number.isFinite(rawTemp) ? Math.max(0, Math.min(2, rawTemp)) : 0.6;
   const body = {
-    model: apiConfig.model || 'gpt-4o-mini',
-    temperature: Number(apiConfig.temperature ?? 0.6),
+    model: typeof cfg.model === 'string' && cfg.model.trim() ? cfg.model.trim() : 'gpt-4o-mini',
+    temperature,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
@@ -314,13 +321,14 @@ export function computeSmartFallbackMove(state, actingSide = getCurrentTurn(stat
   );
 
   // 检查 AI 已经拿了哪些大概分路，避免连选两个纯ADC
-  const aiLockedChamps = state.slots[actingSide]
-    .map((s) => s.lockedChampId)
+  const aiLockedChamps = (state.slots?.[actingSide] || [])
+    .map((s) => s?.lockedChampId)
     .filter(Boolean)
-    .map((cid) => state.stagePool.byId[cid]);
-  const coveredPrimaryRoles = new Set(aiLockedChamps.map((c) => c.roles[0]));
-  const enemyLockedChamps = getPublicDraftPicks(state, getOtherSide(actingSide)).map((cid) => state.stagePool.byId[cid]).filter(Boolean);
-  const enemyCoveredRoles = new Set(enemyLockedChamps.map((c) => c.roles[0]));
+    .map((cid) => state.stagePool?.byId?.[cid])
+    .filter(Boolean);
+  const coveredPrimaryRoles = new Set(aiLockedChamps.map((c) => c.roles?.[0]).filter(Boolean));
+  const enemyLockedChamps = getPublicDraftPicks(state, getOtherSide(actingSide)).map((cid) => state.stagePool?.byId?.[cid]).filter(Boolean);
+  const enemyCoveredRoles = new Set(enemyLockedChamps.map((c) => c.roles?.[0]).filter(Boolean));
   const enemyMissingRoles = ROLES.filter((r) => !enemyCoveredRoles.has(r));
   const enemyMissingSigs = new Set(enemyMissingRoles.flatMap((r) => getStageSignatures(state.stagePool, userTeam.players?.[r]?.signatures)));
 
@@ -351,14 +359,15 @@ export function computeSmartFallbackMove(state, actingSide = getCurrentTurn(stat
         if (aiSigs.has(c.id)) score -= 12; // 尽量避免自 Ban 绝活
         if (c.is_nuclear_threat && actingSide === 'RED' && turn.phase === 'BAN_1') score += 25;
       } else {
+        const primaryRole = c.roles?.[0];
         if (aiSigs.has(c.id)) score += 26;
-        if (enemyMissingSigs.has(c.id) && !coveredPrimaryRoles.has(c.roles[0])) score += 16; // 以抢代 Ban 加权
-        if (c.roles.length >= 2 && turn.phase === 'PICK_1') score += 12; // 一轮偏好多路摇摆
-        if (coveredPrimaryRoles.has(c.roles[0])) score -= 35; // 避免位置严重重叠
+        if (enemyMissingSigs.has(c.id) && (!primaryRole || !coveredPrimaryRoles.has(primaryRole))) score += 16; // 以抢代 Ban 加权
+        if ((c.roles?.length ?? 0) >= 2 && turn.phase === 'PICK_1') score += 12; // 一轮偏好多路摇摆
+        if (primaryRole && coveredPrimaryRoles.has(primaryRole)) score -= 35; // 避免位置严重重叠
 
         // 败局变阵与防头铁：优先以抢代 Ban 敌方上局亮眼点，并拒绝头铁复刻上局失利常规阵容
         if (brief.isComingOffLoss) {
-          if ((c.id === enemyMvpId || enemyStandoutIds.has(c.id)) && !coveredPrimaryRoles.has(c.roles[0])) {
+          if ((c.id === enemyMvpId || enemyStandoutIds.has(c.id)) && (!primaryRole || !coveredPrimaryRoles.has(primaryRole))) {
             score += 24;
           }
           if (ownLastPickIds.has(c.id) && c.best_tier !== 'T0+') {
@@ -369,7 +378,7 @@ export function computeSmartFallbackMove(state, actingSide = getCurrentTurn(stat
         if (brief.isDoOrDie) {
           if (aiSigs.has(c.id)) score += 24;
           if (starSigIds.has(c.id)) score += 10;
-          if (c.roles.length >= 2) score += 14;
+          if ((c.roles?.length ?? 0) >= 2) score += 14;
         }
       }
       score += Math.random() * 6;
@@ -381,12 +390,12 @@ export function computeSmartFallbackMove(state, actingSide = getCurrentTurn(stat
   const tempRoles = new Set(coveredPrimaryRoles);
   for (const cand of candidates) {
     if (chosen.length >= needed) break;
-    const primaryRole = state.stagePool.byId[cand.id].roles[0];
-    if (turn.type === 'PICK' && tempRoles.has(primaryRole) && candidates.length > needed + 3) {
+    const primaryRole = state.stagePool?.byId?.[cand.id]?.roles?.[0];
+    if (turn.type === 'PICK' && primaryRole && tempRoles.has(primaryRole) && candidates.length > needed + 3) {
       continue;
     }
     chosen.push(cand.id);
-    if (turn.type === 'PICK') tempRoles.add(primaryRole);
+    if (turn.type === 'PICK' && primaryRole) tempRoles.add(primaryRole);
   }
   while (chosen.length < needed && candidates[chosen.length]) {
     const next = candidates.find((x) => !chosen.includes(x.id));
@@ -424,8 +433,9 @@ export async function requestAICoachMove(state, actingSide, apiConfig, { signal 
 async function requestMove(state, actingSide, apiConfig, signal) {
   const turn = getCurrentTurn(state);
   if (!turn || turn.side !== actingSide) throw new Error('当前不是该方回合');
+  const cfg = apiConfig && typeof apiConfig === 'object' ? apiConfig : {};
 
-  if (apiConfig.mode === 'local_smart') {
+  if (cfg.mode === 'local_smart') {
     await localThinkDelay(signal);
     signal.throwIfAborted();
     return computeSmartFallbackMove(state, actingSide);
@@ -634,11 +644,11 @@ ${seriesBlock}${tacticalMandateBlock}
 【二、双方${isFastThinking ? '轻量化战术摘要' : '完整世界书档案'}与选手英雄池】
 ▶ 我方（${actingSide === 'BLUE' ? '蓝色方' : '红色方'} · ${aiTeam.team_name}｜主教练：${aiTeam.coach_name}）世界书：
 ${ownWorldbook}
-- 己方五人招牌速查：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${aiTeam.players[r].ign}(OVR:${aiTeam.players[r].ovr}): [${getStageSignatures(state.stagePool, aiTeam.players[r].signatures).join(', ')}]`).join(' | ')}${isFastThinking ? '' : `\n我方五人英雄池（含版本 T 度与存活态）：\n${formatTeamRoster(aiTeam)}`}
+- 己方五人招牌速查：${ROLES.map((r) => { const p = aiTeam?.players?.[r] || {}; return `${ROLE_LABELS_CN[r]} ${p.ign || r}(OVR:${p.ovr ?? 85}): [${getStageSignatures(state.stagePool, p.signatures).join(', ')}]`; }).join(' | ')}${isFastThinking ? '' : `\n我方五人英雄池（含版本 T 度与存活态）：\n${formatTeamRoster(aiTeam)}`}
 
 ▶ 敌方（${otherSide === 'BLUE' ? '蓝色方' : '红色方'} · ${userTeam.team_name}｜主教练：${userTeam.coach_name}）世界书：
 ${enemyWorldbook}
-- 敌方五人招牌速查：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${userTeam.players[r].ign}(OVR:${userTeam.players[r].ovr}): [${getStageSignatures(state.stagePool, userTeam.players[r].signatures).join(', ')}]`).join(' | ')}${isFastThinking ? '' : `\n敌方五人英雄池（含版本 T 度与存活态）：\n${formatTeamRoster(userTeam)}`}
+- 敌方五人招牌速查：${ROLES.map((r) => { const p = userTeam?.players?.[r] || {}; return `${ROLE_LABELS_CN[r]} ${p.ign || r}(OVR:${p.ovr ?? 85}): [${getStageSignatures(state.stagePool, p.signatures).join(', ')}]`; }).join(' | ')}${isFastThinking ? '' : `\n敌方五人英雄池（含版本 T 度与存活态）：\n${formatTeamRoster(userTeam)}`}
 
 ▶ 局势焦点交集提示：
 - 敌方高危未封绝活（T0+/T0/T1）：[${enemyHighThreat.join(', ') || '暂无'}]
@@ -741,8 +751,8 @@ export async function requestFinalSwapForSide(state, actingSide, apiConfig, { si
       let score = 0;
       ROLES.forEach((role, idx) => {
         const cid = p[idx];
-        const champ = state.stagePool.byId[cid];
-        const roleIdx = champ.roles.indexOf(role);
+        const champ = state.stagePool?.byId?.[cid];
+        const roleIdx = Array.isArray(champ?.roles) ? champ.roles.indexOf(role) : -1;
         if (roleIdx === 0) score += 40;
         else if (roleIdx > 0) score += 25;
         else score -= 50;
@@ -759,7 +769,7 @@ export async function requestFinalSwapForSide(state, actingSide, apiConfig, { si
     };
   };
 
-  if (apiConfig.mode === 'local_smart') {
+  if (!apiConfig || apiConfig.mode === 'local_smart') {
     return solveBestLocalAssignment();
   }
 
@@ -777,11 +787,11 @@ export async function requestFinalSwapForSide(state, actingSide, apiConfig, { si
     const blueBansSwap = (state.bans?.BLUE || []).filter(Boolean).map((id) => state.stagePool.byId[id]?.name_cn || id).join('、') || '无';
     const redBansSwap = (state.bans?.RED || []).filter(Boolean).map((id) => state.stagePool.byId[id]?.name_cn || id).join('、') || '无';
     const usr = `${swapScoreLine}本局阵营：我方【${actingSide === 'BLUE' ? '蓝色方' : '红色方'}】 vs 敌方【${otherSide === 'BLUE' ? '蓝色方' : '红色方'}】｜蓝Ban:[${blueBansSwap}]｜红Ban:[${redBansSwap}]
-你方已锁5英雄：[${lockedIds.map((id) => `${id}(${state.stagePool.byId[id]?.name_cn})`).join(', ')}]
-你方五名选手：${ROLES.map((r) => `${r}:${aiTeam.players[r].ign}(招牌:${getStageSignatures(state.stagePool, aiTeam.players[r].signatures).join('/')})`).join(' | ')}
+你方已锁5英雄：[${lockedIds.map((id) => `${id}(${state.stagePool?.byId?.[id]?.name_cn || id})`).join(', ')}]
+你方五名选手：${ROLES.map((r) => `${r}:${aiTeam?.players?.[r]?.ign || r}(招牌:${getStageSignatures(state.stagePool, aiTeam?.players?.[r]?.signatures).join('/')})`).join(' | ')}
 你方世界书：${formatWorldbookForThinkingMode(state.stagePool, aiTeam.worldbook_entry, thinkingMode)}
 敌方(${userTeam.team_name})当前阵容：${userLineupDesc}
-敌方五名选手：${ROLES.map((r) => `${r}:${userTeam.players[r].ign}(招牌:${getStageSignatures(state.stagePool, userTeam.players[r].signatures).join('/')})`).join(' | ')}
+敌方五名选手：${ROLES.map((r) => `${r}:${userTeam?.players?.[r]?.ign || r}(招牌:${getStageSignatures(state.stagePool, userTeam?.players?.[r]?.signatures).join('/')})`).join(' | ')}
 敌方世界书：${formatWorldbookForThinkingMode(state.stagePool, userTeam.worldbook_entry, thinkingMode)}`;
 
     const raw = await withOpponentDeadline(signal, (requestSignal) => callOnlineLLM(apiConfig, sys, usr, requestSignal), deadlineMs);

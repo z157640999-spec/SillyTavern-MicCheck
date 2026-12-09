@@ -88,11 +88,11 @@ export class TeamsTab {
     const benchListHtml = team ? (team.bench.length ? team.bench.map((sub, idx) => `<div class="mc-bench-card">
       <div class="mc-bench-info">
         <strong>${sub.isCustomProtagonist ? '⭐ ' : ''}${esc(sub.ign)}${sub.isCustomProtagonist ? ' <small>自定义主角</small>' : ''}</strong>
-        <small>位置 ${ROLE_LABELS_CN[sub.role] || sub.role}（同位置互换）· OVR ${Number(sub.ovr)} · ${getEffectiveResidency(sub, team.region, saved.currentDate) === (team.region || 'LPL') ? '本土' : `外援(${esc(sub.residency)})`}</small>
+        <small>位置 ${esc(ROLE_LABELS_CN[sub.role] || sub.role)}（同位置互换）· OVR ${Number(sub.ovr)} · ${getEffectiveResidency(sub, team.region, saved.currentDate) === (team.region || 'LPL') ? '本土' : `外援(${esc(sub.residency)})`}</small>
         <div class="mc-hub-portraits">${portraitsHtml(sub.signatures) || '<small>无当期招牌</small>'}</div>
       </div>
       <div class="mc-bench-actions">
-        <button type="button" class="mc-tool-btn is-pick-ready" data-bench-promote="${idx}" data-bench-role="${esc(sub.role)}">⇅ 顶替首发${ROLE_LABELS_CN[sub.role] || sub.role}</button>
+        <button type="button" class="mc-tool-btn is-pick-ready" data-bench-promote="${idx}" data-bench-role="${esc(sub.role)}">⇅ 顶替首发${esc(ROLE_LABELS_CN[sub.role] || sub.role)}</button>
         <button type="button" class="mc-tool-btn" data-bench-remove="${idx}">✕</button>
       </div>
     </div>`).join('') : '<p class="mc-syscal-empty">暂无替补选手，可在下方添加替补（或在设置页创建自定义主角），队内可与相同位置首发随时互换。</p>') : '';
@@ -103,11 +103,11 @@ export class TeamsTab {
     }).join('');
 
     const benchOptionsA = effA?.bench?.length
-      ? effA.bench.map((b, i) => `<option value="${i}" ${String(i) === String(this.benchTradeSource) ? 'selected' : ''}>${esc(b.ign)}（${ROLE_LABELS_CN[b.role] || b.role} · OVR ${b.ovr}）</option>`).join('')
+      ? effA.bench.map((b, i) => `<option value="${i}" ${String(i) === String(this.benchTradeSource) ? 'selected' : ''}>${esc(b.ign)}（${esc(ROLE_LABELS_CN[b.role] || b.role)} · OVR ${b.ovr}）</option>`).join('')
       : '<option value="">（战队 A 暂无替补）</option>';
 
     const targetOptionsB = effB
-      ? `${ROLES.map((r) => `<option value="STARTER:${r}" ${this.benchTradeTargetSlot === `STARTER:${r}` ? 'selected' : ''}>首发 · ${ROLE_LABELS_CN[r]} ${esc(effB.players[r].ign)}</option>`).join('')}${(effB.bench || []).map((b, i) => `<option value="BENCH:${i}" ${this.benchTradeTargetSlot === `BENCH:${i}` ? 'selected' : ''}>替补 · ${esc(b.ign)} (${ROLE_LABELS_CN[b.role] || b.role})</option>`).join('')}`
+      ? `${ROLES.map((r) => `<option value="STARTER:${r}" ${this.benchTradeTargetSlot === `STARTER:${r}` ? 'selected' : ''}>首发 · ${ROLE_LABELS_CN[r]} ${esc(effB.players[r].ign)}</option>`).join('')}${(effB.bench || []).map((b, i) => `<option value="BENCH:${i}" ${this.benchTradeTargetSlot === `BENCH:${i}` ? 'selected' : ''}>替补 · ${esc(b.ign)} (${esc(ROLE_LABELS_CN[b.role] || b.role)})</option>`).join('')}`
       : '';
 
     const ledger = Array.isArray(saved.rosterLedger) ? saved.rosterLedger.slice(0, 5) : [];
@@ -341,7 +341,9 @@ export class TeamsTab {
       );
       if (ownsProtagonist) removeCustomProtagonist({ saved, presets: seasonPresets });
       delete saved.teamOverrides[id];
-      for (const key of ['blueTeam', 'redTeam']) if (saved[key]?.preset_id === id) saved[key] = clone(fallback);
+      if (fallback) {
+        for (const key of ['blueTeam', 'redTeam']) if (saved[key]?.preset_id === id) saved[key] = clone(fallback);
+      }
       persist(); refresh();
       notify(`已恢复 ${fallback?.team_tag || id} 为默认阵容${ownsProtagonist ? '（已同步移除关联的自定义主角）' : ''}。`);
     };

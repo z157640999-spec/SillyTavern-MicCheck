@@ -31,6 +31,17 @@ export function apiKeyEndpoint(baseUrl) {
   }
 }
 
+// A preset and a manual channel can share an endpoint without sharing a Key.
+export function apiPresetKeyId(preset, baseUrl) {
+  if (!preset?.id) return '';
+  const endpoint = apiKeyEndpoint(baseUrl);
+  const presetEndpoint = apiKeyEndpoint(preset.baseUrl);
+  const sameEndpoint = endpoint && presetEndpoint
+    ? endpoint === presetEndpoint
+    : String(baseUrl ?? '').trim() === String(preset.baseUrl ?? '').trim();
+  return sameEndpoint ? preset.id : '';
+}
+
 const SAFE_PRESET_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 // A separate, explicitly opted-in record for each channel (and saved API preset).

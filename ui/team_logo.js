@@ -179,8 +179,13 @@ function shapePath(shape) {
 
 export function getTeamLogoUrl(teamOrTag) {
   const isObj = teamOrTag && typeof teamOrTag === 'object';
-  if (isObj && typeof teamOrTag.logo_url === 'string' && /^https?:\/\//i.test(teamOrTag.logo_url.trim())) {
-    return teamOrTag.logo_url.trim();
+  if (isObj && typeof teamOrTag.logo_url === 'string' && teamOrTag.logo_url.trim()) {
+    try {
+      const url = new URL(teamOrTag.logo_url.trim());
+      if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && url.hostname) {
+        return url.href;
+      }
+    } catch { /* fall through to official logo map */ }
   }
   const tag = String(isObj ? (teamOrTag.team_tag || '') : (teamOrTag || '')).trim().toUpperCase();
   const file = Object.hasOwn(TEAM_LOGO_FILES, tag) ? TEAM_LOGO_FILES[tag] : '';
@@ -215,7 +220,7 @@ export function renderTeamLogo(teamOrTag, { size = 28, region = 'LPL', className
   const url = getTeamLogoUrl(teamOrTag);
 
   if (url) {
-    return `<span class="mc-team-logo-wrap${extraClass}" style="width:${px}px;height:${px}px;"><img class="mc-team-logo-img" src="${esc(url)}" width="${px}" height="${px}" alt="${esc(tag)} 队标" title="${esc(tag)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-block';">${renderFallbackSvg(tag, reg, px, true)}</span>`;
+    return `<span class="mc-team-logo-wrap${extraClass}" style="width:${px}px;height:${px}px;"><img class="mc-team-logo-img" src="${esc(url)}" width="${px}" height="${px}" alt="${esc(tag)} 队标" title="${esc(tag)}" loading="lazy" referrerpolicy="no-referrer">${renderFallbackSvg(tag, reg, px, true)}</span>`;
   }
   return `<span class="mc-team-logo-wrap${extraClass}" style="width:${px}px;height:${px}px;">${renderFallbackSvg(tag, reg, px, false)}</span>`;
 }

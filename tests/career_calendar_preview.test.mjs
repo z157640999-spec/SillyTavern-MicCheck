@@ -14,8 +14,9 @@ const campaignKey = 'st_miccheck_v3_config';
 class MarkupRoot {
   classList = { contains: () => false };
   nodes = new Map();
+  ownerDocument = { activeElement: null };
   get innerHTML() { return this.html; }
-  set innerHTML(html) { this.html = html; this.nodes.clear(); }
+  set innerHTML(html) { this.html = html; this.nodes.clear(); this.ownerDocument.activeElement = null; }
   querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   querySelectorAll(selector) {
     const filter = selector === '#mc-current-date' ? ['id', 'mc-current-date'] : /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(selector)?.slice(1);
@@ -27,6 +28,8 @@ class MarkupRoot {
       if (!this.nodes.has(match.index)) {
         const node = Object.assign(new EventTarget(), {
           value: attrs.value ?? '', disabled: Object.hasOwn(attrs, 'disabled'), textContent: '',
+          ownerDocument: this.ownerDocument,
+          focus() { if (!this.disabled) this.ownerDocument.activeElement = this; },
           dataset: Object.fromEntries(Object.entries(attrs).filter(([key]) => key.startsWith('data-'))
             .map(([key, value]) => [key.slice(5).replace(/-([a-z])/g, (_1, letter) => letter.toUpperCase()), value])),
           querySelector() { return null; },
@@ -166,4 +169,21 @@ test('非生涯：点击日期保持直接切换，不出现二次确认', (t) =
   button('[data-cal-day="2017-10-29"]').click();
   assert.equal(app.config.currentDate, '2017-10-29');
   assert.doesNotMatch(root.innerHTML, /data-cal-career-jump/);
+});
+
+test('键盘激活惰性日历子标签后，焦点跟随同名新按钮且不会保存', (t) => {
+  const { root, button, writes } = fixture(t, { career: false });
+  const initialWrites = writes();
+  for (const id of ['points', 'draw', 'calendar']) {
+    const selector = `[data-cal-subtab="${id}"]`;
+    assert.match(root.innerHTML, new RegExp(`data-cal-panel="${id}" data-cal-panel-lazy="true"`));
+    const previous = button(selector);
+    previous.focus();
+    // Enter/Space on a focused native button dispatches a click.
+    previous.click();
+    assert.doesNotMatch(root.innerHTML, new RegExp(`data-cal-panel="${id}" data-cal-panel-lazy="true"`));
+    assert.notEqual(button(selector), previous);
+    assert.equal(root.ownerDocument.activeElement, button(selector));
+  }
+  assert.equal(writes(), initialWrites);
 });

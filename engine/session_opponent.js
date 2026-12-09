@@ -15,13 +15,13 @@ export async function isSessionOpponentAvailable() {
 
 function summarizeTeam(stagePool, team) {
   return {
-    tag: team.team_tag,
-    name: team.team_name,
-    coach: team.coach_name,
-    worldbook: getStageWorldbook(stagePool, team.worldbook_entry).slice(0, 2500),
+    tag: team?.team_tag || '',
+    name: team?.team_name || '',
+    coach: team?.coach_name || '',
+    worldbook: getStageWorldbook(stagePool, team?.worldbook_entry).slice(0, 2500),
     players: Object.fromEntries(ROLES.map((role) => {
-      const player = team.players[role];
-      return [role, { ign: player.ign, signatures: getStageSignatures(stagePool, player.signatures).slice(0, 12) }];
+      const player = team?.players?.[role] || {};
+      return [role, { ign: player.ign || role, signatures: getStageSignatures(stagePool, player.signatures).slice(0, 12) }];
     })),
   };
 }
@@ -37,9 +37,9 @@ export async function requestSessionDecisionForSide(board, side, { signal } = {}
   const actingTeam = getTeamForSide(board, side);
   if (!actingTeam || (!swapping && (!turn || turn.side !== side))) throw new Error('当前不是该方回合');
   const otherSide = getOtherSide(side);
-  const ownPicks = board.slots[side].map((slot) => slot.lockedChampId).filter(Boolean);
-  const champions = swapping ? ownPicks.map((id) => board.stagePool.byId[id]) :
-    board.stagePool.available.filter((champion) => isChampionSelectable(board, champion.id));
+  const ownPicks = (board.slots?.[side] || []).map((slot) => slot?.lockedChampId).filter(Boolean);
+  const champions = swapping ? ownPicks.map((id) => board.stagePool?.byId?.[id]).filter(Boolean) :
+    (board.stagePool?.available || []).filter((champion) => isChampionSelectable(board, champion.id));
   const { stage } = board.stagePool;
   const request = {
     kind: swapping ? 'swap' : 'move',

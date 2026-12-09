@@ -24,7 +24,7 @@ const PUBLIC_ASSETS = new Set([
   '/ui/bp_client_app.js', '/engine/bp_board_state.js', '/engine/directive_builder.js',
   '/engine/opponent_ai_client.js', '/engine/session_opponent.js', '/engine/timeline_rules.js', '/engine/tournament_draw_scripts.js',
   '/engine/worldbook_presets.js', '/engine/stage_team_profile.js', '/engine/draft_director.js', '/engine/ai_coach_client.js',
-  '/ui/client_util.js', '/ui/hub_storage.js', '/ui/bp_sound.js', '/ui/team_logo.js', '/ui/legacy_setup.js', '/ui/app_shell.js', '/ui/pure_bp_stage.js', '/ui/tab_calendar_draw.js', '/ui/tab_lpl_teams.js', '/ui/tab_settings_launch.js',
+  '/ui/client_util.js', '/ui/hub_storage.js', '/ui/audio_zip_import.js', '/ui/bp_sound.js', '/ui/team_logo.js', '/ui/legacy_setup.js', '/ui/app_shell.js', '/ui/pure_bp_stage.js', '/ui/tab_calendar_draw.js', '/ui/tab_lpl_teams.js', '/ui/tab_settings_launch.js',
   '/engine/calendar_master.js', '/engine/roster_manager.js', '/engine/series_manager.js', '/data/calendar_config.json', '/data/lpl_schedule.json',
   '/data/champions.json', '/data/timeline_meta.json', '/data/worldbook_presets.json', '/data/tournament_history.json',
   '/audio/way_too_long.mp3',

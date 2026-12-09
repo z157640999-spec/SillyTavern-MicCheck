@@ -5,8 +5,8 @@ import { buildStageChampionPool } from '../engine/timeline_rules.js';
 import { isPresetAvailable } from '../engine/worldbook_presets.js';
 import { createCalendarMaster, DATE_MIN, DATE_MAX, DEFAULT_DATE, isCalendarDate } from '../engine/calendar_master.js';
 import { calibrateTimelineOnDateChange, validateCareerDateAdvance } from '../engine/roster_manager.js';
-import { copyText, createApiKeyStore, escapeHtml as esc, withoutApiKeys } from './client_util.js';
-import { DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, playRandomMatchDayAnthem, setGlobalSoundEnabled, stopAnthem, stopBpBgm } from './bp_sound.js';
+import { apiPresetKeyId, copyText, createApiKeyStore, escapeHtml as esc, withoutApiKeys } from './client_util.js';
+import { DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, dispose as disposeSoundEngine, playRandomMatchDayAnthem, setGlobalSoundEnabled, stopAnthem, stopBpBgm, subscribeAudioState } from './bp_sound.js';
 import { renderTeamLogo } from './team_logo.js';
 import { CalendarTab, seriesStartingScore } from './tab_calendar_draw.js';
 import { isCareerLockedMatch, matchPairKey, resolveScheduledMatch, resultForMatch, scheduledMatchKey, teamTagKey } from '../engine/tournament_draw_scripts.js';
@@ -76,10 +76,9 @@ export function makeHubConfig(options, storage, apiKeyStore = createApiKeyStore(
   };
   const channel = (id, value) => {
     const baseUrl = typeof value?.baseUrl === 'string' ? value.baseUrl : 'https://api.openai.com/v1';
-    const directKey = apiKeyStore.load(id, baseUrl);
-    const activePresetId = activeApiPresetIds[id];
-    const presetKey = !directKey && activePresetId ? (apiKeyStore.loadPreset?.(activePresetId, baseUrl) || '') : '';
-    return { baseUrl, apiKey: directKey || presetKey, model: value?.model || 'gpt-4o-mini', temperature: value?.temperature ?? 0.6 };
+    const presetId = apiPresetKeyId(apiPresets.find((p) => p.id === activeApiPresetIds[id]), baseUrl);
+    const apiKey = presetId ? apiKeyStore.loadPreset?.(presetId, baseUrl) || '' : apiKeyStore.load(id, baseUrl);
+    return { baseUrl, apiKey, model: value?.model || 'gpt-4o-mini', temperature: value?.temperature ?? 0.6 };
   };
   const calendar = options.calendar ?? createCalendarMaster(timelineStages, worldbookPresets, options.calendarData, options.championsDict);
   // 日历日期是唯一时间来源；旧存档的 stageId 只用来推算首次进入的日期。
@@ -347,6 +346,11 @@ export class AppShell {
       this.mountRoot.append(this.overlay);
     }
     this.overlay.classList.remove('mc-hidden');
+    this.audioDisplayUnsubscribe ??= subscribeAudioState((state) => {
+      if (!this.overlay || this.overlay.classList.contains('mc-hidden')) return;
+      if (this.tab === 'settings') this.tabs.settings.syncAudioDisplay(this.overlay, state);
+      if (this.tab === 'calendar') this.tabs.calendar.syncAnthemDisplay(this.overlay, state.anthem);
+    });
     const prevTab = this.tab;
     this.tab = tab;
     if (prevTab === 'settings' && tab !== 'settings') stopBpBgm();
@@ -361,10 +365,22 @@ export class AppShell {
 
   close() {
     this.tabs.settings.abort();
+    this.audioDisplayUnsubscribe?.();
+    this.audioDisplayUnsubscribe = null;
     stopBpBgm();
     stopAnthem();
     this._lastAnthemDate = '';
     this.overlay?.classList.add('mc-hidden');
+  }
+
+  unmount() {
+    this.close();
+    this.pure?.close?.();
+    this.overlay?.remove?.();
+    this.overlay = null;
+    const fab = globalThis.document?.getElementById?.('mc-launcher-fab');
+    fab?.remove?.();
+    disposeSoundEngine();
   }
 
   syncCalendarMatchDayAnthem({ forceNext = false } = {}) {
@@ -474,8 +490,16 @@ export class AppShell {
   openPreMatch(match) {
     if (!match || match.pending || !matchPairKey(match)) return;
     this.tabs.calendar.reconcileSchedule(this.config);
-    const date = isCalendarDate(match.date) ? match.date : this.config.currentDate;
+    const effective = this.calendarMatch(match.id);
+    const matchDate = effective?.date ?? match.date;
+    const date = isCalendarDate(matchDate) ? matchDate : this.config.currentDate;
     if (!this.canOpenCareerMatchDate(date)) return;
+    if (!effective || effective.pending || matchPairKey(effective) !== matchPairKey(match)) {
+      this.notify('当前对阵已变更，请从日历重新打开。');
+      return;
+    }
+    const issue = this.calendarMatchChangeIssue(effective) || this.calendarMatchReplayIssue(effective);
+    if (issue) { this.notify(issue); return; }
     const resolved = this.calendar.resolve(date);
     const stage = resolved.stage;
     const b = this.resolvePresetForStage(match.blue, stage, resolved);
@@ -532,6 +556,12 @@ export class AppShell {
     return !issue;
   }
 
+  calendarMatchReplayIssue(match) {
+    // Historical fallbacks do not count as an explicit result for this pairing.
+    return resultForMatch(match, this.config.matchResults?.[match.id])
+      ? '本场已结算；如需重新开赛，请先在日历重置赛果。' : '';
+  }
+
   commitMatchResult(match, { winner, loser = null, score = '', source = 'MANUAL_SKIP' } = {}) {
     const reject = (message) => { this.notify(message); return { status: 'rejected', message }; };
     if (!match?.id || !winner) return reject('没有可结算的场次或胜方。');
@@ -542,6 +572,10 @@ export class AppShell {
     if (issue) return reject(issue);
     if (effective.pending || !resultForMatch(effective, { ...match, winner, loser })) {
       return reject('当前对阵已变更，不能为原对阵结算。');
+    }
+    if (source === 'PLAYED') {
+      const replayIssue = this.calendarMatchReplayIssue(effective);
+      if (replayIssue) return reject(replayIssue);
     }
     const tags = [effective.blue, effective.red];
     const winnerTag = tags.find((tag) => teamTagKey(tag) === teamTagKey(winner));
@@ -665,14 +699,16 @@ export class AppShell {
     this.tabs.calendar.reconcileSchedule(this.config);
     const effective = this.calendarMatch(match?.id);
     const seats = { blue: this.preMatch.blueTeam?.team_tag, red: this.preMatch.redTeam?.team_tag };
-    if (effective && (effective.pending || !matchPairKey(effective) || matchPairKey(effective) !== matchPairKey(seats))) {
+    const issue = !effective || effective.pending || !matchPairKey(effective) || matchPairKey(effective) !== matchPairKey(seats)
+      ? '当前对阵已变更，请从日历重新打开。'
+      : this.calendarMatchChangeIssue(effective) || this.calendarMatchReplayIssue(effective);
+    if (issue) {
       this.preMatch = null;
-      this.notify('当前对阵已变更，请从日历重新打开。');
+      this.notify(issue);
       this.render();
       return;
     }
-    const scheduled = effective || match;
-    const date = isCalendarDate(scheduled?.date) ? scheduled.date : this.selection.currentDate;
+    const date = isCalendarDate(effective.date) ? effective.date : this.selection.currentDate;
     if (!this.canOpenCareerMatchDate(date)) return;
     this.selection = this.calendar.resolve(date);
     this.config.currentDate = this.selection.currentDate;
@@ -682,11 +718,11 @@ export class AppShell {
     this.preMatch = null;
     this.persist();
     this.launch({
-      matchId: scheduled?.id ?? null,
-      roundLabel: scheduled?.round ?? '',
-      format: scheduled?.format || this.config.seriesFormat || 'BO3',
-      startingScore: scheduled?.format === 'BO5' ? seriesStartingScore(scheduled.startingScore, seats) : null,
-      bracketRef: scheduled?.bracketRef ?? null,
+      matchId: effective.id,
+      roundLabel: effective.round ?? '',
+      format: effective.format || this.config.seriesFormat || 'BO3',
+      startingScore: effective.format === 'BO5' ? seriesStartingScore(effective.startingScore, seats) : null,
+      bracketRef: effective.bracketRef ?? null,
     });
   }
 
@@ -844,7 +880,7 @@ export class AppShell {
     const dateTitle = careerEnabled ? '选择预览日期，不会推进生涯' : '年月日总控：切换任意日期';
     const dateControl = `<label class="mc-date-pill" for="mc-current-date" title="${esc([dateTitle, ...(dateNote.length ? [`${dateNote.join('；')}，非逐日史料。`] : [])].join(' · '))}"><span>${careerEnabled ? '预览日期' : '跳转日期'}</span><input class="mc-date-pill-input" id="mc-current-date" type="date" min="${DATE_MIN}" max="${DATE_MAX}" value="${esc(viewed.currentDate)}"></label>`;
     const content = this.tab === 'calendar'
-      ? tab.render(stage, stagePool, this.config.teamOverrides, this.selection.currentDate, this.config.calendarDrawOverrides, this.config.matchResults, this.config.careerMode, dateControl, careerView)
+      ? tab.render(stage, stagePool, this.config.teamOverrides, this.selection.currentDate, this.config.calendarDrawOverrides, this.config.matchResults, this.config.careerMode, dateControl, careerView, { lazyPanels: true })
       : tab.render(options);
     const resumeBtn = this.pure.hasActiveMatch() ? '<button class="mc-tool-btn is-pick-ready" data-hub-resume>▶ 返回当前对局</button>' : '';
     root.innerHTML = `<div class="mc-client-shell mc-hub-shell"><header class="mc-hub-header"><div><span class="mc-hub-brand">⚔️ 传奇永不灭</span><span data-hub-summary class="mc-hub-summary">${esc(this.summary())}</span></div><div class="mc-hub-actions">${resumeBtn}<button class="mc-tool-btn" data-hub-quick-start ${inspection ? 'disabled title="请先返回当前生涯日或跳转到预览日"' : ''}>${this.pure.hasActiveMatch() ? '新开 BP' : '启动 BP'}</button><button class="mc-tool-btn" data-hub-close>✕ 收起</button></div></header>

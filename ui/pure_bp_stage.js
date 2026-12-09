@@ -5,7 +5,13 @@ import { DraftDirector } from '../engine/draft_director.js';
 import { listEligibleBenchSubs, requestAICoachPostLossDecision, requestAICoachSideChoice } from '../engine/ai_coach_client.js';
 import { applySeriesTeamSubstitution, buildPublicSeriesContext, chooseSideForGame, createSeriesState, recordGameResult, tossCoin, updateLastGameReview } from '../engine/series_manager.js';
 import { escapeHtml as esc } from './client_util.js';
-import { isGlobalSoundEnabled, pickUniqueBpBgmTrack, playBanSound, playHoverSound, playPickSound, setGlobalSoundEnabled, startBpBgm, stopBpBgm } from './bp_sound.js';
+import { getAudioPlaybackState, getCurrentBpBgmTrack, getImportedAudioPools, isGlobalSoundEnabled, pickUniqueBpBgmTrack, playBanSound, playHoverSound, playNextBpBgmTrack, playPickSound, setGlobalSoundEnabled, startBpBgm, stopBpBgm, subscribeAudioState } from './bp_sound.js';
+
+function bpTrackLabel({ track, status }) {
+  if (!track) return status === 'failed' ? '未找到可播放音频' : '';
+  if (status === 'blocked') return '等待播放';
+  return status === 'pending' ? `载入中：${track.title}` : track.title;
+}
 
 export class PureBPStage extends LoLClientBPApp {
   #seriesCalendarSync = new WeakMap();
@@ -304,8 +310,8 @@ export class PureBPStage extends LoLClientBPApp {
     if (!this.hasActiveMatch()) return false;
     this.ensureOverlay();
     this.overlayEl.classList.remove('mc-hidden');
-    this.render();
     this.#syncBpBgm();
+    this.render();
     if (this.autoPausedByHide && this.board.phase !== 'COMPLETE' && (!this.series || this.series.phase === 'IN_GAME')) {
       this.autoPausedByHide = false;
       this.director.play();
@@ -337,17 +343,48 @@ export class PureBPStage extends LoLClientBPApp {
   isSoundEnabled() { return isGlobalSoundEnabled() && this.settings?.soundEnabled !== false; }
   isBgmEnabled() { return this.isSoundEnabled() && this.settings?.bgmEnabled !== false; }
 
+  #canPlayBpBgm() {
+    return Boolean(this.overlayEl && !this.overlayEl.classList.contains('mc-hidden')
+      && (this.board?.phase === 'DRAFTING' || this.board?.phase === 'SWAP')
+      && (!this.series || this.series.phase === 'IN_GAME') && this.isBgmEnabled());
+  }
+
   #syncBpBgm() {
-    const visible = Boolean(this.overlayEl && !this.overlayEl.classList.contains('mc-hidden'));
-    const inBpPhase = Boolean(this.board && (this.board.phase === 'DRAFTING' || this.board.phase === 'SWAP'));
-    const seriesActive = !this.series || this.series.phase === 'IN_GAME';
-    if (visible && inBpPhase && seriesActive && this.isBgmEnabled()) {
-      startBpBgm({
-        track: this.currentGameBgmTrack,
-      });
-    } else {
+    if (!this.#canPlayBpBgm()) {
       stopBpBgm();
+      return;
     }
+    const importedBpTracks = getImportedAudioPools().bpTracks;
+    const isCurrentImport = (track) => track?.isImportedPool
+      && importedBpTracks.some((t) => t.id === track.id && t.url === track.url);
+    const live = getCurrentBpBgmTrack();
+    if (isCurrentImport(live)) {
+      this.currentGameBgmTrack = live;
+    } else if ((this.currentGameBgmTrack?.isImportedPool || importedBpTracks.length)
+      && !isCurrentImport(this.currentGameBgmTrack)) {
+      this.currentGameBgmTrack = pickUniqueBpBgmTrack({
+        enabledIds: this.settings?.enabledBpBgmIds,
+        excludeIds: this.seriesUsedBgmIds,
+      });
+    }
+    startBpBgm({ track: this.currentGameBgmTrack });
+    const activeNow = getCurrentBpBgmTrack();
+    if (activeNow && !activeNow.isSynthetic) this.currentGameBgmTrack = activeNow;
+    if (this.currentGameBgmTrack?.id) this.seriesUsedBgmIds.add(this.currentGameBgmTrack.id);
+  }
+
+  switchNextBpBgm() {
+    if (!this.#canPlayBpBgm()) return null;
+    const next = playNextBpBgmTrack({
+      enabledIds: this.settings?.enabledBpBgmIds,
+      force: true,
+    });
+    if (next) {
+      this.currentGameBgmTrack = next;
+      if (next.id) this.seriesUsedBgmIds.add(next.id);
+      this.render();
+    }
+    return next;
   }
 
   #attachFullscreenListener() {
@@ -504,14 +541,19 @@ export class PureBPStage extends LoLClientBPApp {
 
   stageToolsPanelMarkup() {
     const option = (id, label, on, hint) => `<button type="button" class="mc-bp-option" id="${id}" aria-pressed="${on}" title="${esc(hint)}"><span>${label}</span><span class="mc-bp-option-status" aria-hidden="true">${on ? '已开启' : '已关闭'}</span></button>`;
-    const track = this.isBgmEnabled() && this.currentGameBgmTrack?.title;
+    const canPlay = this.#canPlayBpBgm();
+    const track = canPlay ? getCurrentBpBgmTrack()?.title : '';
     const isStrategic = this.getThinkingMode() === 'strategic';
     const thinkingBtn = `<button type="button" class="mc-bp-option" id="mc-toggle-thinking-mode" aria-pressed="${isStrategic}" title="${esc(isStrategic ? '当前：战略审视（完整世界书 + 90s 深度推演）；点击切为快速思考' : '当前：快速思考（轻量化世界书 + 50s 限时快答）；点击切为战略审视')}"><span>AI 思考模式</span><span class="mc-bp-option-status" aria-hidden="true">${isStrategic ? '♟️ 战略审视' : '⚡ 快速思考'}</span></button>`;
+    const nextBgmBtn = canPlay
+      ? `<button type="button" class="mc-bp-option" id="mc-next-bp-bgm" title="${esc(track ? `当前曲目：${track}（点击切换下一首 BP 音乐）` : '切换下一首 BP 背景音乐')}"><span>⏭ 切歌${track ? ` · ${esc(track)}` : ''}</span><span class="mc-bp-option-status" aria-hidden="true">下一首</span></button>`
+      : '';
     return `<div class="mc-bp-options-layer" id="mc-bp-options-layer"${this.stageToolsOpen ? '' : ' hidden'}>
       <div class="mc-bp-options-panel" id="mc-bp-options-panel" role="group" aria-labelledby="mc-bp-options-title">
         <h3 class="mc-bp-options-title" id="mc-bp-options-title">棋盘设置</h3>
         ${thinkingBtn}
         ${option('mc-toggle-sound', '音效', this.isSoundEnabled(), track ? `当前曲目：${track}` : '开启或关闭棋盘音效与背景音乐')}
+        ${nextBgmBtn}
         ${option('mc-toggle-fullscreen', '全屏', this.isFullscreen, '切换棋盘全屏')}
         ${option('mc-toggle-native-clean', '纯净模式', this.isNativeCleanMode(), '隐藏版本锚点、绝活角标与教练备注')}
         ${option('mc-toggle-mobile-bp', '手机紧凑模式', this.isMobileBpMode(), '手动启用手机端紧凑布局')}
@@ -789,13 +831,24 @@ export class PureBPStage extends LoLClientBPApp {
       this.runAISideSelection().catch(() => {});
     });
     root.querySelector('#mc-series-restart')?.addEventListener('click', () => {
-      const baseSettings = this.initialSeriesSettings || this.settings;
-      const baseOptions = this.initialSeriesOptions || {
-        matchId: this.series?.matchId,
-        roundLabel: this.series?.roundLabel,
-        format: this.series?.format || 'BO3',
-        bracketRef: this.series?.bracketRef,
-      };
+      const baseSettings = structuredClone(this.initialSeriesSettings || this.settings || {});
+      for (const prefKey of ['thinkingMode', 'soundEnabled', 'bgmEnabled', 'nativeCleanMode', 'mobileBpMode', 'revealReasoning', 'pace']) {
+        if (this.settings && Object.hasOwn(this.settings, prefKey)) {
+          baseSettings[prefKey] = this.settings[prefKey];
+        }
+      }
+      const rawOptions = this.initialSeriesOptions
+        ? structuredClone(this.initialSeriesOptions)
+        : {
+            matchId: this.series?.matchId,
+            roundLabel: this.series?.roundLabel,
+            format: this.series?.format || 'BO3',
+            bracketRef: this.series?.bracketRef,
+          };
+      const wasCommitted = Boolean(this.series && this.#seriesCalendarSync.get(this.series)?.status === 'committed');
+      const baseOptions = wasCommitted
+        ? { ...rawOptions, matchId: null, bracketRef: null }
+        : rawOptions;
       this.start(baseSettings, this.currentStage, baseOptions);
     });
     root.querySelector('#mc-series-return-hub')?.addEventListener('click', () => {
@@ -876,6 +929,7 @@ export class PureBPStage extends LoLClientBPApp {
     root.querySelector('#mc-toggle-mobile-bp')?.addEventListener('click', () => this.toggleMobileBpMode());
     root.querySelector('#mc-toggle-native-clean')?.addEventListener('click', () => this.toggleNativeCleanMode());
     root.querySelector('#mc-toggle-sound')?.addEventListener('click', () => this.toggleSoundEnabled());
+    root.querySelector('#mc-next-bp-bgm')?.addEventListener('click', () => this.switchNextBpBgm());
     root.querySelector('#mc-stage-again')?.addEventListener('click', () => this.start(this.settings, this.board.stagePool.stage));
     root.querySelector('#mc-series-win-blue')?.addEventListener('click', () => this.finishSeriesGame('BLUE'));
     root.querySelector('#mc-series-win-red')?.addEventListener('click', () => this.finishSeriesGame('RED'));

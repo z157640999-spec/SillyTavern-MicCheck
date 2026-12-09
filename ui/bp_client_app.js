@@ -184,6 +184,13 @@ export class LoLClientBPApp {
     const el = document.createElement('div');
     el.id = 'mc-client-overlay';
     el.className = 'mc-overlay mc-hidden';
+    el.addEventListener?.('error', (event) => {
+      const img = event.target;
+      if (img && img.classList?.contains('mc-team-logo-img')) {
+        img.style.display = 'none';
+        if (img.nextElementSibling) img.nextElementSibling.style.display = 'inline-block';
+      }
+    }, true);
     this.mountRoot.appendChild(el);
     this.overlayEl = el;
   }

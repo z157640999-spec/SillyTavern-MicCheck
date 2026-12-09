@@ -962,7 +962,8 @@ test('v3.7.0 BO赛制抛硬币选边、败者选边连打至决胜、日历跳�
     assert.match(htmlManualSkip, /自定义胜负/);
     assert.doesNotMatch(htmlManualSkip, /确认历史（/, '抽签替换后的非历史对阵不得提供按历史确认');
 
-    // 3d. 从赛前弹窗进入 BO5：先停在抛硬币阶段 -> 抛硬币 -> 选边 -> 开始第1局 BP
+    // 3d. 显式重置已确认的历史赛果，再从赛前弹窗进入 BO5 抛硬币和选边。
+    shell.resetMatchResult(s8Final.id);
     shell.openPreMatch(resolveScheduledMatch(s8Final, {}));
     shell.startPreMatchBP();
     assert.equal(shell.pure.series.format, 'BO5');
@@ -1389,7 +1390,7 @@ test('v4.1.0 全库 227 份战队档案 100% 映射真实官方队标（含离�
   }
   const customLogo = renderTeamLogo({ team_tag: 'CUSTOM', region: 'LPL', logo_url: 'https://example.com/my-logo.png' }, { size: 32 });
   assert.match(customLogo, /https:\/\/example\.com\/my-logo\.png/);
-  assert.match(customLogo, /onerror=/);
+  assert.doesNotMatch(customLogo, /onerror=/i);
 
   const stage = timelineStages.find((s) => s.id === 'S8_WORLDS');
   const tab = new TeamsTab();

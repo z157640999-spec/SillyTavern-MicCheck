@@ -86,6 +86,41 @@ function withMockDom(fn, hooks = {}) {
   });
 }
 
+// The synth fallback reports "playing" only when Web Audio can actually run.
+function installMockAudioContext(t) {
+  const previous = globalThis.AudioContext;
+  const instances = [];
+  const node = () => ({ connect() { return this; }, disconnect() {} });
+  const param = (value = 0) => ({
+    value,
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+    cancelScheduledValues() {},
+  });
+  class MockAudioContext {
+    constructor() {
+      this.state = 'running';
+      this.currentTime = 0;
+      this.sampleRate = 8000;
+      this.destination = node();
+      instances.push(this);
+    }
+    createGain() { return { ...node(), gain: param(1) }; }
+    createOscillator() { return { ...node(), type: 'sine', frequency: param(440), start() {}, stop() {} }; }
+    createBiquadFilter() { return { ...node(), type: 'lowpass', frequency: param(350), Q: param(1) }; }
+    createBuffer(channels, length) { return { getChannelData: () => new Float32Array(length) }; }
+    createBufferSource() { return { ...node(), buffer: null, start() {}, stop() {} }; }
+    resume() { return Promise.resolve(); }
+  }
+  globalThis.AudioContext = MockAudioContext;
+  t.after(() => {
+    for (const context of instances) context.state = 'closed';
+    if (previous === undefined) delete globalThis.AudioContext;
+    else globalThis.AudioContext = previous;
+  });
+}
+
 test('v4.2.1 P1-1：fetchOnlineModels 与 callOnlineLLM 均拒绝内嵌凭据/非法协议并强制 redirect:error', async () => {
   await assert.rejects(
     () => fetchOnlineModels({ baseUrl: 'https://user:pass@api.example.com/v1', apiKey: 'sk-test' }),
@@ -415,7 +450,8 @@ import {
   stopBpBgm,
 } from '../ui/bp_sound.js';
 
-test('v4.2.8 音频与日历：比赛日随机播放 S6–S16 主题曲，切至非比赛日或关闭大厅自动停播', () => withMockDom(() => {
+test('v4.2.8 音频与日历：比赛日随机播放 S6–S16 主题曲，切至非比赛日或关闭大厅自动停播', (t) => withMockDom(() => {
+  installMockAudioContext(t);
   setGlobalSoundEnabled(true);
   const shell = new AppShell({
     championsDict: champions,
