@@ -36,10 +36,7 @@ export function apiPresetKeyId(preset, baseUrl) {
   if (!preset?.id) return '';
   const endpoint = apiKeyEndpoint(baseUrl);
   const presetEndpoint = apiKeyEndpoint(preset.baseUrl);
-  const sameEndpoint = endpoint && presetEndpoint
-    ? endpoint === presetEndpoint
-    : String(baseUrl ?? '').trim() === String(preset.baseUrl ?? '').trim();
-  return sameEndpoint ? preset.id : '';
+  return endpoint && endpoint === presetEndpoint ? preset.id : '';
 }
 
 const SAFE_PRESET_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -53,7 +50,32 @@ export function createApiKeyStore(storage) {
     : null;
   const sessionPresetKeys = new Map();
 
+  // A channel or preset may now point somewhere else (including after another tab saved it).
+  // A missing record is not a successful removal, and a storage failure is not a miss.
+  function removeMatching(name, endpoint) {
+    if (!name || !endpoint) return 'missing';
+    if (!storage) return 'failed';
+    try {
+      const raw = storage.getItem(name);
+      if (raw == null || apiKeyEndpoint(JSON.parse(raw)?.endpoint) !== endpoint) return 'missing';
+      storage.removeItem(name);
+      return 'removed';
+    } catch { return 'failed'; }
+  }
+
   return {
+    forgetForEndpoint(id, baseUrl, { presetId = '', includeManual = false } = {}) {
+      const endpoint = apiKeyEndpoint(baseUrl);
+      if (!endpoint) return 'missing';
+      const results = [];
+      if (presetId) {
+        if (sessionPresetKeys.get(presetId)?.endpoint === endpoint) sessionPresetKeys.delete(presetId);
+        results.push(removeMatching(presetNameFor(presetId), endpoint));
+      }
+      if (!presetId || includeManual) results.push(removeMatching(nameFor(id), endpoint));
+      if (results.includes('failed')) return 'failed';
+      return results.includes('removed') ? 'removed' : 'missing';
+    },
     load(id, baseUrl) {
       const name = nameFor(id), endpoint = apiKeyEndpoint(baseUrl);
       if (!name || !endpoint) return '';
@@ -77,23 +99,21 @@ export function createApiKeyStore(storage) {
     },
     setSessionPreset(presetId, baseUrl, key) {
       if (typeof presetId !== 'string' || !SAFE_PRESET_ID.test(presetId)) return false;
-      const trimmedUrl = String(baseUrl ?? '').trim();
+      const endpoint = apiKeyEndpoint(baseUrl);
+      if (!endpoint) return false;
       const trimmedKey = typeof key === 'string' ? key.trim() : '';
-      if (!trimmedUrl || !trimmedKey) {
-        sessionPresetKeys.delete(presetId);
+      if (!trimmedKey) {
+        if (sessionPresetKeys.get(presetId)?.endpoint === endpoint) sessionPresetKeys.delete(presetId);
         return false;
       }
-      sessionPresetKeys.set(presetId, { baseUrl: trimmedUrl, endpoint: apiKeyEndpoint(trimmedUrl), key: trimmedKey });
+      sessionPresetKeys.set(presetId, { endpoint, key: trimmedKey });
       return true;
     },
     loadPreset(presetId, baseUrl) {
       if (typeof presetId !== 'string' || !SAFE_PRESET_ID.test(presetId)) return '';
-      const trimmedUrl = String(baseUrl ?? '').trim();
-      const endpoint = apiKeyEndpoint(trimmedUrl);
+      const endpoint = apiKeyEndpoint(baseUrl);
       const mem = sessionPresetKeys.get(presetId);
-      if (mem && ((endpoint && mem.endpoint === endpoint) || mem.baseUrl === trimmedUrl)) {
-        return mem.key;
-      }
+      if (endpoint && mem?.endpoint === endpoint) return mem.key;
       const name = presetNameFor(presetId);
       if (!name || !endpoint) return '';
       try {
@@ -101,18 +121,19 @@ export function createApiKeyStore(storage) {
         return saved?.endpoint === endpoint && typeof saved.key === 'string' ? saved.key.trim() : '';
       } catch { return ''; }
     },
-    isPresetRemembered(presetId, baseUrl) {
+    isPresetRemembered(presetId, baseUrl, key) {
       const name = presetNameFor(presetId), endpoint = apiKeyEndpoint(baseUrl);
       if (!name || !endpoint) return false;
       try {
         const saved = JSON.parse(storage?.getItem(name) ?? 'null');
-        return Boolean(saved?.endpoint === endpoint && typeof saved.key === 'string' && saved.key.trim());
+        return Boolean(saved?.endpoint === endpoint && typeof saved.key === 'string' && saved.key.trim()
+          && (key === undefined || saved.key.trim() === key));
       } catch { return false; }
     },
     rememberPreset(presetId, baseUrl, key) {
       const name = presetNameFor(presetId), endpoint = apiKeyEndpoint(baseUrl);
       if (!storage || !name || !endpoint || typeof key !== 'string' || !key.trim()) return false;
-      sessionPresetKeys.set(presetId, { baseUrl: String(baseUrl).trim(), endpoint, key: key.trim() });
+      sessionPresetKeys.set(presetId, { endpoint, key: key.trim() });
       try {
         storage.setItem(name, JSON.stringify({ endpoint, key: key.trim() }));
         return true;

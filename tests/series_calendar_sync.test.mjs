@@ -171,6 +171,47 @@ function calendarHost(t, id = 'MSI_2017_G01') {
   return { app, reload, id, getSave: () => records.get(CAMPAIGN) };
 }
 
+function failCalendarLaunch(t, matchId, swap = false) {
+  const host = calendarHost(t, matchId), { app, id } = host;
+  mountStage(t, app.pure);
+  app.open = tab => { app.tab = tab; };
+  app.config.controllers.BLUE = 'OPENAI_A';
+  app.openPreMatch(app.calendarMatch(id));
+  if (swap) [app.preMatch.blueTeam, app.preMatch.redTeam] = [app.preMatch.redTeam, app.preMatch.blueTeam];
+  app.startPreMatchBP();
+  assert.equal(app.tab, 'settings'); assert.equal(app.pure.series, null);
+  app.config.controllers.BLUE = 'HUMAN';
+  return host;
+}
+
+test('日历开赛校验失败后改双人手动，继续原 BO1 且只写回一次', t => {
+  const { app, id, reload } = failCalendarLaunch(t);
+  let writes = 0;
+  const commit = app.pure.onSeriesComplete;
+  app.pure.onSeriesComplete = series => { writes++; return commit(series); };
+  app.launch();
+  assert.equal(app.pure.series.matchId, id); assert.equal(app.pure.series.format, 'BO1');
+  assert.deepEqual(app.pure.series.bracketRef, app.calendarMatch(id).bracketRef);
+  completeBo1(app.pure); assert.equal(writes, 1); assert.equal(reload().config.matchResults[id].source, 'PLAYED');
+  app.launch(); assert.equal(app.pure.series.matchId, null);
+});
+
+test('校验重试保留 BO5 选边和让分', t => {
+  const { app, id } = failCalendarLaunch(t, 'LPL_2016_SP_PO_R1_1', true);
+  app.launch(); assert.equal(app.pure.series.matchId, id);
+  assert.equal(app.pure.series.format, 'BO5'); assert.deepEqual(app.pure.series.score, { A: 0, B: 1 });
+});
+
+for (const mode of ['已结算', '改签', '自由对练']) test(`日历重试：${mode}不能沿用旧比赛`, t => {
+  const { app, id } = failCalendarLaunch(t);
+  if (mode === '已结算') app.skipMatch(app.calendarMatch(id));
+  if (mode === '改签') app.changeCalendarPairs('S7_MSI', { MSI_G01: { blue: 'WE', red: 'G2' } });
+  if (mode === '自由对练') app.cancelCalendarLaunch();
+  app.launch();
+  if (mode === '自由对练') assert.equal(app.pure.series.matchId, null);
+  else { assert.equal(app.pure.series?.format, undefined); assert.match(app.notice, /已结算|变更/); }
+});
+
 function cardState(app, id) {
   const { teamOverrides, currentDate, calendarDrawOverrides, matchResults, careerMode } = app.config;
   const html = app.tabs.calendar.renderSystemCalendar(app.stage, teamOverrides, currentDate, calendarDrawOverrides, matchResults, careerMode);

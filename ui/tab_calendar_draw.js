@@ -10,7 +10,7 @@ import {
   classifyLPLWorldsQualification, classifyMSIKnockoutAndPool1, classifyWorldsPools,
   createSeededRng, drawConfirmedWorldsKnockout, drawPlayInKnockoutPairs, drawWorldsKnockoutBracket,
   drawWorldsMainGroups, drawWorldsPlayInGroups, historicalMatchFeeders, isCareerLockedMatch,
-  mapWorldsGroupsToScheduleOverrides, matchPairKey, resolveScheduledMatch, resultForMatch, scheduledMatchKey, teamTagKey,
+  mapWorldsGroupsToScheduleOverrides, matchPairKey, orderBracketMatches, resolveScheduledMatch, resultForMatch, scheduledMatchKey, teamTagKey,
 } from '../engine/tournament_draw_scripts.js';
 
 export { resolveScheduledMatch };
@@ -117,9 +117,29 @@ function bracketMatches(object) {
   });
 }
 
+export function isBracketTarget(stageId, key) {
+  if (!key.startsWith(`${stageId}:`)) return false;
+  const slot = key.slice(stageId.length + 1);
+  return stageId.endsWith('_WORLDS') ? /^WORLDS_(QF[1-4]|SF[12]|FINAL)$/.test(slot) : !slot.startsWith('REG_');
+}
+
+export function bracketIssue(boards) {
+  for (const [stageId, board] of Object.entries(boards || {})) {
+    if (board == null) continue;
+    try {
+      const matches = bracketMatches(board);
+      if (!matches.length) throw new Error('缺少场次');
+      orderBracketMatches(matches);
+    } catch (error) {
+      return `${stageId} 对阵树异常：${error.message}。已暂停赛果推导，请检查存档或重新生成对阵。`;
+    }
+  }
+  return '';
+}
+
 function resolveBracketMap(matches, winners = {}, resolveEntry = null) {
   const resolved = new Map();
-  for (const match of matches) {
+  for (const match of orderBracketMatches(matches)) {
     const winnerOf = (id) => resolved.get(id)?.winner;
     const loserOf = (id) => resolved.get(id)?.loser;
     const blue = tag(match.highSeed || match.seed1) || winnerOf(match.fromWinners?.[0]) || loserOf(match.fromLosers?.[0]);
@@ -789,6 +809,9 @@ export class CalendarTab {
   reconcileSchedule(config) {
     // A partial startup view must never invalidate a saved draw or its results.
     if (!this.lplSchedule || !this.history) return;
+    // Validate every saved tree before changing any dependent stage or manual winner.
+    this.bracketError = bracketIssue(config.calendarBracketBoards);
+    if (this.bracketError) return;
     const results = config.matchResults ||= {};
     const previous = config.calendarDrawOverrides ||= {};
     const overrides = { ...previous };
@@ -908,30 +931,37 @@ export class CalendarTab {
           if (regHistory) {
             const regLive = buildLplRegularStandings(regStageId, this.lplSchedule, regHistory, results);
             if (regLive && regLive.overriddenCount > 0) {
-              try { board = classifyLPLPlayoffBracket(season, regLive.computedStandings); } catch {}
+              try { board = classifyLPLPlayoffBracket(season, regLive.computedStandings, { split }); } catch {}
             }
           }
         }
         const entries = run(stageId, rows, board);
         const ranks = { ...baseline[split] };
-        const assign = (slots, positions) => {
-          const affected = slots.map((slot) => entries.get(slot)).filter((entry) => entry && (entry.result || entry.changed || board));
-          if (!affected.length) return;
-          const tags = affected.flatMap((e) => [positions[0] && e.winner, positions[1] && e.loser]).map(teamTagKey).filter(Boolean);
-          for (const [team, rank] of Object.entries(ranks)) if (positions.includes(rank) || tags.includes(teamTagKey(team))) delete ranks[team];
-          for (const e of affected) {
-            if (e.winner && positions[0] != null) ranks[e.winner] = positions[0];
-            if (e.loser && positions[1] != null) ranks[e.loser] = positions[1];
-          }
-        };
         if (!splitLocked?.[split]) {
-          if (board) {
-            assign(['PO_R1_UPPER', 'PO_R1_LOWER'], [null, 7]);
-            assign(['PO_QF_UPPER', 'PO_QF_LOWER'], [null, 5]);
+          // Invalidate a whole round, then fill *both* branches. Never remove a
+          // freshly assigned team when its former rank is invalidated later.
+          const replaced = new Set(), updates = new Map();
+          const earlyRound = (prefix, rank) => {
+            const round = ['UPPER', 'LOWER'].map(half => entries.get(`${prefix}_${half}`)).filter(Boolean);
+            if (!round.length || (!board && !round.some(e => e.changed))) return;
+            replaced.add(rank);
+            if (rank === 5) replaced.add(6);
+            const keepSeeding = rank === 5 && season === 'S6' && split === 'summer'
+              && round.length === 2 && round.every(e => [5, 6].includes(baseline[split][e.loser]));
+            for (const { loser } of round) if (loser) updates.set(loser, keepSeeding ? baseline[split][loser] : rank);
+          };
+          earlyRound('PO_R1', 7);
+          earlyRound('PO_QF', 5);
+          for (const [slot, place] of [['PO_5TH', 5], ['PO_3RD', 3], ['PO_FINAL', 1]]) {
+            const e = entries.get(slot);
+            if (!e || (!board && !e.result && !e.changed) || (place === 5 && !e.winner)) continue;
+            replaced.add(place); replaced.add(place + 1);
+            if (e.winner) updates.set(e.winner, place);
+            if (e.loser) updates.set(e.loser, place + 1);
           }
-          assign(['PO_5TH'], [5, 6]);
-          assign(['PO_3RD'], [3, 4]);
-          assign(['PO_FINAL'], [1, 2]);
+          const tags = new Set([...updates.keys()].map(teamTagKey));
+          for (const [team, rank] of Object.entries(ranks)) if (replaced.has(rank) || tags.has(teamTagKey(team))) delete ranks[team];
+          for (const [team, rank] of updates) ranks[team] = rank;
         }
         // A schedule can be provided before the rankings asset has loaded.
         const raw = rows.find((m) => m.bracketRef.matchId === 'PO_FINAL');

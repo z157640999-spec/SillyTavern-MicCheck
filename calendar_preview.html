@@ -13,7 +13,7 @@
     import { createCalendarMaster, DATE_MIN, DATE_MAX, DEFAULT_DATE, isCalendarDate } from './engine/calendar_master.js';
     import { buildStageChampionPool } from './engine/timeline_rules.js';
     import { matchPairKey, resolveScheduledMatch, resultForMatch, scheduledMatchKey, teamTagKey } from './engine/tournament_draw_scripts.js';
-    import { CalendarTab, seriesStartingScore } from './ui/tab_calendar_draw.js';
+    import { CalendarTab, isBracketTarget, seriesStartingScore } from './ui/tab_calendar_draw.js';
     import { escapeHtml as esc } from './ui/client_util.js';
 
     const load = (p) => fetch(p).then((r) => r.json());
@@ -110,7 +110,7 @@
         onSetBracketBoard: (stageId, board) => {
           state.calendarBracketBoards[stageId] = board;
           for (const key of Object.keys(state.calendarDrawOverrides)) {
-            if (key.startsWith(`${stageId}:`) && !key.startsWith(`${stageId}:REG_`)) delete state.calendarDrawOverrides[key];
+            if (isBracketTarget(stageId, key)) delete state.calendarDrawOverrides[key];
           }
           return true;
         },

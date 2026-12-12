@@ -4,7 +4,7 @@
  * 交由酒馆角色卡在主对话中生动描写本局赛场 BP 画面、败局防头铁变阵博弈、生死局新战术巧思、队内交流与解说惊呼。
  */
 
-import { ROLES, ROLE_LABELS_CN, resolveSeriesTacticalBrief } from './bp_board_state.js';
+import { ROLES, ROLE_LABELS_CN, resolveSeriesTacticalBrief, sameTeamTag } from './bp_board_state.js';
 import { getStageSignatures } from './stage_team_profile.js';
 
 function buildPostLossAndDoOrDieSection(state, formatChampShort) {
@@ -19,8 +19,13 @@ function buildPostLossAndDoOrDieSection(state, formatChampShort) {
   if (loserSide) {
     const loserBrief = loserSide === 'BLUE' ? blueBrief : redBrief;
     const winnerSide = loserSide === 'BLUE' ? 'RED' : 'BLUE';
-    const loserTeam = loserSide === 'BLUE' ? state.blueTeam : state.redTeam;
-    const winnerTeam = winnerSide === 'BLUE' ? state.blueTeam : state.redTeam;
+    const sameTag = sameTeamTag(state.blueTeam.team_tag, state.redTeam.team_tag);
+    const sideLabel = (side) => {
+      const tag = side === 'BLUE' ? state.blueTeam.team_tag : state.redTeam.team_tag;
+      return sameTag ? `本局${side === 'BLUE' ? '蓝' : '红'}方 ${tag}` : tag;
+    };
+    const loserTag = sideLabel(loserSide);
+    const winnerTag = sideLabel(winnerSide);
 
     const fmtLineup = (lineup) => (lineup || [])
       .map((item) => `${item.roleLabel || ROLE_LABELS_CN[item.role] || item.role}${item.ign ? ` ${item.ign}` : ''}（${item.champName || formatChampShort(item.champId)}）`)
@@ -28,7 +33,7 @@ function buildPostLossAndDoOrDieSection(state, formatChampShort) {
 
     const mvp = loserBrief.lastGameMvp;
     const mvpText = mvp
-      ? `**[${mvp.teamTag || winnerTeam.team_tag}] ${mvp.ign ? `${mvp.ign} · ` : ''}${mvp.champName || formatChampShort(mvp.champId)}**`
+      ? `**[${sameTag ? winnerTag : mvp.teamTag || winnerTag}] ${mvp.ign ? `${mvp.ign} · ` : ''}${mvp.champName || formatChampShort(mvp.champId)}**`
       : '无明确标注';
     const standouts = loserBrief.enemyStandoutHeroes || [];
     const standoutText = standouts.length
@@ -52,13 +57,13 @@ function buildPostLossAndDoOrDieSection(state, formatChampShort) {
     for (const threat of keyThreats) {
       const label = `${threat.isMvp ? '上局 MVP ' : '上局亮眼英雄 '}【${threat.champName || formatChampShort(threat.champId)}】`;
       if (loserBanSet.has(threat.champId)) {
-        targetAuditNotes.push(`${loserTeam.team_tag} 拒绝头铁，在 Ban 位精准按死了 ${label}`);
+        targetAuditNotes.push(`${loserTag} 拒绝头铁，在 Ban 位精准按死了 ${label}`);
       } else if (loserPickSet.has(threat.champId)) {
-        targetAuditNotes.push(`${loserTeam.team_tag} 果断「以抢代 Ban」将 ${label} 抢入己方阵中`);
+        targetAuditNotes.push(`${loserTag} 果断「以抢代 Ban」将 ${label} 抢入己方阵中`);
       } else if (winnerPickSet.has(threat.champId)) {
-        targetAuditNotes.push(`${winnerTeam.team_tag} 本局再次锁下 ${label}，${loserTeam.team_tag} 选择放给对手并用新阵容正面拆解反制`);
+        targetAuditNotes.push(`${winnerTag} 本局再次锁下 ${label}，${loserTag} 选择放给对手并用新阵容正面拆解反制`);
       } else if (winnerBanSet.has(threat.champId)) {
-        targetAuditNotes.push(`${winnerTeam.team_tag} 主动自 Ban 了 ${label} 防止被反抢针对`);
+        targetAuditNotes.push(`${winnerTag} 主动自 Ban 了 ${label} 防止被反抢针对`);
       }
     }
 
@@ -66,18 +71,18 @@ function buildPostLossAndDoOrDieSection(state, formatChampShort) {
     const newPicks = [...loserPickSet].filter((id) => !prevLoserIds.has(id)).map(formatChampShort);
     const adaptationLine = prevLoserIds.size
       ? (newPicks.length
-          ? `${loserTeam.team_tag} 本局相比上局主动更换了 **${newPicks.length}** 手英雄（新换入：${newPicks.join('、')}），彻底摒弃头铁照抄败阵`
-          : `${loserTeam.team_tag} 保留上局阵容骨架调整分路与细节博弈`)
+          ? `${loserTag} 本局相比上局主动更换了 **${newPicks.length}** 手英雄（新换入：${newPicks.join('、')}），彻底摒弃头铁照抄败阵`
+          : `${loserTag} 保留上局阵容骨架调整分路与细节博弈`)
       : '';
 
     blocks.push(`### 三（附）、 上局赛果复盘与本局「败局变阵 · 防头铁」博弈锚点
 - **当前系列赛局势**：${sc.format}${sc.roundLabel ? ` · ${sc.roundLabel}` : ''} 第 ${sc.currentGame} 局｜大比分：**蓝方 ${state.blueTeam.team_tag} ${sc.scoreBySide?.BLUE ?? 0} : ${sc.scoreBySide?.RED ?? 0} ${state.redTeam.team_tag} 红方**
 - **上局（第 ${loserBrief.lastGame?.gameNumber || sc.currentGame - 1} 局）MVP**：${mvpText}
-- **上局对方（${winnerTeam.team_tag}）完整获胜阵容**：${fmtLineup(loserBrief.enemyLastLineup) || '见前序记录'}
-- **上局败方（${loserTeam.team_tag}）完整失利阵容**：${fmtLineup(loserBrief.ownLastLineup) || '见前序记录'}
+- **上局对方（${winnerTag}）完整获胜阵容**：${fmtLineup(loserBrief.enemyLastLineup) || '见前序记录'}
+- **上局败方（${loserTag}）完整失利阵容**：${fmtLineup(loserBrief.ownLastLineup) || '见前序记录'}
 - **上局发挥亮眼英雄**：${standoutText}${loserBrief.reviewNote ? `\n- **上局复盘关键点**：${loserBrief.reviewNote}` : ''}
 - **本局真实防头铁与变阵对账**（正文解说与队内语音必须据此展开，严禁张冠李戴）：
-  ${[...targetAuditNotes, adaptationLine].filter(Boolean).map((line) => `· ${line}；`).join('\n  ') || `· ${loserTeam.team_tag} 围绕上局失利教训重新部署本局禁选重心；`}`);
+  ${[...targetAuditNotes, adaptationLine].filter(Boolean).map((line) => `· ${line}；`).join('\n  ') || `· ${loserTag} 围绕上局失利教训重新部署本局禁选重心；`}`);
   } else if (sc.maxGames > 1) {
     blocks.push(`### 三（附）、 系列赛实时比分背景
 - **当前场次**：${sc.format}${sc.roundLabel ? ` · ${sc.roundLabel}` : ''} 第 ${sc.currentGame} 局｜当前大比分：**蓝方 ${state.blueTeam.team_tag} ${sc.scoreBySide?.BLUE ?? 0} : ${sc.scoreBySide?.RED ?? 0} ${state.redTeam.team_tag} 红方**`);

@@ -413,6 +413,7 @@ export function buildPublicSeriesContext(series) {
     winsRequired,
     currentGame: series.currentGame,
     isDecider,
+    currentSides: { BLUE: blueKey, RED: redKey },
     scoreBySide: {
       BLUE: blueScore,
       RED: redScore,
@@ -422,6 +423,10 @@ export function buildPublicSeriesContext(series) {
     sideSelectReason: series.sideSelectReason || (series.currentGame === 1 ? 'COIN_TOSS' : 'LOSER_CHOICE'),
     previousGames: (series.games || []).map((g) => ({
       gameNumber: g.gameNumber,
+      blueKey: g.blueKey,
+      redKey: g.redKey,
+      winnerKey: g.winnerKey,
+      loserKey: g.loserKey,
       blueTag: g.blueTag,
       redTag: g.redTag,
       winningSide: g.winningSide,

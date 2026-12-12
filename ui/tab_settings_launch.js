@@ -81,8 +81,7 @@ export class SettingsTab {
     if (!config?.apiKey) return false;
     const presetId = apiPresetKeyId(preset, config.baseUrl);
     if (!presetId) return this.apiKeyStore?.load(id, config.baseUrl) === config.apiKey;
-    return Boolean(this.apiKeyStore?.isPresetRemembered?.(presetId, config.baseUrl)
-      && this.apiKeyStore?.loadPreset?.(presetId, config.baseUrl) === config.apiKey);
+    return Boolean(this.apiKeyStore?.isPresetRemembered?.(presetId, config.baseUrl, config.apiKey));
   }
 
   abort() {
@@ -629,6 +628,12 @@ export class SettingsTab {
       if (status) status.textContent = message;
       if (checkbox) checkbox.checked = this.isKeyRemembered(id, saved.apiChannels[id], activePresetFor(id));
     };
+    const forgetKeyCopy = (id, baseUrl, presetId, { clear = false, sessionKey = '' } = {}) => {
+      // 编辑和取消记住只处理当前来源；显式清除才同时检查同通道同端点的手动副本。
+      const result = this.apiKeyStore?.forgetForEndpoint(id, baseUrl, { presetId, includeManual: clear }) ?? 'failed';
+      if (presetId && sessionKey) this.apiKeyStore?.setSessionPreset?.(presetId, baseUrl, sessionKey);
+      return result;
+    };
     const resetApiFeedback = (id) => {
       this.pending.get(id)?.abort();
       this.pending.delete(id);
@@ -655,23 +660,15 @@ export class SettingsTab {
           channel.apiKey = '';
           const input = apiKeyInput(id);
           if (input) input.value = '';
-          const forgotten = presetId || !wasRemembered || this.apiKeyStore?.forget(id);
-          keyStatus(id, forgotten
-            ? 'API 地址已变更，旧 Key 不会发往新地址。请重新填写。'
-            : '当前 Key 已清空，但浏览器没能删除旧地址的保存记录。');
-        } else if (field === 'apiKey') {
-          let forgotten = true;
-          if (presetId) {
-            const channelForgotten = this.apiKeyStore?.forget(id);
-            const presetForgotten = this.apiKeyStore?.forgetPreset?.(presetId);
-            forgotten = channelForgotten || presetForgotten;
-            this.apiKeyStore?.setSessionPreset?.(presetId, channel.baseUrl, value);
-          } else if (wasRemembered) {
-            forgotten = this.apiKeyStore?.forget(id);
-          }
-          if (wasRemembered) keyStatus(id, forgotten
-            ? '旧 Key 已从浏览器移除。要保存新 Key，请重新勾选。'
-            : '未能移除旧保存记录。新 Key 只在当前页面有效。');
+          const failed = !presetId && wasRemembered && forgetKeyCopy(id, oldEndpoint, '') === 'failed';
+          keyStatus(id, failed
+            ? '当前 Key 已清空，但浏览器未能删除旧地址的保存记录。'
+            : 'API 地址已变更，旧 Key 不会发往新地址。请重新填写。');
+        } else if (field === 'apiKey' && (presetId || wasRemembered)) {
+          const result = forgetKeyCopy(id, channel.baseUrl, presetId, { sessionKey: value });
+          if (result === 'failed') keyStatus(id, '未能移除旧保存记录。新 Key 只在当前页面有效。');
+          else if (result === 'removed') keyStatus(id, '旧 Key 已从浏览器移除。要保存新 Key，请重新勾选。');
+          else if (wasRemembered) keyStatus(id, '未找到匹配的浏览器副本。要保存新 Key，请重新勾选。');
         }
         if (field !== 'apiKey') persistPreferences();
         validate();
@@ -682,10 +679,9 @@ export class SettingsTab {
       const channel = saved.apiChannels[id];
       const presetId = apiPresetKeyId(activePresetFor(id), channel.baseUrl);
       if (!checkbox.checked) {
-        const channelForgotten = this.apiKeyStore?.forget(id);
-        const presetForgotten = presetId ? this.apiKeyStore?.forgetPreset?.(presetId) : false;
-        if (presetId && channel.apiKey) this.apiKeyStore?.setSessionPreset?.(presetId, channel.baseUrl, channel.apiKey);
-        keyStatus(id, channelForgotten || presetForgotten ? '已移除浏览器副本，当前页面仍可使用。' : '未能移除浏览器副本，请检查浏览器存储权限。');
+        const result = forgetKeyCopy(id, channel.baseUrl, presetId, { sessionKey: channel.apiKey });
+        keyStatus(id, result === 'failed' ? '未能移除浏览器副本，请检查浏览器存储权限。'
+          : result === 'removed' ? '已移除浏览器副本，当前页面仍可使用。' : '未找到匹配的浏览器副本，当前页面仍可使用。');
       } else if (!channel.apiKey) {
         keyStatus(id, '请先填写 API Key。');
       } else if (!apiKeyEndpoint(channel.baseUrl)) {
@@ -706,9 +702,9 @@ export class SettingsTab {
       channel.apiKey = '';
       const input = apiKeyInput(id);
       if (input) input.value = '';
-      const channelForgotten = this.apiKeyStore?.forget(id);
-      const presetForgotten = presetId ? this.apiKeyStore?.forgetPreset?.(presetId) : false;
-      keyStatus(id, channelForgotten || presetForgotten ? '已清除当前 Key 和浏览器副本。' : '已清空输入，但无法确认删除浏览器副本。');
+      const result = forgetKeyCopy(id, channel.baseUrl, presetId, { clear: true });
+      keyStatus(id, result === 'failed' ? '已清空输入，但未能删除全部匹配的浏览器副本。'
+        : result === 'removed' ? '已清除当前 Key 和匹配的浏览器副本。' : '已清空输入，未找到匹配的浏览器副本。');
       validate();
     };
     for (const select of root.querySelectorAll('[data-api-preset-select]')) select.onchange = () => {
@@ -738,7 +734,7 @@ export class SettingsTab {
       ch.temperature = Number.isFinite(Number(preset.temperature)) ? Number(preset.temperature) : 0.6;
       const restoredKey = this.apiKeyStore?.loadPreset?.(preset.id, preset.baseUrl) || '';
       ch.apiKey = restoredKey;
-      if (restoredKey && this.apiKeyStore?.isPresetRemembered?.(preset.id, preset.baseUrl)) {
+      if (restoredKey && this.apiKeyStore?.isPresetRemembered?.(preset.id, preset.baseUrl, restoredKey)) {
         this.keyFeedback[id] = `已切换至预设「${preset.name}」并恢复浏览器记住的 Key。`;
       } else {
         this.keyFeedback[id] = restoredKey ? `已切换至预设「${preset.name}」（当前页面会话 Key）。` : `已切换至预设「${preset.name}」（未保存 Key，请按需填写）。`;
@@ -796,18 +792,20 @@ export class SettingsTab {
       const nameInput = root.querySelector(`[data-api-preset-name="${id}"]`);
       const rawName = String(nameInput?.value || '').trim();
       const wantRemember = Boolean(root.querySelector(`[data-remember-api-key="${id}"]`)?.checked || this.isKeyRemembered(id, ch, preset));
+      const previousUrl = preset.baseUrl;
       preset.name = (rawName || preset.name).slice(0, 48);
       preset.baseUrl = ch.baseUrl.trim();
       preset.model = String(ch.model || 'gpt-4o-mini').trim() || 'gpt-4o-mini';
       preset.temperature = Math.max(0, Math.min(2, Number(ch.temperature ?? 0.6)));
+      let warning = '';
       if (ch.apiKey && wantRemember && apiKeyEndpoint(preset.baseUrl)) {
-        this.apiKeyStore?.rememberPreset?.(preset.id, preset.baseUrl, ch.apiKey);
+        if (!this.apiKeyStore?.rememberPreset?.(preset.id, preset.baseUrl, ch.apiKey)) warning = '浏览器未能保存 Key。';
       } else {
-        this.apiKeyStore?.forgetPreset?.(preset.id);
+        if (forgetKeyCopy(id, previousUrl, preset.id) === 'failed') warning = '未能移除预设的旧 Key 副本。';
         if (ch.apiKey) this.apiKeyStore?.setSessionPreset?.(preset.id, preset.baseUrl, ch.apiKey);
       }
       persistPreferences?.();
-      notify?.(`已更新 API 预设「${preset.name}」。`);
+      notify?.(`已更新 API 预设「${preset.name}」。${warning}`);
       refresh?.();
     };
     for (const button of root.querySelectorAll('[data-api-preset-delete]')) button.onclick = () => {
@@ -826,9 +824,9 @@ export class SettingsTab {
         delete this.keyFeedback[channelId];
         resetApiFeedback(channelId);
       }
-      this.apiKeyStore?.forgetPreset?.(presetId);
+      const result = forgetKeyCopy(id, removed.baseUrl, presetId);
       persistPreferences?.();
-      notify?.(`已删除 API 预设「${removed.name}」。`);
+      notify?.(`已删除 API 预设「${removed.name}」。${result === 'failed' ? '未能移除预设的 Key 副本。' : ''}`);
       refresh?.();
     };
     for (const button of root.querySelectorAll('[data-api-action]')) button.onclick = async () => {
@@ -891,7 +889,7 @@ export class SettingsTab {
         });
         persist();
         refresh();
-        notify?.(`已创建自定义主角并默认开启生涯模式：${res.summary}（时间轴单向前进，${saved.currentDate} 前真实历史积分与赛果已锁定）`);
+        notify?.(`已创建自定义主角并默认开启生涯模式：${res.summary}（时间轴单向前进，${saved.currentDate} 前真实历史积分与赛果已锁定）${res.warning}`);
       } catch (err) {
         notify?.(err.message);
       }
@@ -907,7 +905,7 @@ export class SettingsTab {
       if (res.removed) {
         persist();
         refresh();
-        notify?.('已彻底移除自定义主角（含首发/替补与已入座阵容）。');
+        notify?.(`已移除自定义主角（含首发/替补与已入座阵容）。${res.warning}`);
       }
     });
     launchButton.onclick = () => { if (validate()) launch(); };

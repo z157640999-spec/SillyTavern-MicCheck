@@ -6,7 +6,7 @@
  * 3. 本地高策略兜底棋手（供未填 Key 时离线体验测试或网络超时救急）
  */
 
-import { ROLES, ROLE_LABELS_CN, getCurrentTurn, getOtherSide, getTeamForSide, getPublicDraftPicks, isChampionSelectable, resolveSeriesTacticalBrief } from './bp_board_state.js';
+import { ROLES, ROLE_LABELS_CN, getCurrentTurn, getOtherSide, getTeamForSide, getPublicDraftPicks, isChampionSelectable, resolveSeriesTacticalBrief, sameTeamTag } from './bp_board_state.js';
 import { swapBenchWithStarter } from './roster_manager.js';
 import { formatWorldbookForThinkingMode, getStageSignatures } from './stage_team_profile.js';
 
@@ -163,6 +163,9 @@ export async function testOnlineConnection(apiConfig, { signal } = {}) {
 /**
  * 调用线上大模型获取原始回复文本
  */
+// 截断属于无效答复，留给各调用方的解析重试或本地兜底处理，不当作请求失败。
+const TRUNCATED_REPLY = Symbol('truncated reply');
+
 async function callOnlineLLM(apiConfig, systemPrompt, userPrompt, signal) {
   signal.throwIfAborted();
   const cfg = apiConfig && typeof apiConfig === 'object' ? apiConfig : {};
@@ -210,7 +213,9 @@ async function callOnlineLLM(apiConfig, systemPrompt, userPrompt, signal) {
 
   const json = await resp.json();
   signal.throwIfAborted();
-  const content = json?.choices?.[0]?.message?.content;
+  const choice = json?.choices?.[0];
+  if (choice?.finish_reason === 'length') return TRUNCATED_REPLY;
+  const content = choice?.message?.content;
   if (Array.isArray(content)) {
     return content
       .filter((part) => part && part.type !== 'thinking' && part.type !== 'reasoning' && typeof part.text === 'string')
@@ -225,9 +230,21 @@ async function callOnlineLLM(apiConfig, systemPrompt, userPrompt, signal) {
  * 并抵抗模型在正文中引用修改后世界书的花括号 `{...}` 造成的首尾错切）
  */
 export function extractJsonObject(rawText) {
-  const withoutThink = String(rawText || '')
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/^[\s\S]*?<\/think>/i, '');
+  if (rawText === TRUNCATED_REPLY) throw new Error('模型回复已被长度限制截断');
+  const text = String(rawText || '');
+  // 兼容省略起始标签的端点；只从最后一个闭合标签之后读取正式答案。
+  let thinkDepth = 0;
+  let answerStart = 0;
+  for (const tag of text.matchAll(/<(\/?)think\s*>/gi)) {
+    if (tag[1]) {
+      thinkDepth = Math.max(0, thinkDepth - 1);
+      answerStart = tag.index + tag[0].length;
+    } else {
+      thinkDepth++;
+    }
+  }
+  if (thinkDepth) throw new Error('模型思考块未闭合，缺少最终答案');
+  const withoutThink = text.slice(answerStart);
 
   const fencedMatch = /```(?:json)?\s*([\s\S]*?)```/gi;
   let m;
@@ -430,6 +447,13 @@ export async function requestAICoachMove(state, actingSide, apiConfig, { signal 
   return withOpponentDeadline(signal, (requestSignal) => requestMove(state, actingSide, apiConfig, requestSignal), deadlineMs);
 }
 
+function formatGameReview(game, ownKey) {
+  const sameTag = sameTeamTag(game.blueTag, game.redTag);
+  const label = (tag, key) => sameTag && ownKey && key ? `${tag}（${key === ownKey ? '我方' : '敌方'}）` : tag;
+  const picks = (ids) => ids?.length ? `(${ids.join('/')})` : '';
+  return `蓝方 ${label(game.blueTag, game.blueKey)}${picks(game.bluePicks)} vs 红方 ${label(game.redTag, game.redKey)}${picks(game.redPicks)} → ${label(game.winnerTag, game.winnerKey)} 胜`;
+}
+
 async function requestMove(state, actingSide, apiConfig, signal) {
   const turn = getCurrentTurn(state);
   if (!turn || turn.side !== actingSide) throw new Error('当前不是该方回合');
@@ -551,7 +575,7 @@ async function requestMove(state, actingSide, apiConfig, signal) {
       ? `${sc.sideSelectorSide === actingSide ? '我方' : '敌方'}(${sc.sideSelectorTag})通过「${sc.sideSelectReason === 'COIN_TOSS' ? '赛前抛硬币' : '上局败者选边权'}」主动选择了【${sc.sideSelectorSide === 'BLUE' ? '蓝色方' : '红色方'}】`
       : '常规红蓝落位';
     const prevGamesText = sc.previousGames?.length
-      ? sc.previousGames.map((g) => `  · 第${g.gameNumber}局：蓝方 ${g.blueTag}${g.bluePicks?.length ? `(${g.bluePicks.join('/')})` : ''} vs 红方 ${g.redTag}${g.redPicks?.length ? `(${g.redPicks.join('/')})` : ''} → ${g.winnerTag} 胜`).join('\n')
+      ? sc.previousGames.map((g) => `  · 第${g.gameNumber}局：${formatGameReview(g, sc.currentSides?.[actingSide])}`).join('\n')
       : '';
     seriesBlock = `- 系列赛制：${sc.format}${sc.roundLabel ? ` · ${sc.roundLabel}` : ''}｜当前第 ${sc.currentGame} 局｜大比分：**我方 ${aiTeam.team_tag} ${myScore} : ${enemyScore} ${userTeam.team_tag} 敌方**（${pressure}）
 - 双方选边事实：${sideOrigin}；本局我方在【${actingSide === 'BLUE' ? '蓝色方' : '红色方'}】，敌方在【${otherSide === 'BLUE' ? '蓝色方' : '红色方'}】${prevGamesText ? `\n- 前序小局回顾：\n${prevGamesText}` : ''}`;
@@ -883,7 +907,7 @@ export async function requestAICoachSideChoice({ stagePool, ownTeam, opponentTea
   const deadlineMs = resolveThinkingDeadlineMs(thinkingMode);
   const userPrompt = `【赛事与版本】${stage.stage_name || ''} | Patch ${stage.patch || ''} | ${series?.format || 'BO3'} 第 ${series?.currentGame || 1} 局
 【当前总比分】${series?.teams?.A?.team_tag || 'A'} ${series?.score?.A ?? 0} : ${series?.score?.B ?? 0} ${series?.teams?.B?.team_tag || 'B'}
-${lastGame ? `【上一局复盘】蓝方 ${lastGame.blueTag}${lastGame.bluePicks?.length ? `(${lastGame.bluePicks.join('/')})` : ''} vs 红方 ${lastGame.redTag}${lastGame.redPicks?.length ? `(${lastGame.redPicks.join('/')})` : ''} -> ${lastGame.winnerTag} 胜${lastMvpInfo}${lastStandoutInfo}` : '【选边来源】赛前抛硬币获胜'}
+${lastGame ? `【上一局复盘】${formatGameReview(lastGame, series.sideSelector)}${lastMvpInfo}${lastStandoutInfo}` : '【选边来源】赛前抛硬币获胜'}
 【我方世界书与阵容】${ownTeam?.team_name || ''}（主教练：${ownTeam?.coach_name || ''}）
 ${formatWorldbookForThinkingMode(stagePool, ownTeam?.worldbook_entry || '', thinkingMode)}
 - 五人：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${ownTeam?.players?.[r]?.ign || r}(OVR ${ownTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}
@@ -1012,7 +1036,7 @@ export async function requestAICoachPostLossDecision({
     : '';
   const userPrompt = `【赛事与比分】${stage.stage_name || ''} | Patch ${stage.patch || ''} | ${series?.format || 'BO3'} 第 ${series?.currentGame || 2} 局
 - 总比分：${series?.teams?.A?.team_tag || 'A'} ${series?.score?.A ?? 0} : ${series?.score?.B ?? 0} ${series?.teams?.B?.team_tag || 'B'}
-${lastGame ? `- 上一局回顾：蓝方 ${lastGame.blueTag}${lastGame.bluePicks?.length ? `(${lastGame.bluePicks.join('/')})` : ''} vs 红方 ${lastGame.redTag}${lastGame.redPicks?.length ? `(${lastGame.redPicks.join('/')})` : ''} → ${lastGame.winnerTag} 胜${postLossMvp}${postLossStandout}` : ''}
+${lastGame ? `- 上一局回顾：${formatGameReview(lastGame, series.sideSelector)}${postLossMvp}${postLossStandout}` : ''}
 【我方世界书与当前首发】${ownTeam?.team_name || ''}
 ${formatWorldbookForThinkingMode(stagePool, ownTeam?.worldbook_entry || '', thinkingMode)}
 - 当前首发：${ROLES.map((r) => `${ROLE_LABELS_CN[r]} ${ownTeam?.players?.[r]?.ign || r}(OVR ${ownTeam?.players?.[r]?.ovr ?? 85})`).join(' / ')}

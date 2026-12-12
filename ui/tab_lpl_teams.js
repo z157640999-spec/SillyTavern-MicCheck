@@ -303,10 +303,10 @@ export class TeamsTab {
       const target = current.bench[idx];
       if (!target) return;
       if (target.isCustomProtagonist && !this.editSide) {
-        removeCustomProtagonist({ saved, presets: seasonPresets });
+        const { warning } = removeCustomProtagonist({ saved, presets: seasonPresets });
         persist();
         refresh();
-        notify(`已将自定义主角 ${target.ign} 移出替补席并同步清理主角档案。`);
+        notify(`已将自定义主角 ${target.ign} 移出替补席并同步清理主角档案。${warning}`);
         return;
       }
       const removed = current.bench.splice(idx, 1)[0];
@@ -339,13 +339,13 @@ export class TeamsTab {
           || teamHasProtagonist(saved.teamOverrides?.[id])
         ),
       );
-      if (ownsProtagonist) removeCustomProtagonist({ saved, presets: seasonPresets });
+      const warning = ownsProtagonist ? removeCustomProtagonist({ saved, presets: seasonPresets }).warning : '';
       delete saved.teamOverrides[id];
       if (fallback) {
         for (const key of ['blueTeam', 'redTeam']) if (saved[key]?.preset_id === id) saved[key] = clone(fallback);
       }
       persist(); refresh();
-      notify(`已恢复 ${fallback?.team_tag || id} 为默认阵容${ownsProtagonist ? '（已同步移除关联的自定义主角）' : ''}。`);
+      notify(`已恢复 ${fallback?.team_tag || id} 为默认阵容${ownsProtagonist ? '（已同步移除关联的自定义主角）' : ''}。${warning}`);
     };
 
     const form = root.querySelector('[data-team-form]');
@@ -399,20 +399,20 @@ export class TeamsTab {
         setTeam(this.editSide, edited);
         notify(`已保存${sideLabel}自定义阵容：${edited.team_name}`);
       } else {
-        if (teamHasProtagonist(base) && !teamHasProtagonist(edited)) {
-          removeCustomProtagonist({ saved, presets: seasonPresets });
-        }
         const canonical = presets.find((p) => p.preset_id === id);
         const original = { ...canonical, ...edited, preset_id: id };
-        saved.teamOverrides[id] = clone(original);
+        // 让清理逻辑处理刚提交的世界书，避免用表单中的旧词条覆盖清理结果。
+        saved.teamOverrides[id] = original;
+        const warning = teamHasProtagonist(base) && !teamHasProtagonist(edited)
+          ? removeCustomProtagonist({ saved, presets: seasonPresets }).warning : '';
         syncSeatedTeams(saved, new Map([[id, original]]));
         if (event.submitter?.value === 'BLUE' || event.submitter?.value === 'RED') {
-          setTeam(event.submitter.value, original);
-          notify(`已将 ${original.team_tag} 设为本局${event.submitter.value === 'BLUE' ? '蓝方' : '红方'}。`);
+          setTeam(event.submitter.value, clone(original));
+          notify(`已将 ${original.team_tag} 设为本局${event.submitter.value === 'BLUE' ? '蓝方' : '红方'}。${warning}`);
           return;
         }
         persist(); refresh();
-        notify(`已保存 ${original.team_tag} 的本地覆写档案。`);
+        notify(`已保存 ${original.team_tag} 的本地覆写档案。${warning}`);
       }
     };
   }

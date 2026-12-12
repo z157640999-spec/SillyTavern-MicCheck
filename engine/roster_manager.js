@@ -104,14 +104,15 @@ export function calibrateTimelineOnDateChange(saved, nextDate) {
   const nextWindowLabel = lock.nextWindowLabel || '下一转会期';
   const hadCareerMode = Boolean(saved.careerMode?.enabled);
   saved.teamOverrides = {};
-  saved.customProtagonist = null;
+  // 脱离预设的自定义入座阵容不会在切日时跟随历史阵容刷新。
+  const warning = saved.customProtagonist ? removeCustomProtagonist({ saved }).warning : '';
   saved.timelineLock = null;
   if (hadCareerMode) saved.careerMode = null;
   return {
     calibrated: true,
     resetAtDate,
     nextWindowLabel,
-    message: `⏳ 已到达下一转会期（${nextWindowLabel} · ${resetAtDate}），时间线自动修复校准：转会锁定、战队世界书${hadCareerMode ? '、生涯模式' : ''}与自定义主角已全部重置为真实历史状态。`,
+    message: `⏳ 已到达下一转会期（${nextWindowLabel} · ${resetAtDate}），时间线自动修复校准：转会锁定、战队世界书${hadCareerMode ? '、生涯模式' : ''}与自定义主角已全部重置为真实历史状态。${warning}`,
   };
 }
 
@@ -561,6 +562,11 @@ export function validateCareerDateAdvance({
   return { ok: true };
 }
 
+// v4.3.4 的旧档没有记录自动段原文；只用创建时的字段还原，不按昵称猜测正文范围。
+function protagonistWorldbookNote({ joinedAtDate, ign, role, ovr, residency, bio, resetAtDate, teamTag }) {
+  return `【自定义主角 · ${joinedAtDate} 替补加盟（锁定至 ${resetAtDate || '赛季末'}）】${ign}（${ROLE_LABELS_CN[role]} · OVR ${ovr} · ${residency}）以替补身份加入 ${teamTag}，可与队内同位置首发随时互换${bio ? `；人设与打法：${bio}` : ''}。`;
+}
+
 export function createCustomProtagonist({
   presets,
   saved,
@@ -586,9 +592,7 @@ export function createCustomProtagonist({
   if (!baseTeam) throw new Error('未找到目标战队档案');
 
   // 若之前已创建过旧自定义主角，先从原队首发与替补中彻底清理并还原被顶替的原首发
-  if (saved.customProtagonist?.teamPresetId) {
-    removeCustomProtagonist({ saved, presets });
-  }
+  const warning = saved.customProtagonist?.teamPresetId ? removeCustomProtagonist({ saved, presets }).warning : '';
 
   const nextTransferWin = getNextTransferWindowAfter(currentDate);
   const resetAtDate = nextTransferWin?.start || null;
@@ -605,7 +609,8 @@ export function createCustomProtagonist({
     bio: String(bio || '').trim(),
   }, role, cleanIgn, baseTeam.region);
 
-  const note = `【自定义主角 · ${currentDate} 替补加盟（锁定至 ${resetAtDate || '赛季末'}）】${cleanIgn}（${ROLE_LABELS_CN[role]} · OVR ${protagonist.ovr} · ${effResidency}）以替补身份加入 ${baseTeam.team_tag}，可与队内同位置首发随时互换${protagonist.bio ? `；人设与打法：${protagonist.bio}` : ''}。`;
+  const note = protagonistWorldbookNote({ ...protagonist, resetAtDate, teamTag: baseTeam.team_tag });
+  const worldbookNote = { text: note, presetIds: [] };
   const targets = collectSeasonTargets(presets, baseTeam, stage, timelineStages, true);
   const updatedById = new Map();
 
@@ -614,7 +619,12 @@ export function createCustomProtagonist({
     const next = resolveEffectiveTeam(preset, saved.teamOverrides);
     next.bench = (next.bench || []).filter((p) => !p.isCustomProtagonist);
     next.bench.unshift(clone(protagonist));
-    next.worldbook_entry = appendLockedWorldbookNote(next.worldbook_entry, note);
+    // 已有同文时不追加，也不把用户原有的段落归为自动生成。
+    const original = String(next.worldbook_entry || '');
+    if (!original.includes(note)) {
+      next.worldbook_entry = original ? `${original}\n${note}` : note;
+      worldbookNote.presetIds.push(preset.preset_id);
+    }
     saved.teamOverrides[preset.preset_id] = next;
     updatedById.set(preset.preset_id, next);
   }
@@ -627,6 +637,7 @@ export function createCustomProtagonist({
     teamPresetId: baseTeam.preset_id,
     teamTag: baseTeam.team_tag,
     teamName: baseTeam.team_name,
+    worldbookNote,
     resetAtDate,
     nextWindowLabel,
     affectedPresetIds: [...updatedById.keys()],
@@ -652,7 +663,7 @@ export function createCustomProtagonist({
     ...(Array.isArray(saved.rosterLedger) ? saved.rosterLedger : []),
   ].slice(0, 30);
 
-  return { ok: true, protagonist: saved.customProtagonist, careerMode: saved.careerMode, timelineLock, summary, affectedPresetIds: [...updatedById.keys()] };
+  return { ok: true, protagonist: saved.customProtagonist, careerMode: saved.careerMode, timelineLock, summary, warning, affectedPresetIds: [...updatedById.keys()] };
 }
 
 /**
@@ -662,9 +673,37 @@ export function removeCustomProtagonist({ saved, presets = [], clearCareerMode =
   if (!saved || typeof saved !== 'object') return { removed: false };
   const cp = saved.customProtagonist;
   const presetById = new Map((presets || []).map((p) => [p.preset_id, p]));
-  const stripFromTeam = (team, basePreset = null) => {
+  const affected = Array.isArray(cp?.affectedPresetIds) ? cp.affectedPresetIds : [];
+  const owners = new Set(Array.isArray(cp?.worldbookNote?.presetIds)
+    ? cp.worldbookNote.presetIds : [cp?.teamPresetId, ...affected]);
+  const note = cp?.worldbookNote?.text ?? (cp?.joinedAtDate && cp.ign ? protagonistWorldbookNote(cp) : '');
+  let warning = '';
+  const stripNote = (team, pid) => {
+    const text = team.worldbook_entry;
+    if (!cp || typeof text !== 'string' || !text.includes('【自定义主角 · ')) return false;
+    // 自定义入座副本可能已脱离预设，此时还要确认它确实带有这个主角。
+    if (pid && !owners.has(pid)) return false;
+    if (!pid) {
+      const players = [...Object.values(team.players || {}), ...(team.bench || [])];
+      if (!owners.size || !players.some((p) => p?.isCustomProtagonist && p.ign === cp.ign && p.joinedAtDate === cp.joinedAtDate)) return false;
+    }
+    const start = typeof note === 'string' && note.startsWith('【自定义主角 · ') ? text.indexOf(note) : -1;
+    const end = start + note.length;
+    // 只接受唯一的完整段落（包括多行简介），不删除改写过的词条或正文中的引用。
+    if (start < 0 || text.lastIndexOf(note) !== start || (start > 0 && text[start - 1] !== '\n')
+      || (end !== text.length && !/^\r?\n/.test(text.slice(end)))) {
+      warning = ' 有主角词条无法确认归属，已保留原文，请手动检查战队世界书。';
+      return false;
+    }
+    team.worldbook_entry = start
+      ? text.slice(0, start).replace(/\r?\n$/, '') + text.slice(end)
+      : text.slice(end).replace(/^\r?\n/, '');
+    return true;
+  };
+  const stripFromTeam = (team, pid) => {
     if (!team || typeof team !== 'object') return false;
-    let changed = false;
+    const basePreset = presetById.get(pid);
+    let changed = stripNote(team, pid);
     const origBenchLen = (team.bench || []).length;
     team.bench = (team.bench || []).filter((p) => !p?.isCustomProtagonist);
     if (team.bench.length !== origBenchLen) changed = true;
@@ -684,25 +723,15 @@ export function removeCustomProtagonist({ saved, presets = [], clearCareerMode =
     return changed;
   };
 
-  const targetIds = new Set([
-    ...(cp?.affectedPresetIds || []),
-    ...(cp?.teamPresetId ? [cp.teamPresetId] : []),
-    ...Object.keys(saved.teamOverrides || {}),
-  ]);
-  const updatedById = new Map();
-  for (const pid of targetIds) {
-    const ov = saved.teamOverrides?.[pid];
-    if (!ov) continue;
-    if (stripFromTeam(ov, presetById.get(pid))) {
-      updatedById.set(pid, ov);
-    }
+  const affectedPresetIds = [];
+  for (const [pid, team] of Object.entries(saved.teamOverrides || {})) {
+    if (stripFromTeam(team, pid)) affectedPresetIds.push(pid);
   }
-  syncSeatedTeams(saved, updatedById);
-  for (const sideKey of ['blueTeam', 'redTeam']) {
-    const seated = saved[sideKey];
-    if (seated) stripFromTeam(seated, seated.preset_id ? presetById.get(seated.preset_id) : null);
+  // 分别清理副本，避免覆盖入座后单独编辑的战术。
+  for (const seated of [saved.blueTeam, saved.redTeam]) {
+    if (seated) stripFromTeam(seated, seated.preset_id);
   }
   saved.customProtagonist = null;
   if (clearCareerMode) saved.careerMode = null;
-  return { removed: Boolean(cp) || updatedById.size > 0, affectedPresetIds: [...updatedById.keys()] };
+  return { removed: Boolean(cp) || affectedPresetIds.length > 0, affectedPresetIds, warning };
 }

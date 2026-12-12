@@ -556,7 +556,7 @@ function startSynthLoop(track = BP_BGM_TRACKS[0], volume = 0.22) {
 
 // A broken local media file is skipped for the life of this pool. Each attempt
 // walks the pool at most once, and never replaces an imported song with fake audio.
-function playImportedPoolTrack(kind, preferred, volume, overrideUrl = '') {
+function playImportedPoolTrack(kind, preferred, volume, { overrideUrl = '', advance = false } = {}) {
   const library = importedPools;
   const pool = library[kind];
   const isBp = kind === 'bp';
@@ -567,7 +567,8 @@ function playImportedPoolTrack(kind, preferred, volume, overrideUrl = '') {
   const index = pool.findIndex((item) => item.id === preferred?.id && item.url === preferred.url);
   if (index < 0) return null; // stale track object, possibly holding a revoked ObjectURL
   const current = isBp ? state.currentTrack : state.current;
-  if (!overrideUrl && state.active && current?.isImportedPool && (
+  // Only a state sync may keep playing the fallback. Ended/Next must walk the pool.
+  if (!advance && !overrideUrl && state.active && state.audioEl && !state.audioEl.ended && current?.isImportedPool && (
     current === pool[index] || (library.failedUrls.has(preferred.url) && pool.includes(current))
   )) return current;
   stopOther();
@@ -634,7 +635,7 @@ export function startBpBgm({ track = null, trackId = '', customUrl = '', customU
     || (importedPools.bp.length > 0 ? pickUniqueBpBgmTrack() : BP_BGM_TRACKS[0]);
   if (!resolvedTrack) return false;
   const explicitUrl = String(customUrl || customUrls?.[resolvedTrack.id] || '').trim();
-  if (resolvedTrack.isImportedPool) return Boolean(playImportedPoolTrack('bp', resolvedTrack, volume, explicitUrl));
+  if (resolvedTrack.isImportedPool) return Boolean(playImportedPoolTrack('bp', resolvedTrack, volume, { overrideUrl: explicitUrl }));
 
   const uploadedUrl = bgmState.uploadedTrackUrls.get(resolvedTrack.id) || '';
   const defaultFileUrl = resolvedTrack.file ? new URL(`../${resolvedTrack.file}`, import.meta.url).href : '';
@@ -700,7 +701,7 @@ export function playNextBpBgmTrack({ random = false, volume = 0.24, force = true
       const nextIdx = curIdx >= 0 ? (curIdx + 1) % pool.length : 0;
       nextTrack = pool[nextIdx];
     }
-    return playImportedPoolTrack('bp', nextTrack, volume);
+    return playImportedPoolTrack('bp', nextTrack, volume, { advance: true });
   }
 
   const validSet = new Set(Array.isArray(enabledIds) && enabledIds.length ? enabledIds : DEFAULT_ENABLED_BP_BGM);
@@ -929,7 +930,7 @@ export function playNextAnthemTrack({ enabledIds = DEFAULT_ENABLED_ANTHEMS, cust
       ? pool.findIndex((t) => t.id === anthemState.current.id)
       : importedPools.themeCursor;
     const nextIdx = curIdx >= 0 ? (curIdx + 1) % pool.length : 0;
-    return playImportedThemeTrack(pool[nextIdx], { volume, force });
+    return playImportedPoolTrack('theme', pool[nextIdx], volume, { advance: true });
   }
   const validSet = new Set(Array.isArray(enabledIds) ? enabledIds : DEFAULT_ENABLED_ANTHEMS);
   const pool = WORLDS_ANTHEMS.filter((a) => validSet.has(a.id));

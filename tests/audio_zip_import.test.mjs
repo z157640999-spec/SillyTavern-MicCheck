@@ -398,6 +398,60 @@ test('歌单池自动轮播（ended 切下一首）与手动切歌，以及 NotA
   stopAnthem();
 });
 
+function mockPlayback(t) {
+  const prevAudio = globalThis.Audio, players = [];
+  globalThis.Audio = class extends EventTarget {
+    constructor(src) { super(); this.src = src; players.push(this); }
+    play() { this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+    emit(type) { this.dispatchEvent(new Event(type)); }
+  };
+  setGlobalSoundEnabled(true);
+  t.after(() => { dispose(); globalThis.Audio = prevAudio; });
+  return players;
+}
+
+test('BO3 进入 BP 后收起不重播，恢复时只有一个播放器并遵守静音', async t => {
+  const players = mockPlayback(t), previous = globalThis.document;
+  globalThis.document = { createElement: () => ({}) };
+  const pure = new PureBPStage({ championsDict, timelineStages, worldbookPresets, mountRoot: {} });
+  t.after(() => { pure.close(); if (previous === undefined) delete globalThis.document; else globalThis.document = previous; });
+  const classes = new Set();
+  pure.overlayEl = { classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+    querySelector: () => null, querySelectorAll: () => [], insertAdjacentHTML() {} };
+  pure.start({ blueTeam: worldbookPresets[0], redTeam: worldbookPresets[1], controllers: { BLUE: 'HUMAN', RED: 'HUMAN' },
+    soundEnabled: true, bgmEnabled: true, pace: 0 }, timelineStages[0], { format: 'BO3' });
+  pure.runSeriesCoinToss(() => 0); pure.confirmSeriesSide('BLUE');
+  const active = () => players.filter(p => !p.paused).length;
+  assert.equal(active(), 1);
+  const count = players.length;
+  pure.hide(); await Promise.resolve();
+  assert.equal(players.length, count); assert.equal(active(), 0); assert.equal(getAudioPlaybackState().bp.status, 'stopped');
+  pure.resume(); await Promise.resolve(); assert.equal(active(), 1); assert.equal(players.length, count + 1);
+  pure.hide(); pure.settings.bgmEnabled = false; pure.resume(); await Promise.resolve(); assert.equal(active(), 0);
+});
+
+for (const kind of ['bp', 'anthem']) test(`${kind} 多轮跳过坏歌、单曲循环和全坏停止`, async t => {
+  const players = mockPlayback(t), current = () => players.at(-1);
+  const next = kind === 'bp' ? playNextBpBgmTrack : playNextAnthemTrack;
+  const files = kind === 'bp' ? BP_FILES_10 : THEME_FILES_16;
+  const zip = buildTestZip(files.slice(0, 3).map(name => ({ name, data: 'audio' })));
+  await importAudioZipArchive(zip); next();
+  const a = current(); a.emit('ended'); const broken = current(); broken.emit('error'); const b = current();
+  assert.notEqual(b.src, a.src); assert.notEqual(b.src, broken.src);
+  b.emit('ended'); assert.equal(current().src, a.src);
+  current().emit('ended'); assert.equal(current().src, b.src);
+  next(); assert.equal(current().src, a.src); next(); assert.equal(current().src, b.src);
+  current().emit('error'); assert.equal(current().src, a.src); assert.equal(current().loop, true);
+  current().emit('error'); await Promise.resolve();
+  assert.equal(getAudioPlaybackState()[kind].status, 'failed'); assert.equal(next(), null);
+  assert.ok(players.every(p => p.paused));
+  await importAudioZipArchive(zip); next();
+  const fresh = current(); a.emit('ended'); broken.emit('error'); assert.equal(current(), fresh);
+  clearImportedAudioPools(); fresh.emit('ended'); await Promise.resolve();
+  assert.equal(getAudioPlaybackState()[kind].status, 'stopped');
+});
+
 test('导入事务：损坏包不替换旧库，后选 ZIP 胜出，清空取消未完成的导入', async (t) => {
   const origCreate = URL.createObjectURL;
   const origRevoke = URL.revokeObjectURL;

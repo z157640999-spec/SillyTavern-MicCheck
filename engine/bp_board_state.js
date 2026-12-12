@@ -18,6 +18,11 @@ function normTag(tag) {
   return String(tag || '').trim().toLowerCase();
 }
 
+export function sameTeamTag(a, b) {
+  const tag = normTag(a);
+  return tag !== '' && tag === normTag(b);
+}
+
 function resolveChampEntry(token, stagePool) {
   if (!token) return null;
   const byId = stagePool?.byId || {};
@@ -76,6 +81,31 @@ function normalizeGameLineup(lineup, fallbackPicks, team, stagePool) {
   return [];
 }
 
+// 换边后颜色会变；旧上下文没有 A/B 键时，只有两局的简称能一一对应才认领阵容。
+function resolveLastGameIdentity(state, side, game) {
+  const keys = state.seriesContext.currentSides;
+  const ownKey = keys?.[side];
+  const enemyKey = keys?.[getOtherSide(side)];
+  const keyed = ['A', 'B'].includes(ownKey) && ['A', 'B'].includes(enemyKey)
+    && ownKey !== enemyKey && Boolean(game.blueKey && game.redKey);
+  const own = keyed ? ownKey : normTag(getTeamForSide(state, side)?.team_tag);
+  const enemy = keyed ? enemyKey : normTag(getTeamForSide(state, getOtherSide(side))?.team_tag);
+  const blue = keyed ? game.blueKey : normTag(game.blueTag);
+  const red = keyed ? game.redKey : normTag(game.redTag);
+  if (!own || !enemy || own === enemy) return null;
+  const ownWasBlue = own === blue && enemy === red;
+  if (!ownWasBlue && !(own === red && enemy === blue)) return null;
+
+  const winner = keyed ? game.winnerKey : normTag(game.winnerTag);
+  const loser = keyed ? game.loserKey : normTag(game.loserTag);
+  const winningSide = String(game.winningSide || '').toUpperCase();
+  let ownWon = null;
+  if (winner === own || winner === enemy) ownWon = winner === own;
+  else if (loser === own || loser === enemy) ownWon = loser === enemy;
+  else if (SIDES.includes(winningSide)) ownWon = (winningSide === 'BLUE') === ownWasBlue;
+  return { ownWasBlue, ownWon };
+}
+
 /**
  * 提炼当前小局面向指定阵营（BLUE / RED）的【败局复盘·防头铁变阵】与【生死局·搏至无憾】结构化战术简报
  */
@@ -127,7 +157,8 @@ export function resolveSeriesTacticalBrief(state, actingSide = 'BLUE') {
 
   const prevGames = Array.isArray(sc.previousGames) ? sc.previousGames : [];
   const rawLast = prevGames.length ? prevGames[prevGames.length - 1] : (sc.lastGame || null);
-  if (!rawLast) {
+  const identity = rawLast && resolveLastGameIdentity(state, side, rawLast);
+  if (!identity) {
     return {
       hasSeries: true,
       myScore,
@@ -150,9 +181,9 @@ export function resolveSeriesTacticalBrief(state, actingSide = 'BLUE') {
     };
   }
 
-  const lastBlueMatchesOwn = normTag(rawLast.blueTag) === normTag(ownTag);
-  const lastRedMatchesOwn = normTag(rawLast.redTag) === normTag(ownTag);
-  const ownWasBlue = lastBlueMatchesOwn || (!lastRedMatchesOwn && side === 'BLUE');
+  const { ownWasBlue, ownWon } = identity;
+  const isComingOffLoss = ownWon === false;
+  const isComingOffWin = ownWon === true;
 
   const blueTeamForLast = ownWasBlue ? ownTeam : enemyTeam;
   const redTeamForLast = ownWasBlue ? enemyTeam : ownTeam;
@@ -161,21 +192,7 @@ export function resolveSeriesTacticalBrief(state, actingSide = 'BLUE') {
   const ownLastLineup = ownWasBlue ? lastBlueLineup : lastRedLineup;
   const enemyLastLineup = ownWasBlue ? lastRedLineup : lastBlueLineup;
 
-  let isComingOffLoss = false;
-  let isComingOffWin = false;
-  if (rawLast.loserTag && normTag(rawLast.loserTag) === normTag(ownTag)) {
-    isComingOffLoss = true;
-  } else if (rawLast.winnerTag && normTag(rawLast.winnerTag) === normTag(enemyTag)) {
-    isComingOffLoss = true;
-  } else if (rawLast.winnerTag && normTag(rawLast.winnerTag) === normTag(ownTag)) {
-    isComingOffWin = true;
-  } else if (rawLast.winningSide) {
-    const winWasBlue = String(rawLast.winningSide).toUpperCase() === 'BLUE';
-    isComingOffWin = winWasBlue === ownWasBlue;
-    isComingOffLoss = !isComingOffWin;
-  }
-
-  const winningLastLineup = isComingOffLoss ? enemyLastLineup : ownLastLineup;
+  const winningLastLineup = isComingOffLoss ? enemyLastLineup : isComingOffWin ? ownLastLineup : [];
   let lastGameMvp = null;
   if (rawLast.mvp) {
     const resolvedMvp = resolveChampEntry(rawLast.mvp, stagePool);

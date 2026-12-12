@@ -297,13 +297,14 @@ export class PureBPStage extends LoLClientBPApp {
 
   hide() {
     if (!this.overlayEl || this.overlayEl.classList.contains('mc-hidden')) return;
+    this.autoPausedByHide = Boolean(this.director && !this.director.paused && this.board.phase !== 'COMPLETE');
+    // pause() synchronously invokes onUpdate; the music guard must already see a hidden stage.
+    super.close();
     this.#showStageTools(false);
     this.abortSideSelection();
-    stopBpBgm();
     if (this.isFullscreen) this.exitFullscreen();
-    this.autoPausedByHide = Boolean(this.director && !this.director.paused && this.board.phase !== 'COMPLETE');
     this.director?.pause();
-    super.close();
+    stopBpBgm();
   }
 
   resume() {

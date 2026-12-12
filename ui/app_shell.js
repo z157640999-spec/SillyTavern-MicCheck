@@ -8,7 +8,7 @@ import { calibrateTimelineOnDateChange, validateCareerDateAdvance } from '../eng
 import { apiPresetKeyId, copyText, createApiKeyStore, escapeHtml as esc, withoutApiKeys } from './client_util.js';
 import { DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, dispose as disposeSoundEngine, playRandomMatchDayAnthem, setGlobalSoundEnabled, stopAnthem, stopBpBgm, subscribeAudioState } from './bp_sound.js';
 import { renderTeamLogo } from './team_logo.js';
-import { CalendarTab, seriesStartingScore } from './tab_calendar_draw.js';
+import { bracketIssue, CalendarTab, isBracketTarget, seriesStartingScore } from './tab_calendar_draw.js';
 import { isCareerLockedMatch, matchPairKey, resolveScheduledMatch, resultForMatch, scheduledMatchKey, teamTagKey } from '../engine/tournament_draw_scripts.js';
 import { TeamsTab } from './tab_lpl_teams.js';
 import { CONTROLLER_LABELS, SettingsTab, launchIssues } from './tab_settings_launch.js';
@@ -143,6 +143,7 @@ export class AppShell {
     this.tab = options.startSessionOpponent ? 'settings' : 'calendar';
     this.notice = options.startSessionOpponent && !this.bridgeAvailable ? '本机回合桥未启用；可改用本地模拟棋手。' : '';
     this.preMatch = null;
+    this.pendingCalendarLaunch = null;
     this.resetSeries = new WeakSet();
     this.tabs = {
       calendar: new CalendarTab({ timelineStages, worldbookPresets, lplSchedule: options.lplSchedule, history: options.tournamentHistory }),
@@ -292,6 +293,7 @@ export class AppShell {
     Object.assign(this.config, nextConfig);
     this.tabs.calendar = nextTab;
     this.preMatch = null;
+    this.pendingCalendarLaunch = null;
     this.inspectedCareerDate = null;
     this.practiceSeries = null;
     if (this.pure.series?.matchId) {
@@ -304,7 +306,7 @@ export class AppShell {
     return true;
   }
 
-  get saveWarning() { return Object.values(this.saveWarnings).filter(Boolean).join(' '); }
+  get saveWarning() { return [this.tabs.calendar.bracketError, ...Object.values(this.saveWarnings)].filter(Boolean).join(' '); }
 
   persist({ preferencesOnly = false } = {}) {
     if (!preferencesOnly) this.reconcileCalendar();
@@ -476,6 +478,7 @@ export class AppShell {
     this.config.blueTeam = clone(this.config.teamOverrides[b.preset_id] ?? b);
     this.config.redTeam = clone(this.config.teamOverrides[r.preset_id] ?? r);
     const pair = { blue: b.team_tag, red: r.team_tag };
+    this.pendingCalendarLaunch = null;
     this.practiceSeries = ['BO1', 'BO3', 'BO5'].includes(seriesOptions?.format) ? {
       date: this.selection.currentDate, pair: matchPairKey(pair), options: {
         format: seriesOptions.format, roundLabel: seriesOptions.roundLabel || '',
@@ -522,6 +525,8 @@ export class AppShell {
     this.config.stageId = stage.id;
     this.config.blueTeam = clone(this.config.teamOverrides[b.preset_id] ?? b);
     this.config.redTeam = clone(this.config.teamOverrides[r.preset_id] ?? r);
+    this.pendingCalendarLaunch = null;
+    this.practiceSeries = null;
     this.preMatch = {
       match,
       stage,
@@ -540,7 +545,8 @@ export class AppShell {
     return resolveScheduledMatch(raw, this.config.calendarDrawOverrides, this.config.careerMode, this.config.matchResults?.[matchId]);
   }
 
-  calendarMatchChangeIssue(raw) {
+  calendarMatchChangeIssue(raw, replacingBoard = false) {
+    if (!replacingBoard && this.tabs.calendar.bracketError) return this.tabs.calendar.bracketError;
     if (this.config.matchResults?.[raw?.id]?.locked || isCareerLockedMatch(raw, this.config.careerMode, this.config.matchResults?.[raw?.id])) {
       return '🔒 生涯模式启动前的真实历史赛果已锁定。';
     }
@@ -622,6 +628,8 @@ export class AppShell {
   }
 
   setCalendarBracket(stageId, board) {
+    const issue = bracketIssue({ ...this.config.calendarBracketBoards, [stageId]: board });
+    if (issue) { this.notify(issue); return false; }
     const [season, phase] = stageId.split(/_(.+)/);
     const split = phase === 'SPRING_PO' ? 'spring' : phase === 'SUMMER_PO' ? 'summer' : null;
     if (split && this.config.careerMode?.enabled && this.config.careerMode.lockedHistoricalSplits?.[season]?.[split]) {
@@ -629,12 +637,16 @@ export class AppShell {
       return false;
     }
     for (const raw of this.tabs.calendar.lplSchedule || []) {
-      if (raw.bracketRef?.stageId !== stageId || raw.bracketRef.matchId.startsWith('REG_')) continue;
-      if (!this.canChangeCalendarMatch(raw)) return false;
+      if (!isBracketTarget(stageId, scheduledMatchKey(raw))) continue;
+      const locked = this.calendarMatchChangeIssue(raw, true);
+      if (locked) { this.notify(locked); return false; }
     }
     this.config.calendarBracketBoards[stageId] = board;
+    if (phase === 'WORLDS' && !board) {
+      Object.assign(this.tabs.calendar.getDraft({ id: stageId }), { quarters: null, knockoutConfirmed: false, knockoutSignature: null });
+    }
     for (const key of Object.keys(this.config.calendarDrawOverrides)) {
-      if (key.startsWith(`${stageId}:`) && !key.startsWith(`${stageId}:REG_`)) delete this.config.calendarDrawOverrides[key];
+      if (isBracketTarget(stageId, key)) delete this.config.calendarDrawOverrides[key];
     }
     this.persist();
     return true;
@@ -717,13 +729,15 @@ export class AppShell {
     this.config.redTeam = clone(this.preMatch.redTeam);
     this.preMatch = null;
     this.persist();
-    this.launch({
-      matchId: effective.id,
-      roundLabel: effective.round ?? '',
-      format: effective.format || this.config.seriesFormat || 'BO3',
-      startingScore: effective.format === 'BO5' ? seriesStartingScore(effective.startingScore, seats) : null,
-      bracketRef: effective.bracketRef ?? null,
-    });
+    this.pendingCalendarLaunch = { id: effective.id, date, ...seats,
+      bluePreset: this.config.blueTeam.preset_id, redPreset: this.config.redTeam.preset_id };
+    this.launch();
+  }
+
+  cancelCalendarLaunch(message = '已改为自由对练，不会写入日历。') {
+    this.pendingCalendarLaunch = null;
+    this.notify(message);
+    this.render();
   }
 
   buildCurrentPreMatchDirective(stagePool) {
@@ -848,6 +862,24 @@ export class AppShell {
         this.config[sideKey] = clone(this.config.teamOverrides[pid]);
       }
     }
+    const pending = this.pendingCalendarLaunch;
+    if (pending && !seriesOptions) {
+      this.tabs.calendar.reconcileSchedule(this.config);
+      const match = this.calendarMatch(pending.id);
+      const { blueTeam, redTeam, currentDate } = this.config;
+      if (!match || match.pending || match.date !== pending.date || currentDate !== pending.date
+        || matchPairKey(match) !== matchPairKey(pending)
+        || blueTeam?.team_tag !== pending.blue || redTeam?.team_tag !== pending.red
+        || blueTeam?.preset_id !== pending.bluePreset || redTeam?.preset_id !== pending.redPreset) {
+        return this.cancelCalendarLaunch('日期、对阵或席位已变更，请从日历重新打开。');
+      }
+      const issue = this.calendarMatchChangeIssue(match) || this.calendarMatchReplayIssue(match);
+      if (issue) return this.cancelCalendarLaunch(issue);
+      if (!this.canOpenCareerMatchDate(match.date)) return;
+      seriesOptions = { matchId: match.id, roundLabel: match.round ?? '', format: match.format || this.config.seriesFormat || 'BO3',
+        startingScore: match.format === 'BO5' ? seriesStartingScore(match.startingScore, pending) : null,
+        bracketRef: match.bracketRef ?? null };
+    }
     const issues = launchIssues(this.config, this.stage, this.profiles, this.bridgeAvailable, (team, side) => this.seatDateIssues(team, side));
     if (issues.length) { this.open('settings'); this.notify(issues.join(' ')); return; }
     this.close();
@@ -857,6 +889,7 @@ export class AppShell {
     const resolvedSeries = seriesOptions ?? practiceOptions ?? { format: this.config.seriesFormat || 'BO3' };
     this.practiceSeries = null;
     this.pure.start(this.config, this.stage, resolvedSeries);
+    this.pendingCalendarLaunch = null;
   }
 
   render() {
@@ -887,7 +920,16 @@ export class AppShell {
     <nav class="mc-hub-nav" aria-label="大厅">${Object.entries(TABS).map(([id, name]) => `<button class="mc-tool-btn ${this.tab === id ? 'is-pick-ready' : ''}" data-hub-tab="${id}" aria-current="${this.tab === id ? 'page' : 'false'}">${name}</button>`).join('')}</nav><p class="mc-error-strip" data-hub-notice role="status" ${this.notice ? '' : 'hidden'}>${esc(this.notice)}</p><p class="mc-error-strip" data-hub-save-warning role="status" ${this.saveWarning ? '' : 'hidden'}>${esc(this.saveWarning)}</p><main class="mc-hub-body">${content}</main>${inspection ? '' : this.renderPreMatchModal()}</div>`;
     root.querySelector('[data-hub-close]').onclick = () => this.close();
     root.querySelector('[data-hub-resume]')?.addEventListener('click', () => { this.close(); this.pure.resume(); });
-    root.querySelector('[data-hub-quick-start]').onclick = () => this.launch();
+    const quickStart = root.querySelector('[data-hub-quick-start]');
+    quickStart.onclick = () => this.launch();
+    if (this.pendingCalendarLaunch) {
+      const { date, blue, red } = this.pendingCalendarLaunch;
+      quickStart.textContent = '继续日历比赛';
+      const launch = root.querySelector('[data-hub-launch]');
+      if (launch) launch.textContent = `继续日历比赛 · ${date} ${blue} vs ${red}`;
+      quickStart.insertAdjacentHTML('afterend', '<button class="mc-tool-btn" data-cancel-calendar-launch>改为自由对练</button>');
+      root.querySelector('[data-cancel-calendar-launch]').onclick = () => this.cancelCalendarLaunch();
+    }
     root.querySelectorAll('[data-hub-tab]').forEach((button) => {
       button.onclick = () => {
         if (this.tab === 'settings' && button.dataset.hubTab !== 'settings') this.tabs.settings.abort();

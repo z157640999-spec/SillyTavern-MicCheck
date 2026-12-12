@@ -634,6 +634,30 @@ export function buildLplSeasonPointsStandings(season, springRanks = {}, summerRa
   };
 }
 
+// Stable JSON sorts object keys. Resolve all dependencies before any caller mutates results.
+export function orderBracketMatches(matches) {
+  const byId = new Map(), visiting = new Set(), done = new Set(), ordered = [];
+  for (const match of matches) {
+    if (!match.matchId || byId.has(match.matchId)) throw new Error('场次 ID 缺失或重复');
+    byId.set(match.matchId, match);
+  }
+  function visit(id) {
+    if (done.has(id)) return;
+    const match = byId.get(id);
+    if (!match) throw new Error('缺少来源场次');
+    if (visiting.has(id)) throw new Error('场次存在循环依赖');
+    visiting.add(id);
+    for (const ref of [match.lowSeedFrom, ...(match.fromWinners ?? []), ...(match.fromLosers ?? [])]) {
+      if (ref) visit(ref);
+    }
+    visiting.delete(id);
+    done.add(id);
+    ordered.push(match);
+  }
+  for (const id of byId.keys()) visit(id);
+  return ordered;
+}
+
 /**
  * 从季后赛对阵树与已选胜者自动反推最终 1~8 名，并回填未决出名次的默认值
  */
@@ -649,7 +673,7 @@ export function derivePlayoffFinalRanks(bracket, winners = {}, fallbackRanks = {
   collect(bracket);
 
   const resolved = new Map();
-  for (const m of matches) {
+  for (const m of orderBracketMatches(matches)) {
     const blue = m.highSeed || resolved.get(m.fromWinners?.[0])?.winner || resolved.get(m.fromLosers?.[0])?.loser || null;
     const red = m.lowSeed || resolved.get(m.lowSeedFrom || m.fromWinners?.[1])?.winner || resolved.get(m.fromLosers?.[1])?.loser || null;
     const sel = winners?.[m.matchId];
