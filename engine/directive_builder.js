@@ -6,6 +6,7 @@
 
 import { ROLES, ROLE_LABELS_CN, resolveSeriesTacticalBrief, sameTeamTag } from './bp_board_state.js';
 import { getStageSignatures } from './stage_team_profile.js';
+import { resolveActiveRiftMechanics } from './timeline_rules.js';
 
 function buildPostLossAndDoOrDieSection(state, formatChampShort) {
   const sc = state.seriesContext;
@@ -128,6 +129,7 @@ export function buildTavernBPDirective(state, options = {}) {
   } = options;
 
   const stage = state.stagePool.stage;
+  const riftMechanics = resolveActiveRiftMechanics(stage.currentDate, stage);
   const pov = state.povConfig ?? { enabled: true, side: state.userSide, role: state.povRole };
   const focused = viewMode === 'MATCH' && pov.enabled;
   const userTeam = pov.side === 'BLUE' ? state.blueTeam : state.redTeam;
@@ -181,9 +183,10 @@ export function buildTavernBPDirective(state, options = {}) {
   return `[系统导演指令：赛场真实 BP 棋谱已落定 —— 请角色卡严格按以下事实渲染正文 BP 画面]
 
 ### 一、 赛事时间线与版本防串台硬约束
-- **当前赛段**：${stage.currentDate ? `${stage.currentDate} · ` : ''}${stage.stage_name}（比赛版本：Patch ${stage.patch} | 赛制规则：${stage.draft_rule === '6ban' ? 'S6 经典 6-Ban 一阶段蛇形选人' : '两阶段 10-Ban 蛇形选人（二轮红方先禁先选）'}）
+- **当前赛段**：${stage.currentDate ? `${stage.currentDate} · ` : ''}${stage.stage_name}（梯度快照：Patch ${stage.patch}，峡谷机制：Patch ${riftMechanics.effectivePatch} | 赛制规则：${stage.draft_rule === '6ban' ? 'S6 经典 6-Ban 一阶段蛇形选人' : '两阶段 10-Ban 蛇形选人（二轮红方先禁先选）'}）
+- **当期召唤师峡谷机制法则**：${riftMechanics.promptDirectiveSummary}
 - **版本上下文**：只依据当前补丁、下列禁选记录和英雄当期形态；不沿用实际历史赛事结果。
-- **防串台死命令**：严禁在解说词、队内语音或观众讨论中提及任何晚于 ${stage.currentDate ? `${stage.currentDate}（Patch ${stage.patch}）` : `Patch ${stage.patch}`} 才诞生的新英雄或未实装机制！请准确按照下方标注的【英雄当期形态】描写技能与体系认知。
+- **防串台死命令**：严禁在解说词、队内语音或观众讨论中提及任何晚于 ${stage.currentDate ? `${stage.currentDate}（机制 Patch ${riftMechanics.effectivePatch}）` : `Patch ${stage.patch}`} 才诞生的新英雄或未实装机制！请准确按照下方标注的【英雄当期形态】描写技能与体系认知。
 
 ### 二、 对阵双方席位与叙事视角
 - ${perspective}
@@ -240,6 +243,7 @@ export function buildPreMatchDirective({
     return `- **${sideLabel}：${team.team_name}（${team.team_tag}）**｜主教练：**${team.coach_name}**\n${lines.join('\n')}`;
   };
 
+  const riftMechanics = resolveActiveRiftMechanics(match.date, stage);
   const matchMeta = [
     `${match.date}${match.time ? ` ${match.time}` : ''}`,
     match.round || stage.stage_name,
@@ -251,10 +255,10 @@ export function buildPreMatchDirective({
 
 ### 一、 赛事时间线、场次信息与防串台硬约束
 - **真实赛程场次**：${matchMeta}
-- **所属赛段与版本**：${stage.stage_name}（比赛版本：Patch ${stage.patch}｜赛制规则：${stage.draft_rule === '6ban' ? 'S6 经典 6-Ban' : '两阶段 10-Ban'}）
-- **版本上下文**：以当前赛事和补丁为准；尚未开始的比赛不引用历史结果。
+- **所属赛段与版本**：${stage.stage_name}（梯度快照：Patch ${stage.patch}，峡谷机制：Patch ${riftMechanics.effectivePatch}｜赛制规则：${stage.draft_rule === '6ban' ? 'S6 经典 6-Ban' : '两阶段 10-Ban'}）
+- **版本上下文**：以当前赛事和补丁为准；尚未开始的比赛不引用历史结果。${riftMechanics.promptDirectiveSummary}
 - **本场对阵**：${blueTeam.team_name} 对阵 ${redTeam.team_name}（只使用赛前已知信息）
-- **防串台死命令**：严禁在解说词、选手对话或弹幕观众讨论中提及任何晚于 ${match.date}（Patch ${stage.patch}）才上线的新英雄、未来转会事件或未发生的赛果！
+- **防串台死命令**：严禁在解说词、选手对话或弹幕观众讨论中提及任何晚于 ${match.date}（机制 Patch ${riftMechanics.effectivePatch}）才上线的新英雄、未来转会事件或未发生的赛果！
 
 ### 二、 双方官方首发名单与教练席（请完整、准确播报）
 - ${perspective}

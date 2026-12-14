@@ -1,12 +1,11 @@
-/**
- * S6–S9 全赛区 98 支战队真实官方队标渲染器 (Leaguepedia Special:FilePath + 离线矢量兜底)
- * 优先加载真实官方队标 PNG（支持 team.logo_url 自定义覆写），离线或加载失败时无缝回退至对应战队配色的矢量徽章。
- */
+// 本地队徽优先于示意图，显式指定的安全 URL 优先于内置资源。
+import { localMark } from './team_marks.js';
 import { escapeHtml as esc } from './client_util.js';
+import { REAL_WORLD_TEAM_SVGS, buildRealTeamSvgMarkup, getRealTeamSvgDataUri } from './team_logo_vectors.js';
 
-const FILEPATH_BASE = 'https://lol.fandom.com/wiki/Special:FilePath/';
+export { REAL_WORLD_TEAM_SVGS };
 
-// 对应 Leaguepedia 官方规范：<TeamLink>logo_square.png（覆盖全库 98 支战队）
+// 兼容旧的档案键映射；不是本地图源清单
 export const TEAM_LOGO_FILES = Object.freeze({
   // === LPL (29) ===
   RNG:  'Royal_Never_Give_Uplogo_square.png',
@@ -120,7 +119,7 @@ export const TEAM_LOGO_FILES = Object.freeze({
   MEGA: 'MEGAlogo_square.png',
 });
 
-// 离线/加载失败时的矢量徽章兜底配色：[bg1, bg2, accent, text, shape]
+// 自定义未知队标时的兜底配色：[bg1, bg2, accent, text, shape]
 export const TEAM_BRAND_PALETTE = Object.freeze({
   RNG:  ['#14110b', '#2b2210', '#d4af37', '#f7e39c', 'crest'],
   EDG:  ['#0f131a', '#1b2434', '#cbd5e1', '#f8fafc', 'shield'],
@@ -177,7 +176,7 @@ function shapePath(shape) {
   }
 }
 
-export function getTeamLogoUrl(teamOrTag) {
+export function getTeamLogoUrl(teamOrTag, date = '') {
   const isObj = teamOrTag && typeof teamOrTag === 'object';
   if (isObj && typeof teamOrTag.logo_url === 'string' && teamOrTag.logo_url.trim()) {
     try {
@@ -185,11 +184,10 @@ export function getTeamLogoUrl(teamOrTag) {
       if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && url.hostname) {
         return url.href;
       }
-    } catch { /* fall through to official logo map */ }
+    } catch { /* fall through to built-in real-world emblem */ }
   }
   const tag = String(isObj ? (teamOrTag.team_tag || '') : (teamOrTag || '')).trim().toUpperCase();
-  const file = Object.hasOwn(TEAM_LOGO_FILES, tag) ? TEAM_LOGO_FILES[tag] : '';
-  return file ? `${FILEPATH_BASE}${encodeURIComponent(file)}` : '';
+  return localMark(tag, teamOrTag, date) || getRealTeamSvgDataUri(tag);
 }
 
 export function getTeamLogoPalette(teamTag = '', region = 'LPL') {
@@ -200,6 +198,10 @@ export function getTeamLogoPalette(teamTag = '', region = 'LPL') {
 }
 
 function renderFallbackSvg(tag, reg, px, hidden = false) {
+  const upper = String(tag || '').trim().toUpperCase();
+  if (Object.hasOwn(REAL_WORLD_TEAM_SVGS, upper)) {
+    return buildRealTeamSvgMarkup(upper, px, { className: 'mc-team-logo-fallback', hidden });
+  }
   const [bg1, bg2, accent, textColor, shape] = getTeamLogoPalette(tag, reg);
   const display = tag.slice(0, 4);
   const fontSize = display.length >= 4 ? 10 : display.length === 3 ? 11.5 : 13.5;
@@ -209,18 +211,21 @@ function renderFallbackSvg(tag, reg, px, hidden = false) {
 }
 
 /**
- * 渲染战队真实队标（官方 PNG + 离线/断网自动回退矢量队标）
+ * 渲染战队真实队标（内置本地标识 / 自定义图片 URL + 断网自动兜底）
  */
-export function renderTeamLogo(teamOrTag, { size = 28, region = 'LPL', className = '' } = {}) {
+export function renderTeamLogo(teamOrTag, { size = 28, region = 'LPL', className = '', date = '' } = {}) {
   const isObj = teamOrTag && typeof teamOrTag === 'object';
   const tag = String(isObj ? (teamOrTag.team_tag || teamOrTag.team_name || '?') : (teamOrTag || '?')).trim();
   const reg = String(isObj ? (teamOrTag.region || region) : region).toUpperCase();
-  const px = Math.max(16, Math.min(64, Number(size) || 28));
+  const px = Math.max(16, Math.min(96, Number(size) || 28));
   const extraClass = className ? ` ${esc(className)}` : '';
-  const url = getTeamLogoUrl(teamOrTag);
+  const url = getTeamLogoUrl(teamOrTag, date);
+  const isFallback = !url || url.startsWith('data:');
+  const label = esc(tag + (isFallback ? ' · 队标示意图' : ' 队标'));
+  const light = /\/team_marks\/(?:IG|TSM|MAD|LK|JT|IM|SB|100T|OMG19|DWG)\.webp$/.test(url);
 
   if (url) {
-    return `<span class="mc-team-logo-wrap${extraClass}" style="width:${px}px;height:${px}px;"><img class="mc-team-logo-img" src="${esc(url)}" width="${px}" height="${px}" alt="${esc(tag)} 队标" title="${esc(tag)}" loading="lazy" referrerpolicy="no-referrer">${renderFallbackSvg(tag, reg, px, true)}</span>`;
+    return `<span class="mc-team-logo-wrap${light ? ' is-light-mark' : ''}${extraClass}" style="width:${px}px;height:${px}px;"><img class="mc-team-logo-img" src="${esc(url)}" width="${px}" height="${px}" alt="${label}" title="${label}" loading="lazy" referrerpolicy="no-referrer">${renderFallbackSvg(tag, reg, px, true)}</span>`;
   }
-  return `<span class="mc-team-logo-wrap${extraClass}" style="width:${px}px;height:${px}px;">${renderFallbackSvg(tag, reg, px, false)}</span>`;
+  return `<span class="mc-team-logo-wrap${extraClass}" style="width:${px}px;height:${px}px;" title="${label}">${renderFallbackSvg(tag, reg, px, false)}</span>`;
 }

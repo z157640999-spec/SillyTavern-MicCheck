@@ -1382,11 +1382,11 @@ test('v4.0.0 生涯模式：注入自定义主角自动开启、时间轴单向�
   });
 });
 
-test('v4.1.0 全库 227 份战队档案 100% 映射真实官方队标（含离线 SVG 兜底）并在战队页正常渲染', async () => {
+test('v4.1.0 全库 227 份战队档案 映射离线队徽或明确的示意图（含离线 SVG 兜底）并在战队页正常渲染', async () => {
   const { getTeamLogoUrl, renderTeamLogo } = await import('../ui/team_logo.js');
   for (const preset of worldbookPresets) {
     const url = getTeamLogoUrl(preset);
-    assert.match(url, /^https:\/\/lol\.fandom\.com\/wiki\/Special:FilePath\/.+logo_square\.png$/, `${preset.preset_id} (${preset.team_tag}) 缺少官方队标映射`);
+    assert.match(url, /^(?:file:.*\/team_marks\/\w+\.webp$|data:image\/svg\+xml;utf8,%3Csvg)/, `${preset.preset_id} (${preset.team_tag}) 缺少离线标识`);
   }
   const customLogo = renderTeamLogo({ team_tag: 'CUSTOM', region: 'LPL', logo_url: 'https://example.com/my-logo.png' }, { size: 32 });
   assert.match(customLogo, /https:\/\/example\.com\/my-logo\.png/);
@@ -1401,8 +1401,8 @@ test('v4.1.0 全库 227 份战队档案 100% 映射真实官方队标（含离�
     presets: worldbookPresets,
   });
   assert.match(html, /mc-team-logo-img/);
-  assert.match(html, /Royal_Never_Give_Uplogo_square\.png/);
-  assert.match(html, /Invictus_Gaminglogo_square\.png/);
+  assert.match(html, /team_marks\/IG\.webp/);
+  assert.match(html, /mc-team-logo-fallback/);
 });
 
 test('v4.2.0 AI 大模型败后局间替补轮换：仅列出合规同位置替补、大模型可选替补上场并同步更新下局 BP 首发', async () => {

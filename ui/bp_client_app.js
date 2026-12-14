@@ -33,6 +33,7 @@ import { requestSessionDecision } from '../engine/session_opponent.js';
 
 import { getStageSignatures, getStageWorldbook } from '../engine/stage_team_profile.js';
 import { bindCommittedSearch, copyText, escapeCssUrl, escapeHtml, withoutApiKeys } from './client_util.js';
+import { renderTeamLogo } from './team_logo.js';
 
 import { bindLegacySetup, renderLegacySetup } from './legacy_setup.js';
 
@@ -617,6 +618,7 @@ export class LoLClientBPApp {
         <header class="mc-top-bar">
           <div class="mc-team-header mc-blue">
             <div class="mc-team-title-row">
+              ${renderTeamLogo(this.board.blueTeam, { date: stage.currentDate, size: 26 })}
               <span class="mc-team-badge">${escapeHtml(this.board.blueTeam.team_tag)} · 蓝色方${this.sideSeatLabel('BLUE')}</span>
               <span class="mc-coach-tag">教练: ${escapeHtml(this.board.blueTeam.coach_name)}</span>
             </div>
@@ -643,6 +645,7 @@ export class LoLClientBPApp {
             <div class="mc-team-title-row">
               <span class="mc-coach-tag">教练: ${escapeHtml(this.board.redTeam.coach_name)}</span>
               <span class="mc-team-badge">${escapeHtml(this.board.redTeam.team_tag)} · 红色方${this.sideSeatLabel('RED')}</span>
+              ${renderTeamLogo(this.board.redTeam, { date: stage.currentDate, size: 26 })}
             </div>
             <div class="mc-ban-row">${renderBanSlots('RED')}</div>
           </div>

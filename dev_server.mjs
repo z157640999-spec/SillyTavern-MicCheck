@@ -1,3 +1,4 @@
+import { LOCAL_MARKS } from './ui/team_marks.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +10,7 @@ const ENTRY = fileURLToPath(import.meta.url);
 const ROOT = path.dirname(ENTRY);
 const MAX_ASSET_BYTES = 15 * 1024 * 1024;
 const MIME = {
+  '.webp': 'image/webp',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -20,11 +22,13 @@ const MIME = {
 
 // Only these app resources are public. Project source, tests, dotfiles and credentials are not.
 const PUBLIC_ASSETS = new Set([
+  '/engine/rift_patches.js', '/ui/team_marks.js',
+  ...LOCAL_MARKS.map(tag => '/ui/team_marks/' + tag + '.webp'),
   '/preview.html', '/calendar_preview.html', '/index.js', '/style.css', '/manifest.json',
   '/ui/bp_client_app.js', '/engine/bp_board_state.js', '/engine/directive_builder.js',
   '/engine/opponent_ai_client.js', '/engine/session_opponent.js', '/engine/timeline_rules.js', '/engine/tournament_draw_scripts.js',
   '/engine/worldbook_presets.js', '/engine/stage_team_profile.js', '/engine/draft_director.js', '/engine/ai_coach_client.js',
-  '/ui/client_util.js', '/ui/hub_storage.js', '/ui/audio_zip_import.js', '/ui/bp_sound.js', '/ui/team_logo.js', '/ui/legacy_setup.js', '/ui/app_shell.js', '/ui/pure_bp_stage.js', '/ui/tab_calendar_draw.js', '/ui/tab_lpl_teams.js', '/ui/tab_settings_launch.js',
+  '/ui/client_util.js', '/ui/hub_storage.js', '/ui/audio_zip_import.js', '/ui/bp_sound.js', '/ui/team_logo_vectors.js', '/ui/team_logo.js', '/ui/champion_pool_picker.js', '/ui/player_profiles_db.js', '/ui/legacy_setup.js', '/ui/app_shell.js', '/ui/pure_bp_stage.js', '/ui/tab_calendar_draw.js', '/ui/tab_lpl_teams.js', '/ui/tab_settings_launch.js',
   '/engine/calendar_master.js', '/engine/roster_manager.js', '/engine/series_manager.js', '/data/calendar_config.json', '/data/lpl_schedule.json',
   '/data/champions.json', '/data/timeline_meta.json', '/data/worldbook_presets.json', '/data/tournament_history.json',
   '/audio/way_too_long.mp3',

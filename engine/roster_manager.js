@@ -135,6 +135,8 @@ export function normalizePlayerModule(player, fallbackRole = 'Mid', fallbackIgn 
   if (player?.isCustomProtagonist) normalized.isCustomProtagonist = true;
   if (player?.joinedAtDate) normalized.joinedAtDate = String(player.joinedAtDate);
   if (player?.bio) normalized.bio = String(player.bio).trim();
+  if (player?.real_name) normalized.real_name = String(player.real_name).trim();
+  if (player?.title) normalized.title = String(player.title).trim();
   return normalized;
 }
 

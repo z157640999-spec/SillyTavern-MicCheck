@@ -755,7 +755,7 @@ export class AppShell {
     const stagePool = buildStageChampionPool(this.champions, stage);
     const directive = this.preMatch.directiveDraft ?? this.buildCurrentPreMatchDirective(stagePool);
     const renderSideCard = (label, team, cls) => `<div class="mc-field-box mc-prematch-team ${cls}">
-      <label class="mc-team-inline">${renderTeamLogo(team, { size: 24 })}<span>${label} · ${esc(team.team_name)}（教练：${esc(team.coach_name)}）</span></label>
+      <label class="mc-team-inline">${renderTeamLogo(team, { date: match?.date || stage.currentDate, size: 24 })}<span>${label} · ${esc(team.team_name)}（教练：${esc(team.coach_name)}）</span></label>
       <div class="mc-prematch-roster">${ROLES.map((role) => {
         const p = team.players?.[role] || {};
         const sigs = getStageSignatures(stagePool, p.signatures).slice(0, 3).map((id) => stagePool.byId[id]?.name_cn || id).join('/');
@@ -770,7 +770,7 @@ export class AppShell {
         </div>
         <div class="mc-submodal-body">
           <div class="mc-prematch-banner">
-            <strong>${esc(match.date)} ${esc(match.time || '')} · ${esc(match.format)} · ${esc(stage.stage_name)}（Patch ${esc(stage.patch)}）</strong>
+            <strong>${esc(match.date)} ${esc(match.time || '')} · ${esc(match.format)} · ${esc(stage.stage_name)}（梯度快照 ${esc(stage.patch)}）</strong>
             <span>${esc(match.venue || '')}</span>
             <button type="button" class="mc-tool-btn" data-prematch-swap>⇄ 互换蓝红选边</button>
           </div>
@@ -846,7 +846,7 @@ export class AppShell {
       const profile = this.config[key(side)];
       return `${this.seatDateIssues(profile, side).length ? '待重选' : profile?.team_tag || '未选'}（${CONTROLLER_LABELS[this.config.controllers[side]]}）`;
     };
-    return `${this.selection.currentDate} · ${this.stage.stage_name} · ${this.stage.patch}｜🟦 ${team('BLUE')} vs 🟥 ${team('RED')}`;
+    return `${this.selection.currentDate} · ${this.stage.stage_name} · 梯度快照 ${this.stage.patch}｜🟦 ${team('BLUE')} vs 🟥 ${team('RED')}`;
   }
 
   notify(message) {
@@ -898,7 +898,7 @@ export class AppShell {
     const stage = this.stage;
     const stagePool = buildStageChampionPool(this.champions, stage);
     const options = {
-      stage, stagePool, saved: this.config, presets: this.profiles, allPresets: this.presets, bridgeAvailable: this.bridgeAvailable,
+      stage, stagePool, champions: this.champions, saved: this.config, presets: this.profiles, allPresets: this.presets, bridgeAvailable: this.bridgeAvailable,
       seatDateIssues: (team, side) => this.seatDateIssues(team, side), profilesResolved: true,
       ineligiblePlayers: (team) => this.calendar.ineligiblePlayers(team, this.selection.currentDate),
       careerScheduleReady: Array.isArray(this.careerSchedule),

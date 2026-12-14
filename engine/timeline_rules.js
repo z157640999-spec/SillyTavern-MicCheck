@@ -1,3 +1,6 @@
+import { SYSTEM_PATCH_EVENTS, clientPatch, patchDay } from './rift_patches.js';
+export { SYSTEM_PATCH_EVENTS };
+
 /**
  * 时间轴总控引擎 (Timeline & Era Meta Engine)
  * 职责：
@@ -9,8 +12,8 @@
 
 export function patchToOrdinal(patchStr) {
   if (typeof patchStr === 'number') return patchStr;
-  const [maj, min] = String(patchStr).split('.').map(Number);
-  return maj * 100 + (min || 0);
+  const [maj, min] = String(patchStr).replace(/b$/, '').split('.').map(Number);
+  return maj * 100 + (min || 0) + (String(patchStr).endsWith('b') ? 0.5 : 0);
 }
 
 // S6–S9（2016–2019）新英雄上线、赛场解禁、重做与官方赛事禁用时间轴（唯一事实源）
@@ -93,6 +96,31 @@ export const CHAMPION_TIMELINE_EVENTS = [
   { id: 'Qiyana', nameCn: '奇亚娜', season: 'S9', stageId: 'S9_SUMMER_REG', patch: '9.13', type: 'EVENT_DISABLED', date: '2019-06-28', endDate: '2019-07-11', note: '2019 首尔洲际赛及 9.13 版本赛场禁用，9.14 起正式解禁' },
 ];
 
+// S6–S9（2016–2019）峡谷三大底层机制分类元数据
+export const SYSTEM_PATCH_CATEGORIES = {
+  NEUTRAL_OBJECTIVE: {
+    id: 'NEUTRAL_OBJECTIVE',
+    icon: '🐉',
+    label: '中立资源改动',
+    shortLabel: '中立资源',
+    cls: 'is-sys-neutral',
+  },
+  TURRET_MECHANIC: {
+    id: 'TURRET_MECHANIC',
+    icon: '🗼',
+    label: '防御塔机制改动',
+    shortLabel: '防御塔机制',
+    cls: 'is-sys-turret',
+  },
+  JUNGLE_RESOURCE: {
+    id: 'JUNGLE_RESOURCE',
+    icon: '🌲',
+    label: '野区资源改动',
+    shortLabel: '野区资源',
+    cls: 'is-sys-jungle',
+  },
+};
+
 // 国际大赛正赛锁版本窗口：比赛期间比赛服严格锁定指定补丁，比赛日落幕后才进入休赛期最新客户端进度
 const LOCKED_TOURNAMENT_PATCH_WINDOWS = [
   { stageId: 'S6_MSI', from: '2016-05-04', to: '2016-05-15', patchOrd: 608 },
@@ -106,16 +134,16 @@ const LOCKED_TOURNAMENT_PATCH_WINDOWS = [
 ];
 
 // 非 VGU 但影响职业 BP 分路/核心机制的精确补丁分水岭（与 champions.json 的 era_forms 一一对应）
-const MECHANIC_FORM_SHIFT_EVENTS = [
-  { id: 'Rengar', patch: '8.4', date: '2018-02-22' },
-  { id: 'Akali', patch: '9.3', date: '2019-02-06' },
-  { id: 'Camille', patch: '9.3', date: '2019-02-06' },
-  { id: 'Irelia', patch: '9.3', date: '2019-02-06' },
-  { id: 'Aatrox', patch: '9.9', date: '2019-05-01' },
-  { id: 'Zac', patch: '9.11', date: '2019-05-30' },
-  { id: 'Pyke', patch: '9.13', date: '2019-06-28' },
-  { id: 'Aatrox', patch: '9.14', date: '2019-07-17' },
-];
+export const MECHANIC_FORM_SHIFT_EVENTS = [
+  { id: 'Rengar', patch: '8.4', date: '2018-02-22', nameCn: '雷恩加尔', note: 'Q 从范围挥击回调为强化普攻。' },
+  { id: 'Akali', patch: '9.3', date: '2019-02-06', nameCn: '阿卡丽', note: '霞阵不能再让她躲过防御塔。' },
+  { id: 'Camille', patch: '9.3', date: '2019-02-06', nameCn: '卡蜜尔', note: 'E 不再眩晕普通野怪。' },
+  { id: 'Irelia', patch: '9.3', date: '2019-02-06', nameCn: '艾瑞莉娅', note: 'W 不再减免魔法伤害，进一步限制中路线对抗。' },
+  { id: 'Aatrox', patch: '9.9', date: '2019-05-01', nameCn: '亚托克斯', note: '开启 R 不再无条件复活，需参与击杀。' },
+  { id: 'Zac', patch: '9.11', date: '2019-05-30', nameCn: '扎克', note: 'R 从蓄力带回敌人改回多次弹跳，保留新版 Q。' },
+  { id: 'Pyke', patch: '9.13', date: '2019-06-26', nameCn: '派克', note: 'Q 移除范围清兵，E 不再伤害非英雄单位。' },
+  { id: 'Aatrox', patch: '9.14', date: '2019-07-17', nameCn: '亚托克斯', note: '移除 R 的复活效果。' },
+].map(ev => ({ ...ev, type: 'FORM_SHIFT', season: `S${ev.patch[0]}` }));
 
 const RELEASE_BY_ID = new Map(
   CHAMPION_TIMELINE_EVENTS.filter((e) => e.type === 'NEW_RELEASE').map((e) => [e.id, e]),
@@ -416,5 +444,117 @@ export function buildStageChampionPool(championsDict, stageMeta) {
     eventDisabled,
     unreleased,
     byId,
+  };
+}
+
+/**
+ * 查询某一天发生的峡谷底层机制版本改动（中立资源 / 防御塔 / 野区）
+ */
+export function getSystemEventsForDate(date) {
+  if (!isIsoDateString(date)) return [];
+  return patchDay(date)?.events.slice() ?? [];
+}
+
+/**
+ * 查询某个赛季（或全周期 'ALL'）的峡谷底层机制版本改动，支持按分类过滤
+ */
+export function getSystemEventsForSeason(season = 'ALL', category = 'ALL') {
+  return SYSTEM_PATCH_EVENTS.filter((ev) => {
+    if (season && season !== 'ALL' && ev.season !== season) return false;
+    if (category && category !== 'ALL' && ev.category !== category) return false;
+    return true;
+  });
+}
+
+/**
+ * 根据精确日历日期（及国际大赛锁版本窗口 / 自定义补丁覆盖）解析当期召唤师峡谷生效的三大底层法则
+ */
+export function resolveActiveRiftMechanics(currentDate, stageMeta = null) {
+  const date = isIsoDateString(currentDate)
+    ? currentDate
+    : (isIsoDateString(stageMeta?.currentDate) ? stageMeta.currentDate : null);
+
+  const lockedTournament = date && !stageMeta?.patch_covered
+    ? LOCKED_TOURNAMENT_PATCH_WINDOWS.find(
+        (w) => date >= w.from && date <= w.to && (!stageMeta?.id || stageMeta.id === w.stageId),
+      )
+    : null;
+  // 赛段 patch 仍是英雄梯度快照；底层机制必须独立解析到日，不能把后续热修提前到上线日。
+  const publicPatch = date ? clientPatch(date) : null;
+  const pinned = !date || stageMeta?.patch_covered;
+  const effectivePatch = lockedTournament
+    ? `${Math.floor(lockedTournament.patchOrd / 100)}.${lockedTournament.patchOrd % 100}`
+    : pinned ? stageMeta?.patch || '7.18' : publicPatch;
+  const cap = pinned ? stageMeta?.patch_ordinal ?? patchToOrdinal(effectivePatch) : patchToOrdinal(effectivePatch);
+  const applied = SYSTEM_PATCH_EVENTS.filter(ev => {
+    const ordinal = patchToOrdinal(ev.patch);
+    if (ordinal > cap) return false;
+    // 手动覆盖到未来版本时允许预览首发规则；同版后续热修仍按日生效。
+    if (date && (!pinned || (ev.hotfix && ordinal === cap))) return ev.date <= date;
+    return true;
+  });
+  const ids = new Set(applied.map(ev => ev.id));
+  const has = key => ids.has(`SYS_${key}`);
+  const categoryState = category => {
+    const appliedEvents = applied.filter(ev => ev.category === category);
+    return { category, appliedEvents, activePatch: appliedEvents.at(-1)?.patch || '5.24' };
+  };
+  const souls = has('9_23_NEUTRAL');
+  const yearEnd = has('9_24b_NEUTRAL');
+  const elements = has('6_9_NEUTRAL');
+  const respawn = has('8_23_NEUTRAL');
+  const eye = has('7_9_NEUTRAL');
+  const heraldTime = souls ? '8:00' : has('7_22_NEUTRAL') ? '9:50' : has('6_22_NEUTRAL') ? '10:00' : elements ? '6:00' : '4:00';
+  const drakes = respawn ? '5:00 首刷，5 分钟重生' : '2:30 首刷，6 分钟重生';
+  const elder = respawn ? 6 : has('8_4_NEUTRAL') ? 8 : 10;
+  const neutral = {
+    ...categoryState('NEUTRAL_OBJECTIVE'), icon: '🐉', title: '中立史诗资源法则',
+    headline: `${souls ? '元素峡谷与龙魂' : elements ? '四色元素亚龙' : '五层巨龙'} · ${heraldTime} ${souls ? '双先锋' : eye ? '撞塔先锋' : '单带先锋'}`,
+    dragonRule: souls
+      ? `${drakes}；第二龙死后按第三种元素改变地形，首支四龙队获永久【龙魂】。火/山/水每层 ${yearEnd ? '4/6' : '5/8'}/${has('9_23_NEUTRAL_1125') ? 3 : 5}%，风龙每层减 10% 大招冷却。6 分钟后远古龙，20% 血斩杀，增益 ${yearEnd ? 150 : 180} 秒`
+      : elements
+        ? `四色元素亚龙 ${drakes}，无龙魂；35 分钟后转远古龙，${elder} 分钟重生，增益 ${has('6_22_NEUTRAL') ? 150 : 120} 秒${has('8_4_NEUTRAL') ? '，后续远古增益 300 秒' : ''}`
+        : `五层《巨龙杀手》：前四层常驻，第五层 180 秒；${drakes}`,
+    heraldRule: souls
+      ? `8:00 首刷，击杀后 6 分钟重生【双峡谷先锋】，第二只赶不上镀层。20 秒内拾眼，撞塔 ${has('9_24_NEUTRAL') ? '2000–2750' : '至少 1500'}`
+      : eye ? `${heraldTime} 刷新，单局一只，拾取【先锋之眼】后 4 分钟内召唤撞塔；${has('8_9_NEUTRAL') ? '伤害为当前生命 40%，至少 1500' : '伤害为 150＋当前生命 25%'}`
+        : elements ? `${heraldTime} 单只，单带增益 20 分钟死后不掉，不会撞塔` : '4:00 首刷，5 分钟重生，单人增益，不会撞塔',
+    baronRule: `20:00 首刷，${respawn ? 6 : 7} 分钟重生；男爵之手 ${souls || !elements ? 180 : 210} 秒${has('9_2_NEUTRAL') ? '，攻击力 12–48、法强 20–80' : has('8_4_NEUTRAL') ? '，攻击力 24–48、法强 40–80' : ''}`,
+  };
+  const plates = has('8_23_TURRET');
+  const plateGold = has('9_23_TURRET_1125') ? 120 : 160;
+  const brick = plates ? 150 : has('7_4_TURRET') ? 300 : has('6_15_TURRET') ? 400 : 0;
+  const turret = {
+    ...categoryState('TURRET_MECHANIC'), icon: '🗼', title: '防御塔与推进机制',
+    headline: `${plates ? '14 分钟前有镀层' : '无外塔镀层'} · ${brick ? `一血塔 +${brick}g` : '无一血塔赏金'}`,
+    platingRule: plates ? `外塔【5 层镀层】每层 ${plateGold}g，共 ${5 * plateGold}g，14:00 脱落。掉层增加 ${plateGold === 120 ? 40 : 30} 双抗；20 秒多人壁垒每层最多 ${has('9_23_TURRET') ? 130 : 100} 双抗` : '无外塔镀层',
+    firstBrickRule: brick ? `一血塔 +${brick}g（${brick === 400 ? '附近 275，全队每人 25' : '本地分配'}）` : '无一血塔额外金币奖励',
+    fortificationRule: brick ? '前 5 分钟仅上中外塔减伤 50%，下路外塔无城防' : has('6_9_TURRET') ? '三路外塔前 7 分钟减伤 35%' : '三路外塔开局格挡英雄普攻伤害，可换线',
+    innerInhibRule: [
+      has('6_22_TURRET') ? '高地/门牙单发炮弹' : '高地/门牙激光塔',
+      has('8_9_TURRET') ? '60% 法强高于额外攻击力时整击转魔法伤害' : '',
+      has('8_11_TURRET') ? '高地/门牙分三段回血' : '',
+      has('9_2_TURRET') ? '基地塔双抗 70' : '',
+      has('8_12_TURRET') ? '号令之旗已移除' : has('8_11_TURRET') ? `号令兵减免英雄伤害 ${has('8_11_TURRET_0601') ? 40 : 70}%` : '',
+    ].filter(Boolean).join(' · '),
+  };
+  const single = has('8_10_JUNGLE');
+  const scuttle = has('9_9_JUNGLE') ? '3:15' : single ? '2:00' : has('7_22_JUNGLE') ? '2:15' : '2:25';
+  const plants = has('6_22_JUNGLE');
+  const green = !has('8_4_JUNGLE');
+  const camp = has('9_23_JUNGLE') ? 120 : plants ? 150 : 100;
+  const hunter = has('9_1_JUNGLE') ? '兵线金币超过野怪金币一半' : has('8_23_JUNGLE') ? '' : has('8_15_JUNGLE') ? '补刀全队最高' : has('8_14_JUNGLE') ? '总金币全队最高' : '';
+  const jungle = {
+    ...categoryState('JUNGLE_RESOURCE'), icon: '🌲', title: '野区生态与视野法则',
+    headline: `${camp}s 普通营地 · ${scuttle} 河蟹 · ${green ? '绿刀双眼' : '无绿刀'}`,
+    scuttleRule: single ? `${scuttle === '3:15' ? '3:15 刷新首波双蟹' : '2:00 首波双蟹'}，两只全死后 ${has('8_11_JUNGLE') ? 150 : 135} 秒随机单河蟹` : `${scuttle} 首刷，上下独立刷新常规双迅捷蟹`,
+    campRespawnRule: `普通营地 ${camp} 秒重生；${plants ? `三类植物，惩戒回复 ${has('6_24_JUNGLE_1214') ? 70 : 100}＋10% 最大生命` : '营地专属惩戒增益，无植物'}${has('7_22_JUNGLE') ? '，每组 4 刀' : ''}${camp === 120 ? '，普通营地取消追赶经验，史诗怪保留' : ''}`,
+    visionAndItemRule: [green ? '绿色打野刀可用，提供双眼' : '绿色打野刀已删除', hunter ? `野怪猎人：${hunter}时，每个线上小兵少 10 金，附魔后解除` : '无兵线扣金'].join('；'),
+  };
+  return {
+    date, effectivePatch, publicPatch, isTournamentLocked: !!lockedTournament,
+    lockedTournamentStageId: lockedTournament?.stageId || null,
+    neutral, turret, jungle, appliedEvents: applied,
+    promptDirectiveSummary: `峡谷机制 Patch ${effectivePatch}｜中立资源【${neutral.dragonRule}；${neutral.heraldRule}；${neutral.baronRule}】｜防御塔【${turret.platingRule}；${turret.firstBrickRule}；${turret.fortificationRule}；${turret.innerInhibRule}】｜野区【${jungle.scuttleRule}；${jungle.campRespawnRule}；${jungle.visionAndItemRule}】`,
   };
 }

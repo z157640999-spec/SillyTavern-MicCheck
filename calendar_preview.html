@@ -71,7 +71,7 @@
 
       root.innerHTML = `<div class="mc-client-shell mc-hub-shell">
         <header class="mc-hub-header">
-          <div><span class="mc-hub-brand">📅 日历与抽签独立调试台</span><span class="mc-hub-summary">${esc(sel.currentDate)} · ${esc(sel.stage.stage_name)} (Patch ${esc(sel.stage.patch)})</span></div>
+          <div><span class="mc-hub-brand">📅 日历与抽签独立调试台</span><span class="mc-hub-summary">${esc(sel.currentDate)} · ${esc(sel.stage.stage_name)} (梯度快照 ${esc(sel.stage.patch)})</span></div>
         </header>
         <p class="mc-error-strip" role="status" ${state.notice ? '' : 'hidden'}>${esc(state.notice)}</p>
         <main class="mc-hub-body">${content}</main>

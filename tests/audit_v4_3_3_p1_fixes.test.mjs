@@ -29,8 +29,8 @@ test('P1-1 & P1-2：队标移除内联 onerror、严格校验 logo_url，且 BP 
   assert.equal(getTeamLogoUrl({ team_tag: 'CUSTOM', logo_url: 'http://user@example.com/logo.png' }), '');
   assert.equal(getTeamLogoUrl({ team_tag: 'CUSTOM', logo_url: 'javascript:alert(1)' }), '');
   assert.equal(getTeamLogoUrl({ team_tag: 'CUSTOM', logo_url: 'http://bad host/logo.png' }), '');
-  // 已知官方队标在自定义 logo_url 非法时回退官方图
-  assert.match(getTeamLogoUrl({ team_tag: 'RNG', logo_url: 'https://user:pass@evil.example/x.png' }), /Royal_Never_Give_Uplogo_square\.png$/);
+  // 已知官方队标在自定义 logo_url 非法时回退内置本地队徽
+  assert.match(getTeamLogoUrl({ team_tag: 'RNG', logo_url: 'https://user:pass@evil.example/x.png' }), /\/team_marks\/RNG\.webp$/);
 
   const html = renderTeamLogo({ team_tag: 'RNG' }, { size: 28 });
   assert.doesNotMatch(html, /onerror=/i, '不得输出内联 onerror 事件属性');

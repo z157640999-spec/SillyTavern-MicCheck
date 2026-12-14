@@ -2,7 +2,9 @@ import { ROLES, ROLE_LABELS_CN } from '../engine/bp_board_state.js';
 import { fetchOnlineModels, testOnlineConnection } from '../engine/opponent_ai_client.js';
 import { CAREER_SCHEDULE_UNAVAILABLE, createCustomProtagonist, evaluateImportRule, getNextTransferWindowAfter, removeCustomProtagonist } from '../engine/roster_manager.js';
 import { groupWorldbookPresets, isPresetAvailable } from '../engine/worldbook_presets.js';
+import { ChampionPoolPicker, parseSignatureIds, renderSignatureAvatarStrip } from './champion_pool_picker.js';
 import { apiKeyEndpoint, apiPresetKeyId, escapeHtml as esc } from './client_util.js';
+import { renderTeamLogo } from './team_logo.js';
 import { BP_BGM_TRACKS, DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, WORLDS_ANTHEMS, clearImportedAudioPools, getAudioPlaybackState, getImportedAudioPools, getUploadedAnthemFileName, getUploadedBpTrackFileName, importAudioZipArchive, isAnthemPlaying, isBpBgmPlaying, playAnthemById, playBanSound, playImportedThemeTrack, playNextAnthemTrack, playNextBpBgmTrack, playPickSound, playRandomMatchDayAnthem, setGlobalSoundEnabled, setUploadedAnthemFile, setUploadedBpTrackFile, startBpBgm, stopAnthem, stopBpBgm } from './bp_sound.js';
 
 export const CONTROLLER_LABELS = { HUMAN: '玩家手动', OPENAI_A: '线上 API · 通道 A', OPENAI_B: '线上 API · 通道 B', SILLYTAVERN: '酒馆当前连接', LOCAL_SMART: '本地模拟棋手', SESSION_BRIDGE: '本机回合桥（大肥龙）' };
@@ -57,6 +59,8 @@ export class SettingsTab {
   keyFeedback = {};
   audioImportTask = null;
   subTab = 'match'; // 'match' | 'display' | 'career' | 'api'
+  protagonistDraft = null;
+  champPicker = new ChampionPoolPicker();
 
   constructor(apiKeyStore = null) {
     this.apiKeyStore = apiKeyStore;
@@ -89,7 +93,8 @@ export class SettingsTab {
     this.pending.clear();
   }
 
-  render({ saved, stage, presets, bridgeAvailable, seatDateIssues, profilesResolved, careerScheduleReady = true }) {
+  render({ saved, stage, stagePool = null, champions = null, presets, bridgeAvailable, seatDateIssues, profilesResolved, careerScheduleReady = true }) {
+    const champsDict = champions || stagePool?.byId || {};
     const groups = groupWorldbookPresets(presets, stage, profilesResolved || saved.showCrossEraPresets, saved.currentDate);
     const errors = launchIssues(saved, stage, presets, bridgeAvailable, seatDateIssues);
     const thinkingMode = saved.thinkingMode === 'strategic' ? 'strategic' : 'fast';
@@ -124,7 +129,7 @@ export class SettingsTab {
       const list = groups.map((g) => `<optgroup label="${esc(g.label)}">${g.presets.map((p) => `<option value="${esc(p.preset_id)}" ${chosen(team?.preset_id, p.preset_id)}>[${esc(p.season)}] ${esc(p.team_name)}</option>`).join('')}</optgroup>`).join('');
       const hasActive = groups.some((g) => g.presets.some((p) => p.preset_id === team?.preset_id));
       const controls = Object.entries(CONTROLLER_LABELS).filter(([id]) => id !== 'SESSION_BRIDGE' || bridgeAvailable);
-      return `<div class="mc-hub-card"><h3>${side === 'BLUE' ? '🟦 蓝方' : '🟥 红方'}</h3><label>阵容<select class="mc-select" data-seat="${side}"><option value="" ${hasActive ? '' : 'selected'}>${team?.preset_id && !hasActive ? '请选择当日阵容' : esc(team?.team_name || '请选择阵容')}</option>${list}</select></label>
+      return `<div class="mc-hub-card"><h3 class="mc-team-inline">${team ? renderTeamLogo(team, { date: saved.currentDate, size: 24 }) : ''}<span>${side === 'BLUE' ? '🟦 蓝方' : '🟥 红方'}</span></h3><label>阵容<select class="mc-select" data-seat="${side}"><option value="" ${hasActive ? '' : 'selected'}>${team?.preset_id && !hasActive ? '请选择当日阵容' : esc(team?.team_name || '请选择阵容')}</option>${list}</select></label>
         <label>执子方<select class="mc-select" data-controller="${side}">${controls.map(([id, label]) => `<option value="${id}" ${chosen(saved.controllers[side], id)}>${esc(label)}</option>`).join('')}</select></label><button type="button" class="mc-tool-btn" data-customize="${side}">自定义阵容</button></div>`;
     }).join('');
     const channel = (id) => {
@@ -157,21 +162,41 @@ export class SettingsTab {
       const flatPresets = groups.flatMap((g) => g.presets);
       const defaultTeamId = cp?.teamPresetId || saved.blueTeam?.preset_id || flatPresets[0]?.preset_id || '';
       const RESIDENCY_OPTS = ['LPL', 'LCK', 'EU', 'NA', 'LMS', 'VCS', 'WILDCARD'];
+      const draft = this.protagonistDraft;
+      const effIgn = draft?.ign ?? cp?.ign ?? '';
+      const effRole = draft?.role ?? cp?.role ?? saved.povConfig?.role ?? 'Mid';
+      const effOvr = Number(draft?.ovr ?? cp?.ovr ?? 85);
+      const effRes = draft?.residency ?? cp?.residency ?? 'LPL';
+      const effTeam = draft?.teamPresetId || defaultTeamId;
+      const effSigs = draft?.signatures ?? cp?.signatures ?? [];
+      const effBio = draft?.bio ?? cp?.bio ?? '';
+      const protStrip = renderSignatureAvatarStrip({
+        signatures: effSigs,
+        stagePool,
+        champions: champsDict,
+        pickerKey: 'PROTAGONIST',
+        pickerLabel: '🎯 按头像分类选英雄池',
+        emptyText: '点击右侧按钮按分路与定位头像选择主角招牌英雄',
+      });
       return `<div class="mc-hub-card">
         <h3>🧑‍💻 自定义主角与生涯模式（当前日期 ${esc(saved.currentDate || '')}）</h3>
         ${lock ? `<p class="mc-transfer-banner is-open"><small>🔒 时间线锁定生效中：当前转会/自定义主角与战队世界书将锁定保存至 <strong>${esc(lock.resetAtDate || '赛季末')}</strong>（${esc(lock.nextWindowLabel || '')}），到达下一转会期后将自动校准重置回真实历史状态。</small></p>` : `<p><small>创建后以<strong>替补身份</strong>加入所选战队（队内可随时与<strong>同位置</strong>首发互换）；世界书与自定义主角将锁定保存至下个转会期（${esc(nextWin ? `${nextWin.start} · ${nextWin.label}` : '赛季末')}）后自动校准归位。</small></p>`}
         ${saved.careerMode?.enabled ? `<p class="mc-transfer-banner is-open"><small>🧭 <strong>生涯模式已开启</strong>（注入起点：${esc(saved.careerMode.startedAtDate)}）：时间轴只能前进不能后退，不可跳过关键比赛节点，${esc(saved.careerMode.startedAtDate)} 之前的真实历史积分与赛果已全部锁定。</small> <button type="button" class="mc-tool-btn" data-career-exit>✕ 退出生涯模式</button></p>` : ''}
         ${cp ? `<p><strong>⭐ 当前自定义主角：</strong>${esc(cp.ign)}（${ROLE_LABELS_CN[cp.role] || cp.role} · OVR ${Number(cp.ovr)} · ${esc(cp.residency)}）→ 已于 ${esc(cp.joinedAtDate)} 以替补身份加入 <b>${esc(cp.teamTag)}</b> <button type="button" class="mc-tool-btn" data-protagonist-clear>✕ 移除自定义主角</button></p>` : ''}
         <div class="mc-hub-actions">
-          <label>主角 ID <input class="mc-input" data-protagonist="ign" placeholder="例如：LinChen" maxlength="40" value="${esc(cp?.ign || '')}"></label>
-          <label>位置 <select class="mc-select" data-protagonist="role">${ROLES.map((r) => `<option value="${r}" ${chosen(cp?.role || saved.povConfig?.role || 'Mid', r)}>${ROLE_LABELS_CN[r]}</option>`).join('')}</select></label>
-          <label>OVR <input class="mc-input" type="number" min="60" max="99" data-protagonist="ovr" value="${Number(cp?.ovr || 85)}"></label>
-          <label>赛区 <select class="mc-select" data-protagonist="residency">${RESIDENCY_OPTS.map((reg) => `<option value="${reg}" ${chosen(cp?.residency || 'LPL', reg)}>${reg}</option>`).join('')}</select></label>
-          <label>加入战队 <select class="mc-select" data-protagonist="team">${flatPresets.map((p) => `<option value="${esc(p.preset_id)}" ${chosen(defaultTeamId, p.preset_id)}>[${esc(p.region)}] ${esc(p.team_tag)} · ${esc(p.team_name)}</option>`).join('')}</select></label>
+          <label>主角 ID <input class="mc-input" data-protagonist="ign" placeholder="例如：LinChen" maxlength="40" value="${esc(effIgn)}"></label>
+          <label>位置 <select class="mc-select" data-protagonist="role">${ROLES.map((r) => `<option value="${r}" ${chosen(effRole, r)}>${ROLE_LABELS_CN[r]}</option>`).join('')}</select></label>
+          <label>OVR <input class="mc-input" type="number" min="60" max="99" data-protagonist="ovr" value="${effOvr}"></label>
+          <label>赛区 <select class="mc-select" data-protagonist="residency">${RESIDENCY_OPTS.map((reg) => `<option value="${reg}" ${chosen(effRes, reg)}>${reg}</option>`).join('')}</select></label>
+          <label>加入战队 <select class="mc-select" data-protagonist="team">${flatPresets.map((p) => `<option value="${esc(p.preset_id)}" ${chosen(effTeam, p.preset_id)}>[${esc(p.region)}] ${esc(p.team_tag)} · ${esc(p.team_name)}</option>`).join('')}</select></label>
+        </div>
+        <div class="mc-protagonist-pool-row">
+          <span class="mc-protagonist-pool-label">主角招牌英雄池：</span>
+          ${protStrip}
         </div>
         <div class="mc-hub-actions">
-          <label>招牌英雄 ID <input class="mc-input" data-protagonist="signatures" placeholder="例如：LeeSin,Syndra,Yasuo" value="${esc((cp?.signatures || []).join(','))}"></label>
-          <label>个人世界书/打法词条 <input class="mc-input" data-protagonist="bio" placeholder="例如：青训提拔的新人中单，擅长刺客游走..." maxlength="200" value="${esc(cp?.bio || '')}"></label>
+          <label>招牌英雄 ID <input class="mc-input" data-protagonist="signatures" placeholder="可点上方按头像选，或填英文ID如 LeeSin,Syndra" value="${esc(effSigs.join(','))}"></label>
+          <label>个人世界书/打法词条 <input class="mc-input" data-protagonist="bio" placeholder="例如：青训提拔的新人中单，擅长刺客游走..." maxlength="200" value="${esc(effBio)}"></label>
           <button type="button" class="mc-tool-btn is-pick-ready" data-protagonist-create ${careerScheduleReady ? '' : 'disabled'}>➕ 创建并加入替补席</button>
         </div>
         ${careerScheduleReady ? '' : `<p role="status"><small>${esc(CAREER_SCHEDULE_UNAVAILABLE)}</small></p>`}
@@ -372,11 +397,13 @@ export class SettingsTab {
       </div>
 
       <div class="mc-hub-launch"><p data-launch-issues role="status">${esc(errors.join(' '))}</p><button class="mc-lock-btn is-gold-cta" data-hub-launch ${errors.length ? 'disabled' : ''}>⚔️ 启动 BP 模拟器</button></div>
+      ${this.champPicker.renderModal({ stagePool, champions: champsDict })}
     </section>`;
   }
 
-  bind(root, { saved, stage, timeline = [], schedule = null, presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, persistPreferences = persist, notify, updateSummary, setTeam, customize, launch, resetCalendarProgress }) {
+  bind(root, { saved, stage, stagePool = null, timeline = [], schedule = null, presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, persistPreferences = persist, notify, updateSummary, setTeam, customize, launch, resetCalendarProgress }) {
     const seasonPresets = Array.isArray(allPresets) && allPresets.length ? allPresets : presets;
+    const champsDict = champions || stagePool?.byId || {};
     const warnings = root.querySelector('[data-launch-issues]');
     const launchButton = root.querySelector('[data-hub-launch]');
     const resetCalendarButton = root.querySelector('[data-reset-calendar-progress]');
@@ -870,6 +897,32 @@ export class SettingsTab {
         if (this.pending.get(id) === req) { this.pending.delete(id); showFeedback(false); }
       }
     };
+    root.querySelector('[data-open-champ-picker="PROTAGONIST"]')?.addEventListener('click', () => {
+      const ign = String(root.querySelector('[data-protagonist="ign"]')?.value ?? '');
+      const role = root.querySelector('[data-protagonist="role"]')?.value || 'Mid';
+      const ovr = Number(root.querySelector('[data-protagonist="ovr"]')?.value) || 85;
+      const residency = root.querySelector('[data-protagonist="residency"]')?.value || 'LPL';
+      const teamPresetId = root.querySelector('[data-protagonist="team"]')?.value || '';
+      const signatures = parseSignatureIds(root.querySelector('[data-protagonist="signatures"]')?.value || '', champsDict);
+      const bio = String(root.querySelector('[data-protagonist="bio"]')?.value ?? '');
+      this.protagonistDraft = { ign, role, ovr, residency, teamPresetId, signatures, bio };
+      this.champPicker.open({
+        targetKey: 'PROTAGONIST',
+        playerTitle: `选择自定义主角${ign ? ` ${ign}` : ''}（${ROLE_LABELS_CN[role] || role}）招牌英雄池`,
+        playerRole: role,
+        signatures,
+        champions: champsDict,
+        onConfirm: (selectedIds) => {
+          this.protagonistDraft = { ...this.protagonistDraft, signatures: selectedIds };
+        },
+      });
+      refresh?.();
+    });
+    this.champPicker.bindModal(root, {
+      stagePool,
+      champions: champsDict,
+      onRender: () => refresh?.(),
+    });
     root.querySelector('[data-protagonist-create]')?.addEventListener('click', () => {
       try {
         const ign = String(root.querySelector('[data-protagonist="ign"]')?.value || '').trim();
@@ -877,7 +930,7 @@ export class SettingsTab {
         const ovr = Number(root.querySelector('[data-protagonist="ovr"]')?.value) || 85;
         const residency = root.querySelector('[data-protagonist="residency"]')?.value || 'LPL';
         const teamPresetId = root.querySelector('[data-protagonist="team"]')?.value || '';
-        const signatures = [...new Set(String(root.querySelector('[data-protagonist="signatures"]')?.value || '').split(/[,，\s]+/).filter(Boolean))];
+        const signatures = parseSignatureIds(root.querySelector('[data-protagonist="signatures"]')?.value || '', champsDict);
         const bio = String(root.querySelector('[data-protagonist="bio"]')?.value || '').trim();
         if (champions) {
           const unknown = signatures.filter((c) => !Object.hasOwn(champions, c));
@@ -887,6 +940,7 @@ export class SettingsTab {
           presets: seasonPresets, saved, stage, timelineStages: timeline, schedule,
           currentDate: saved.currentDate, teamPresetId, ign, role, ovr, residency, signatures, bio,
         });
+        this.protagonistDraft = null;
         persist();
         refresh();
         notify?.(`已创建自定义主角并默认开启生涯模式：${res.summary}（时间轴单向前进，${saved.currentDate} 前真实历史积分与赛果已锁定）${res.warning}`);

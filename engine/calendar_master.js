@@ -1,6 +1,20 @@
-import { CHAMPION_TIMELINE_EVENTS } from './timeline_rules.js';
+import {
+  CHAMPION_TIMELINE_EVENTS,
+  SYSTEM_PATCH_CATEGORIES,
+  SYSTEM_PATCH_EVENTS,
+  getSystemEventsForDate,
+  getSystemEventsForSeason,
+  resolveActiveRiftMechanics,
+} from './timeline_rules.js';
 
-export { CHAMPION_TIMELINE_EVENTS };
+export {
+  CHAMPION_TIMELINE_EVENTS,
+  SYSTEM_PATCH_CATEGORIES,
+  SYSTEM_PATCH_EVENTS,
+  getSystemEventsForDate,
+  getSystemEventsForSeason,
+  resolveActiveRiftMechanics,
+};
 export const DATE_MIN = '2016-01-01';
 export const DATE_MAX = '2019-12-31';
 export const DEFAULT_DATE = '2017-10-01';
