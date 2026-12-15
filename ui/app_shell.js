@@ -8,12 +8,19 @@ import { calibrateTimelineOnDateChange, validateCareerDateAdvance } from '../eng
 import { apiPresetKeyId, copyText, createApiKeyStore, escapeHtml as esc, withoutApiKeys } from './client_util.js';
 import { DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, dispose as disposeSoundEngine, playRandomMatchDayAnthem, setGlobalSoundEnabled, stopAnthem, stopBpBgm, subscribeAudioState } from './bp_sound.js';
 import { renderTeamLogo } from './team_logo.js';
-import { bracketIssue, CalendarTab, isBracketTarget, seriesStartingScore } from './tab_calendar_draw.js';
+import { bracketIssue, CalendarTab, isBracketTarget, normalizeCalendarDisplayFilters, seriesStartingScore } from './tab_calendar_draw.js';
 import { isCareerLockedMatch, matchPairKey, resolveScheduledMatch, resultForMatch, scheduledMatchKey, teamTagKey } from '../engine/tournament_draw_scripts.js';
 import { TeamsTab } from './tab_lpl_teams.js';
 import { CONTROLLER_LABELS, SettingsTab, launchIssues } from './tab_settings_launch.js';
 import { PureBPStage } from './pure_bp_stage.js';
 import { createHubStorage, readHubPreferences } from './hub_storage.js';
+import { TacticalBoard, clampFloatingPosition } from './tactical_board.js';
+import { buildTacticalContextSnapshot } from '../engine/tactical_board_client.js';
+
+const LOL_LAUNCHER_ICON_URL = new URL('../assets/lol_launcher_icon.png', import.meta.url).href;
+const LAUNCHER_DRAG_THRESHOLD_PX = 5;
+const LAUNCHER_DEFAULT_SIZE = 54;
+const LAUNCHER_CLICK_DEBOUNCE_MS = 220;
 
 const V2 = 'st_miccheck_v2_config';
 const V3 = 'st_miccheck_v3_config';
@@ -80,6 +87,15 @@ export function makeHubConfig(options, storage, apiKeyStore = createApiKeyStore(
     const apiKey = presetId ? apiKeyStore.loadPreset?.(presetId, baseUrl) || '' : apiKeyStore.load(id, baseUrl);
     return { baseUrl, apiKey, model: value?.model || 'gpt-4o-mini', temperature: value?.temperature ?? 0.6 };
   };
+  const rawTbApi = saved.tacticalBoardApi && typeof saved.tacticalBoardApi === 'object' ? saved.tacticalBoardApi : {};
+  const rawTbTemp = Number(rawTbApi.temperature);
+  const tacticalBoardApi = {
+    channel: typeof rawTbApi.channel === 'string' && rawTbApi.channel.trim() ? rawTbApi.channel.trim() : 'AUTO',
+    baseUrl: typeof rawTbApi.baseUrl === 'string' ? rawTbApi.baseUrl : '',
+    model: typeof rawTbApi.model === 'string' ? rawTbApi.model : '',
+    temperature: Number.isFinite(rawTbTemp) ? Math.max(0, Math.min(1.5, rawTbTemp)) : 0.5,
+    systemPromptExtra: typeof rawTbApi.systemPromptExtra === 'string' ? rawTbApi.systemPromptExtra : '',
+  };
   const calendar = options.calendar ?? createCalendarMaster(timelineStages, worldbookPresets, options.calendarData, options.championsDict);
   // 日历日期是唯一时间来源；旧存档的 stageId 只用来推算首次进入的日期。
   const currentDate = isCalendarDate(saved.currentDate) ? saved.currentDate : (calendar.dateForStage(saved.stageId) ?? DEFAULT_DATE);
@@ -89,6 +105,7 @@ export function makeHubConfig(options, storage, apiKeyStore = createApiKeyStore(
     controllers, showCrossEraPresets: saved.showCrossEraPresets === true, enableChannelB: saved.enableChannelB === true,
     thinkingMode: saved.thinkingMode === 'strategic' ? 'strategic' : 'fast',
     apiChannels: { A: channel('A', saved.apiChannels?.A ?? saved.api), B: channel('B', saved.apiChannels?.B) },
+    tacticalBoardApi,
     apiPresets,
     activeApiPresetIds,
     povConfig: {
@@ -107,6 +124,7 @@ export function makeHubConfig(options, storage, apiKeyStore = createApiKeyStore(
     customAnthemUrls: saved.customAnthemUrls && typeof saved.customAnthemUrls === 'object' ? saved.customAnthemUrls : {},
     nativeCleanMode: saved.nativeCleanMode === true,
     mobileBpMode: saved.mobileBpMode === true,
+    calendarDisplayFilters: normalizeCalendarDisplayFilters(saved.calendarDisplayFilters),
     teamOverrides: saved.teamOverrides && typeof saved.teamOverrides === 'object' ? saved.teamOverrides : {},
     calendarDrawOverrides: saved.calendarDrawOverrides && typeof saved.calendarDrawOverrides === 'object' ? saved.calendarDrawOverrides : {},
     calendarDerivedDrawKeys: Array.isArray(saved.calendarDerivedDrawKeys) ? saved.calendarDerivedDrawKeys : [],
@@ -146,7 +164,7 @@ export class AppShell {
     this.pendingCalendarLaunch = null;
     this.resetSeries = new WeakSet();
     this.tabs = {
-      calendar: new CalendarTab({ timelineStages, worldbookPresets, lplSchedule: options.lplSchedule, history: options.tournamentHistory }),
+      calendar: new CalendarTab({ timelineStages, worldbookPresets, lplSchedule: options.lplSchedule, history: options.tournamentHistory, displayFilters: this.config.calendarDisplayFilters }),
       teams: new TeamsTab(),
       settings: new SettingsTab(apiKeyStore),
     };
@@ -167,6 +185,9 @@ export class AppShell {
       ...options,
       mountRoot,
       onReturn: (targetTab = 'settings') => this.open(targetTab),
+      onToggleTacticalBoard: () => this.toggleTacticalBoard(),
+      onVisibilityChange: () => this.syncTacticalBoardVisibility(),
+      onMatchLifecycleChange: (event) => this.handleBpLifecycleChange(event),
       onSettingsChange: (patchObj) => {
         if (patchObj && typeof patchObj === 'object') {
           Object.assign(this.config, patchObj);
@@ -184,6 +205,34 @@ export class AppShell {
         return { status, message };
       },
     });
+    // 战术板独立 API 密钥严格仅存会话内存，绝不写入 localStorage
+    this.tacticalApiKey = '';
+    this.tacticalBoard = new TacticalBoard({
+      getContextSnapshot: (mode) => buildTacticalContextSnapshot(this, { boardMode: mode }),
+      getApiState: () => ({
+        apiChannels: this.config.apiChannels,
+        enableChannelB: this.config.enableChannelB,
+        tacticalApiConfig: {
+          ...(this.config.tacticalBoardApi || {}),
+          apiKey: this.tacticalApiKey,
+        },
+      }),
+      onTacticalApiChange: (patch) => this.updateTacticalBoardApi(patch),
+      initialChannel: this.config.tacticalBoardApi?.channel || 'AUTO',
+      storage: this.storage,
+      defaultMountRoot: mountRoot,
+    });
+    this.tacticalBoard.pluginVisible = false;
+    this.launcherBtn = null;
+    this.launcherPos = null;
+    this._launcherClickTimer = null;
+    this._launcherDragState = null;
+    this._launcherSuppressClickUntil = 0;
+    this._launcherListenersAttached = false;
+    this._onLauncherFullscreenChange = () => this.#syncLauncherHostContainer();
+    this._onLauncherWindowResize = () => this.#clampLauncherPosition();
+    this._onLauncherPointerMove = (e) => this.#handleLauncherPointerMove(e);
+    this._onLauncherPointerUp = () => this.#handleLauncherPointerUp();
   }
 
   get board() { return this.pure.board; }
@@ -272,7 +321,7 @@ export class AppShell {
   resetCalendarProgress() {
     const oldTab = this.tabs.calendar;
     const nextTab = new CalendarTab({ timelineStages: this.timeline, worldbookPresets: this.presets,
-      lplSchedule: oldTab.lplSchedule, history: oldTab.history });
+      lplSchedule: oldTab.lplSchedule, history: oldTab.history, displayFilters: this.config.calendarDisplayFilters });
     // Stage the reset off-screen. A failed or stale save must leave this page's
     // existing progress, calendar drafts, and resumable game untouched.
     const nextConfig = { ...this.config, careerMode: null, matchResults: {},
@@ -323,18 +372,254 @@ export class AppShell {
     return receipt;
   }
 
+  isPluginVisible() {
+    const hubVisible = Boolean(this.overlay && !this.overlay.classList?.contains?.('mc-hidden'));
+    const bpVisible = Boolean(this.pure?.overlayEl && !this.pure.overlayEl.classList?.contains?.('mc-hidden'));
+    return hubVisible || bpVisible;
+  }
+
+  syncTacticalBoardVisibility() {
+    const visible = this.isPluginVisible();
+    this.tacticalBoard?.setPluginVisible?.(visible);
+    return visible;
+  }
+
+  updateTacticalBoardApi(patch) {
+    if (!patch || typeof patch !== 'object') return;
+    const nextPrefs = { ...(this.config.tacticalBoardApi || {}) };
+    let prefsChanged = false;
+    if (Object.hasOwn(patch, 'channel') && typeof patch.channel === 'string') {
+      nextPrefs.channel = patch.channel.trim() || 'AUTO';
+      prefsChanged = true;
+    }
+    if (Object.hasOwn(patch, 'baseUrl') && typeof patch.baseUrl === 'string') {
+      const previousUrl = String(nextPrefs.baseUrl || '').trim();
+      const nextUrl = patch.baseUrl.trim();
+      if (previousUrl && previousUrl !== nextUrl) {
+        // 密钥只对原服务地址有效，换地址立即从内存中移除，避免误发给新端点。
+        this.tacticalApiKey = '';
+      }
+      nextPrefs.baseUrl = nextUrl;
+      prefsChanged = true;
+    }
+    if (Object.hasOwn(patch, 'apiKey')) {
+      this.tacticalApiKey = typeof patch.apiKey === 'string' ? patch.apiKey : '';
+    }
+    if (Object.hasOwn(patch, 'model') && typeof patch.model === 'string') {
+      nextPrefs.model = patch.model.trim();
+      prefsChanged = true;
+    }
+    if (Object.hasOwn(patch, 'temperature')) {
+      const num = Number(patch.temperature);
+      nextPrefs.temperature = Number.isFinite(num) ? Math.max(0, Math.min(1.5, num)) : 0.5;
+      prefsChanged = true;
+    }
+    if (Object.hasOwn(patch, 'systemPromptExtra') && typeof patch.systemPromptExtra === 'string') {
+      nextPrefs.systemPromptExtra = patch.systemPromptExtra;
+      prefsChanged = true;
+    }
+    if (prefsChanged) {
+      this.config.tacticalBoardApi = nextPrefs;
+      this.persist({ preferencesOnly: true });
+    }
+  }
+
+  handleBpLifecycleChange(event) {
+    if (!event || !this.tacticalBoard) return;
+    if (event.type === 'start') {
+      this.tacticalBoard.resetBpSession?.({ reason: event.reason || 'match_started', switchToBp: true });
+    } else if (event.type === 'game_finished' || event.type === 'close') {
+      this.tacticalBoard.resetBpSession?.({ reason: event.reason || event.type });
+    }
+  }
+
+  #getViewportSize() {
+    const win = globalThis.window;
+    const docEl = globalThis.document?.documentElement;
+    return {
+      width: Number(win?.innerWidth || docEl?.clientWidth || 1280),
+      height: Number(win?.innerHeight || docEl?.clientHeight || 720),
+    };
+  }
+
+  #applyLauncherPosition() {
+    if (!this.launcherBtn?.style || !this.launcherPos) return;
+    this.launcherBtn.style.left = `${this.launcherPos.x}px`;
+    this.launcherBtn.style.top = `${this.launcherPos.y}px`;
+    this.launcherBtn.style.right = 'auto';
+    this.launcherBtn.style.bottom = 'auto';
+  }
+
+  #clampLauncherPosition() {
+    const vp = this.#getViewportSize();
+    const rect = this.launcherBtn?.getBoundingClientRect?.();
+    const w = rect?.width || LAUNCHER_DEFAULT_SIZE;
+    const h = rect?.height || LAUNCHER_DEFAULT_SIZE;
+    const rawX = this.launcherPos ? this.launcherPos.x : vp.width - w - 18;
+    const rawY = this.launcherPos ? this.launcherPos.y : vp.height - h - 92;
+    this.launcherPos = clampFloatingPosition(rawX, rawY, w, h, vp.width, vp.height);
+    this.#applyLauncherPosition();
+  }
+
+  #syncLauncherHostContainer() {
+    if (!this.launcherBtn) return;
+    const doc = globalThis.document;
+    const fsEl = doc?.fullscreenElement || doc?.webkitFullscreenElement || null;
+    const target = fsEl || this.mountRoot || doc?.body || null;
+    if (target && this.launcherBtn.parentNode !== target) {
+      if (typeof target.append === 'function') target.append(this.launcherBtn);
+      else if (typeof target.appendChild === 'function') target.appendChild(this.launcherBtn);
+    }
+    this.#clampLauncherPosition();
+  }
+
+  #startLauncherDrag(event) {
+    if (event?.button !== undefined && event.button !== 0) return;
+    if (!this.launcherPos) this.#clampLauncherPosition();
+    const rect = this.launcherBtn?.getBoundingClientRect?.();
+    this._launcherDragState = {
+      startX: Number(event?.clientX) || 0,
+      startY: Number(event?.clientY) || 0,
+      originX: this.launcherPos?.x ?? 0,
+      originY: this.launcherPos?.y ?? 0,
+      boxWidth: rect?.width || LAUNCHER_DEFAULT_SIZE,
+      boxHeight: rect?.height || LAUNCHER_DEFAULT_SIZE,
+      moved: false,
+    };
+    const dragHost = globalThis.window || globalThis.document;
+    dragHost?.addEventListener?.('pointermove', this._onLauncherPointerMove);
+    dragHost?.addEventListener?.('pointerup', this._onLauncherPointerUp);
+    dragHost?.addEventListener?.('pointercancel', this._onLauncherPointerUp);
+    dragHost?.addEventListener?.('mousemove', this._onLauncherPointerMove);
+    dragHost?.addEventListener?.('mouseup', this._onLauncherPointerUp);
+  }
+
+  #handleLauncherPointerMove(event) {
+    const drag = this._launcherDragState;
+    if (!drag) return;
+    const dx = (Number(event?.clientX) || 0) - drag.startX;
+    const dy = (Number(event?.clientY) || 0) - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < LAUNCHER_DRAG_THRESHOLD_PX) return;
+    drag.moved = true;
+    this.launcherBtn?.classList?.add?.('is-dragging');
+    const vp = this.#getViewportSize();
+    this.launcherPos = clampFloatingPosition(
+      drag.originX + dx,
+      drag.originY + dy,
+      drag.boxWidth,
+      drag.boxHeight,
+      vp.width,
+      vp.height,
+    );
+    this.#applyLauncherPosition();
+  }
+
+  #detachLauncherDragListeners() {
+    const dragHost = globalThis.window || globalThis.document;
+    dragHost?.removeEventListener?.('pointermove', this._onLauncherPointerMove);
+    dragHost?.removeEventListener?.('pointerup', this._onLauncherPointerUp);
+    dragHost?.removeEventListener?.('pointercancel', this._onLauncherPointerUp);
+    dragHost?.removeEventListener?.('mousemove', this._onLauncherPointerMove);
+    dragHost?.removeEventListener?.('mouseup', this._onLauncherPointerUp);
+  }
+
+  #handleLauncherPointerUp() {
+    const drag = this._launcherDragState;
+    if (!drag) return;
+    this._launcherDragState = null;
+    this.launcherBtn?.classList?.remove?.('is-dragging');
+    this.#detachLauncherDragListeners();
+    if (drag.moved) {
+      if (this._launcherClickTimer) {
+        clearTimeout(this._launcherClickTimer);
+        this._launcherClickTimer = null;
+      }
+      this._launcherSuppressClickUntil = Date.now() + 300;
+    }
+  }
+
+  handleLauncherSingleClick() {
+    if (!this.isPluginVisible()) {
+      if (this.pure?.hasActiveMatch?.()) this.pure.resume();
+      else this.open();
+    } else {
+      this.syncTacticalBoardVisibility();
+    }
+  }
+
+  handleLauncherDoubleClick() {
+    if (!this.isPluginVisible()) {
+      if (this.pure?.hasActiveMatch?.()) this.pure.resume();
+      else this.open();
+      this.tacticalBoard?.mount?.(this.mountRoot);
+      this.syncTacticalBoardVisibility();
+      this.tacticalBoard?.openPanel?.();
+      return;
+    }
+    this.tacticalBoard?.mount?.(this.mountRoot);
+    this.syncTacticalBoardVisibility();
+    this.tacticalBoard?.toggle?.();
+  }
+
   mountLauncherButton() {
-    if (document.getElementById('mc-launcher-fab')) return;
-    const button = document.createElement('button');
+    const doc = globalThis.document;
+    if (!doc || typeof doc.createElement !== 'function') return;
+    if (doc.getElementById?.('mc-launcher-fab')) return;
+    const button = doc.createElement('button');
+    button.type = 'button';
     button.id = 'mc-launcher-fab';
     button.className = 'mc-launcher-fab';
-    button.textContent = '⚔️ 传奇永不灭';
-    button.onclick = () => this.open();
-    this.mountRoot.append(button);
+    const label = '单击打开插件 · 双击打开悬浮战术板 · 按住可拖动';
+    button.title = label;
+    button.setAttribute?.('aria-label', label);
+    button.innerHTML = `<img class="mc-launcher-lol-img" src="${esc(LOL_LAUNCHER_ICON_URL)}" alt="英雄联盟 · 传奇永不灭" draggable="false" />`;
+
+    button.addEventListener?.('pointerdown', (e) => this.#startLauncherDrag(e));
+    button.addEventListener?.('click', () => {
+      if (Date.now() < this._launcherSuppressClickUntil) return;
+      if (this._launcherClickTimer) {
+        clearTimeout(this._launcherClickTimer);
+        this._launcherClickTimer = null;
+      }
+      this._launcherClickTimer = setTimeout(() => {
+        this._launcherClickTimer = null;
+        this.handleLauncherSingleClick();
+      }, LAUNCHER_CLICK_DEBOUNCE_MS);
+    });
+    button.addEventListener?.('dblclick', (e) => {
+      e?.preventDefault?.();
+      if (this._launcherClickTimer) {
+        clearTimeout(this._launcherClickTimer);
+        this._launcherClickTimer = null;
+      }
+      if (Date.now() < this._launcherSuppressClickUntil) return;
+      this.handleLauncherDoubleClick();
+    });
+
+    this.launcherBtn = button;
+    this.#clampLauncherPosition();
+    const fsEl = doc.fullscreenElement || doc.webkitFullscreenElement || null;
+    const host = fsEl || this.mountRoot || doc.body;
+    if (typeof host?.append === 'function') host.append(button);
+    else if (typeof host?.appendChild === 'function') host.appendChild(button);
+
+    if (!this._launcherListenersAttached) {
+      doc.addEventListener?.('fullscreenchange', this._onLauncherFullscreenChange);
+      doc.addEventListener?.('webkitfullscreenchange', this._onLauncherFullscreenChange);
+      globalThis.window?.addEventListener?.('resize', this._onLauncherWindowResize);
+      this._launcherListenersAttached = true;
+    }
+  }
+
+  toggleTacticalBoard() {
+    this.tacticalBoard?.mount?.(this.mountRoot);
+    this.syncTacticalBoardVisibility();
+    this.tacticalBoard?.toggle?.();
   }
 
   open(tab = this.tab) {
     if (this.pure.hasActiveMatch()) this.pure.hide();
+    this.tacticalBoard?.mount?.(this.mountRoot);
     if (!this.overlay) {
       this.overlay = document.createElement('div');
       this.overlay.className = 'mc-overlay mc-hub-overlay';
@@ -363,6 +648,7 @@ export class AppShell {
       this.syncCalendarMatchDayAnthem();
     }
     this.render();
+    this.syncTacticalBoardVisibility();
   }
 
   close() {
@@ -373,13 +659,30 @@ export class AppShell {
     stopAnthem();
     this._lastAnthemDate = '';
     this.overlay?.classList.add('mc-hidden');
+    this.syncTacticalBoardVisibility();
   }
 
   unmount() {
+    if (this._launcherClickTimer) {
+      clearTimeout(this._launcherClickTimer);
+      this._launcherClickTimer = null;
+    }
+    this.#detachLauncherDragListeners();
+    this._launcherDragState = null;
+    if (this._launcherListenersAttached) {
+      const doc = globalThis.document;
+      doc?.removeEventListener?.('fullscreenchange', this._onLauncherFullscreenChange);
+      doc?.removeEventListener?.('webkitfullscreenchange', this._onLauncherFullscreenChange);
+      globalThis.window?.removeEventListener?.('resize', this._onLauncherWindowResize);
+      this._launcherListenersAttached = false;
+    }
     this.close();
+    this.tacticalBoard?.unmount?.();
     this.pure?.close?.();
     this.overlay?.remove?.();
     this.overlay = null;
+    this.launcherBtn?.remove?.();
+    this.launcherBtn = null;
     const fab = globalThis.document?.getElementById?.('mc-launcher-fab');
     fab?.remove?.();
     disposeSoundEngine();
@@ -755,7 +1058,7 @@ export class AppShell {
     const stagePool = buildStageChampionPool(this.champions, stage);
     const directive = this.preMatch.directiveDraft ?? this.buildCurrentPreMatchDirective(stagePool);
     const renderSideCard = (label, team, cls) => `<div class="mc-field-box mc-prematch-team ${cls}">
-      <label class="mc-team-inline">${renderTeamLogo(team, { date: match?.date || stage.currentDate, size: 24 })}<span>${label} · ${esc(team.team_name)}（教练：${esc(team.coach_name)}）</span></label>
+      <label class="mc-team-inline mc-prematch-team-head ${cls}">${renderTeamLogo(team, { date: match?.date || stage.currentDate, size: 24 })}<span class="mc-side-pill ${cls}">${label}</span><span class="mc-prematch-team-title">${esc(team.team_name)}（教练：${esc(team.coach_name)}）</span></label>
       <div class="mc-prematch-roster">${ROLES.map((role) => {
         const p = team.players?.[role] || {};
         const sigs = getStageSignatures(stagePool, p.signatures).slice(0, 3).map((id) => stagePool.byId[id]?.name_cn || id).join('/');
@@ -774,7 +1077,7 @@ export class AppShell {
             <span>${esc(match.venue || '')}</span>
             <button type="button" class="mc-tool-btn" data-prematch-swap>⇄ 互换蓝红选边</button>
           </div>
-          <div class="mc-grid-2">${renderSideCard('🟦 蓝色方', blueTeam, 'is-blue')}${renderSideCard('🟥 红色方', redTeam, 'is-red')}</div>
+          <div class="mc-grid-2">${renderSideCard('蓝色方', blueTeam, 'is-blue')}${renderSideCard('红色方', redTeam, 'is-red')}</div>
           <div class="mc-grid-2">
             <div class="mc-field-box">
               <label for="mc-prematch-view">赛前叙事视角</label>
@@ -846,7 +1149,19 @@ export class AppShell {
       const profile = this.config[key(side)];
       return `${this.seatDateIssues(profile, side).length ? '待重选' : profile?.team_tag || '未选'}（${CONTROLLER_LABELS[this.config.controllers[side]]}）`;
     };
-    return `${this.selection.currentDate} · ${this.stage.stage_name} · 梯度快照 ${this.stage.patch}｜🟦 ${team('BLUE')} vs 🟥 ${team('RED')}`;
+    return `${this.selection.currentDate} · ${this.stage.stage_name} · 梯度快照 ${this.stage.patch}｜${team('BLUE')} vs ${team('RED')}`;
+  }
+
+  renderSummaryHtml() {
+    const seatInfo = (side) => {
+      const profile = this.config[key(side)];
+      const tag = this.seatDateIssues(profile, side).length ? '待重选' : profile?.team_tag || '未选';
+      const ctrl = CONTROLLER_LABELS[this.config.controllers[side]] || '';
+      return { tag, ctrl };
+    };
+    const blue = seatInfo('BLUE');
+    const red = seatInfo('RED');
+    return `<span class="mc-hub-meta-pill">${esc(this.selection.currentDate)} · ${esc(this.stage.stage_name)} · 梯度快照 ${esc(this.stage.patch)}</span><span class="mc-hub-vs-pill" aria-label="${esc(blue.tag)} 对阵 ${esc(red.tag)}"><span class="mc-hub-vs-side is-blue"><b>${esc(blue.tag)}</b><small>${esc(blue.ctrl)}</small></span><span class="mc-hub-vs-sep">VS</span><span class="mc-hub-vs-side is-red"><b>${esc(red.tag)}</b><small>${esc(red.ctrl)}</small></span></span>`;
   }
 
   notify(message) {
@@ -888,7 +1203,9 @@ export class AppShell {
     const practiceOptions = practice?.date === this.selection.currentDate && practice.pair === pair ? practice.options : null;
     const resolvedSeries = seriesOptions ?? practiceOptions ?? { format: this.config.seriesFormat || 'BO3' };
     this.practiceSeries = null;
+    this.tacticalBoard?.mount?.(this.mountRoot);
     this.pure.start(this.config, this.stage, resolvedSeries);
+    this.syncTacticalBoardVisibility();
     this.pendingCalendarLaunch = null;
   }
 
@@ -913,12 +1230,13 @@ export class AppShell {
     const dateTitle = careerEnabled ? '选择预览日期，不会推进生涯' : '年月日总控：切换任意日期';
     const dateControl = `<label class="mc-date-pill" for="mc-current-date" title="${esc([dateTitle, ...(dateNote.length ? [`${dateNote.join('；')}，非逐日史料。`] : [])].join(' · '))}"><span>${careerEnabled ? '预览日期' : '跳转日期'}</span><input class="mc-date-pill-input" id="mc-current-date" type="date" min="${DATE_MIN}" max="${DATE_MAX}" value="${esc(viewed.currentDate)}"></label>`;
     const content = this.tab === 'calendar'
-      ? tab.render(stage, stagePool, this.config.teamOverrides, this.selection.currentDate, this.config.calendarDrawOverrides, this.config.matchResults, this.config.careerMode, dateControl, careerView, { lazyPanels: true })
+      ? tab.render(stage, stagePool, this.config.teamOverrides, this.selection.currentDate, this.config.calendarDrawOverrides, this.config.matchResults, this.config.careerMode, dateControl, careerView, { lazyPanels: true, displayFilters: this.config.calendarDisplayFilters })
       : tab.render(options);
     const resumeBtn = this.pure.hasActiveMatch() ? '<button class="mc-tool-btn is-pick-ready" data-hub-resume>▶ 返回当前对局</button>' : '';
-    root.innerHTML = `<div class="mc-client-shell mc-hub-shell"><header class="mc-hub-header"><div><span class="mc-hub-brand">⚔️ 传奇永不灭</span><span data-hub-summary class="mc-hub-summary">${esc(this.summary())}</span></div><div class="mc-hub-actions">${resumeBtn}<button class="mc-tool-btn" data-hub-quick-start ${inspection ? 'disabled title="请先返回当前生涯日或跳转到预览日"' : ''}>${this.pure.hasActiveMatch() ? '新开 BP' : '启动 BP'}</button><button class="mc-tool-btn" data-hub-close>✕ 收起</button></div></header>
+    root.innerHTML = `<div class="mc-client-shell mc-hub-shell"><header class="mc-hub-header"><div class="mc-hub-header-main"><span class="mc-hub-brand"><img class="mc-hub-brand-icon" src="${esc(LOL_LAUNCHER_ICON_URL)}" alt="" aria-hidden="true" draggable="false" /><span>传奇永不灭</span></span><div data-hub-summary class="mc-hub-summary">${this.renderSummaryHtml()}</div></div><div class="mc-hub-actions">${resumeBtn}<button class="mc-tool-btn" data-hub-tactical-board>📋 战术板</button><button class="mc-tool-btn" data-hub-quick-start ${inspection ? 'disabled title="请先返回当前生涯日或跳转到预览日"' : ''}>${this.pure.hasActiveMatch() ? '新开 BP' : '启动 BP'}</button><button class="mc-tool-btn" data-hub-close>✕ 收起</button></div></header>
     <nav class="mc-hub-nav" aria-label="大厅">${Object.entries(TABS).map(([id, name]) => `<button class="mc-tool-btn ${this.tab === id ? 'is-pick-ready' : ''}" data-hub-tab="${id}" aria-current="${this.tab === id ? 'page' : 'false'}">${name}</button>`).join('')}</nav><p class="mc-error-strip" data-hub-notice role="status" ${this.notice ? '' : 'hidden'}>${esc(this.notice)}</p><p class="mc-error-strip" data-hub-save-warning role="status" ${this.saveWarning ? '' : 'hidden'}>${esc(this.saveWarning)}</p><main class="mc-hub-body">${content}</main>${inspection ? '' : this.renderPreMatchModal()}</div>`;
     root.querySelector('[data-hub-close]').onclick = () => this.close();
+    root.querySelector('[data-hub-tactical-board]')?.addEventListener('click', () => this.toggleTacticalBoard());
     root.querySelector('[data-hub-resume]')?.addEventListener('click', () => { this.close(); this.pure.resume(); });
     const quickStart = root.querySelector('[data-hub-quick-start]');
     quickStart.onclick = () => this.launch();
@@ -968,6 +1286,11 @@ export class AppShell {
         onResetMatchResult: (matchId) => this.resetMatchResult(matchId),
         onAnthemNext: () => { this.syncCalendarMatchDayAnthem({ forceNext: true }); this.render(); },
         onAnthemStop: () => { stopAnthem(); this._lastAnthemDate = ''; this.render(); },
+        onCalendarDisplayFiltersChange: (next) => {
+          this.config.calendarDisplayFilters = normalizeCalendarDisplayFilters(next);
+          this.persist({ preferencesOnly: true });
+          if (this.tab === 'calendar') this.render();
+        },
         onRefresh: ({ persist = true } = {}) => {
           if (this.tabs.calendar !== tab) return;
           if (persist && !(this.tab === 'calendar' && this.careerInspection)) this.persist();
@@ -979,7 +1302,7 @@ export class AppShell {
       refresh: () => { if (this.tabs[this.tab] === tab) this.render(); },
       persist: () => this.persist(), persistPreferences: () => this.persist({ preferencesOnly: true }),
       notify: (message) => this.notify(message), setTeam: (side, team) => this.setTeam(side, team),
-      updateSummary: () => { root.querySelector('[data-hub-summary]').textContent = this.summary(); },
+      updateSummary: () => { const el = root.querySelector('[data-hub-summary]'); if (el) el.innerHTML = this.renderSummaryHtml(); },
       customize: (side) => { this.tabs.teams.editSide = side; this.open('teams'); }, launch: () => this.launch(),
       resetCalendarProgress: () => this.resetCalendarProgress(),
     });

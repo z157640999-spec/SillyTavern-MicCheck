@@ -11,6 +11,8 @@ const calendarData = loadJson('calendar_config');
 
 import { parseAudioZipArchive } from '../ui/audio_zip_import.js';
 import {
+  BP_BGM_TRACKS,
+  WORLDS_ANTHEMS,
   clearImportedAudioPools,
   clearMissingAudioCache,
   clearUploadedAnthemFile,
@@ -191,6 +193,48 @@ test('ZIP 解析器：同时支持 Stored 与 Deflate 压缩流、跳过非音�
   assert.equal(flacEntry?.mimeType, 'audio/flac');
   assert.equal(mp3Entry?.mimeType, 'audio/mpeg');
   assert.equal(await flacEntry.blob.text(), `THEME_PAYLOAD_0_${THEME_FILES_16[0]}`);
+});
+
+test('内置双曲库严格对齐 26 首曲目清单（16 首主题曲 + 10 首 BP 专用曲，不含已删旧曲目）', () => {
+  assert.equal(WORLDS_ANTHEMS.length, 16, 'WORLDS_ANTHEMS 应严格包含 16 首英雄联盟主题曲');
+  assert.equal(BP_BGM_TRACKS.length, 10, 'BP_BGM_TRACKS 应严格包含 10 首 BP 专用曲');
+
+  // 保留原有 S6–S16 ID 兼容既有配置
+  for (let s = 6; s <= 16; s += 1) {
+    assert.ok(WORLDS_ANTHEMS.some((a) => a.id === `S${s}`), `WORLDS_ANTHEMS 应保留既有 ID: S${s}`);
+  }
+  assert.deepEqual(
+    BP_BGM_TRACKS.map((t) => t.id),
+    ['BP_01', 'BP_02', 'BP_03', 'BP_04', 'BP_05', 'BP_06', 'BP_07', 'BP_08', 'BP_09', 'BP_10'],
+  );
+
+  // 严格核对 16 首主题曲与 10 首 BP 专用曲清单（集合完全一致）
+  assert.deepEqual(
+    new Set(WORLDS_ANTHEMS.map((a) => a.sourceFile)),
+    new Set(THEME_FILES_16),
+    'WORLDS_ANTHEMS 清单必须与 16 首英雄联盟主题曲完全一致',
+  );
+  assert.deepEqual(
+    new Set(BP_BGM_TRACKS.map((t) => t.sourceFile)),
+    new Set(BP_FILES_10),
+    'BP_BGM_TRACKS 清单必须与 10 首 BP 专用曲完全一致',
+  );
+
+  // 确认已删除的 8 首旧 BP 曲目不残留于内置曲库
+  const removedOldTitles = [
+    'High Jump',
+    'Neon Anarchy',
+    'Dragon Of The West',
+    'Level Up',
+    'Viper',
+    'Always Ready',
+    'Aerolite',
+    'Crossroads',
+  ];
+  const allBuiltInTitles = new Set([...BP_BGM_TRACKS, ...WORLDS_ANTHEMS].map((t) => t.title));
+  for (const oldTitle of removedOldTitles) {
+    assert.equal(allBuiltInTitles.has(oldTitle), false, `已删除旧曲目不应残留于内置曲库：${oldTitle}`);
+  }
 });
 
 test('ZIP 解析器：子目录分类规则优先于文件名，且兼容 Windows GBK 编码中文文件名', async () => {

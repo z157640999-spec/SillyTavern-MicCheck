@@ -1,7 +1,13 @@
 import {
   CHAMPION_TIMELINE_EVENTS,
+  LOCKED_TOURNAMENT_PATCH_WINDOWS,
+  PATCH_REALMS,
   SYSTEM_PATCH_CATEGORIES,
   SYSTEM_PATCH_EVENTS,
+  getActiveRealmPatches,
+  getPatchScheduleForRealm,
+  getRealmDateForPatch,
+  getRealmEventsForDate,
   getSystemEventsForDate,
   getSystemEventsForSeason,
   resolveActiveRiftMechanics,
@@ -9,8 +15,14 @@ import {
 
 export {
   CHAMPION_TIMELINE_EVENTS,
+  LOCKED_TOURNAMENT_PATCH_WINDOWS,
+  PATCH_REALMS,
   SYSTEM_PATCH_CATEGORIES,
   SYSTEM_PATCH_EVENTS,
+  getActiveRealmPatches,
+  getPatchScheduleForRealm,
+  getRealmDateForPatch,
+  getRealmEventsForDate,
   getSystemEventsForDate,
   getSystemEventsForSeason,
   resolveActiveRiftMechanics,

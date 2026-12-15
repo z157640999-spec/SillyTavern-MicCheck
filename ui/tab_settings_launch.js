@@ -129,7 +129,10 @@ export class SettingsTab {
       const list = groups.map((g) => `<optgroup label="${esc(g.label)}">${g.presets.map((p) => `<option value="${esc(p.preset_id)}" ${chosen(team?.preset_id, p.preset_id)}>[${esc(p.season)}] ${esc(p.team_name)}</option>`).join('')}</optgroup>`).join('');
       const hasActive = groups.some((g) => g.presets.some((p) => p.preset_id === team?.preset_id));
       const controls = Object.entries(CONTROLLER_LABELS).filter(([id]) => id !== 'SESSION_BRIDGE' || bridgeAvailable);
-      return `<div class="mc-hub-card"><h3 class="mc-team-inline">${team ? renderTeamLogo(team, { date: saved.currentDate, size: 24 }) : ''}<span>${side === 'BLUE' ? '🟦 蓝方' : '🟥 红方'}</span></h3><label>阵容<select class="mc-select" data-seat="${side}"><option value="" ${hasActive ? '' : 'selected'}>${team?.preset_id && !hasActive ? '请选择当日阵容' : esc(team?.team_name || '请选择阵容')}</option>${list}</select></label>
+      const isBlue = side === 'BLUE';
+      const displayTag = team?.team_tag || team?.team_name || '未选战队';
+      const displaySub = team?.team_name && team.team_name !== displayTag ? team.team_name : '';
+      return `<div class="mc-hub-card mc-seat-card ${isBlue ? 'is-seat-blue' : 'is-seat-red'}" data-seat-card="${side}"><h3 class="mc-team-inline mc-seat-card-head">${team ? renderTeamLogo(team, { date: saved.currentDate, size: 28 }) : ''}<span class="mc-seat-card-title"><strong>${esc(displayTag)}</strong>${displaySub ? `<small>${esc(displaySub)}</small>` : ''}</span></h3><label>阵容<select class="mc-select" data-seat="${side}"><option value="" ${hasActive ? '' : 'selected'}>${team?.preset_id && !hasActive ? '请选择当日阵容' : esc(team?.team_name || '请选择阵容')}</option>${list}</select></label>
         <label>执子方<select class="mc-select" data-controller="${side}">${controls.map(([id, label]) => `<option value="${id}" ${chosen(saved.controllers[side], id)}>${esc(label)}</option>`).join('')}</select></label><button type="button" class="mc-tool-btn" data-customize="${side}">自定义阵容</button></div>`;
     }).join('');
     const channel = (id) => {
@@ -238,7 +241,7 @@ export class SettingsTab {
               <label class="mc-switch-inline"><input type="checkbox" data-setting="showCrossEraPresets" ${bool(saved.showCrossEraPresets)}> 允许跨赛季或赛段的国际阵容（LPL 始终按日期）</label>
             </div>
           </div>
-          <div class="mc-hub-grid">${seats}</div>
+          <div class="mc-hub-grid mc-seat-matchup-grid">${seats}</div>
           ${renderThinkingCard({ showQuickApiBar: true })}
           <div class="mc-hub-card">
             <h3>📅 日历进程</h3>
@@ -277,7 +280,7 @@ export class SettingsTab {
               <label class="mc-toggle-card">
                 <input type="checkbox" data-setting="bgmEnabled" ${bool(bgmOn)}>
                 <div>
-                  <strong>🎵 BP 通用背景音乐（9 首曲池 · 每局随机不重复）</strong>
+                  <strong>🎵 BP 通用背景音乐（10 首 BP 专用曲 · 每局随机不重复）</strong>
                   <small>仅在 BP 期间播放，BO3/BO5 一场比赛内每一局都会随机切换不同曲目、绝不重复；结束 BP 或返回大厅自动停播。</small>
                 </div>
               </label>
@@ -329,7 +332,7 @@ export class SettingsTab {
             ` : `<p data-audio-zip-summary><small>尚未导入压缩包；未导入时默认使用下方内置合成器或单曲绑定音频。</small></p>`}
           </div>
           <div class="mc-hub-card">
-            <h3>🎧 BP 背景音乐曲池（9 首电竞 BP 曲 · 单场系列赛每局不重复）</h3>
+            <h3>🎧 BP 背景音乐曲池（10 首 BP 专用曲 · 单场系列赛每局不重复）</h3>
             <div class="mc-anthem-grid">${BP_BGM_TRACKS.map((t, idx) => {
               const checked = enabledBpSet.has(t.id);
               const playing = activeBpTrack?.id === t.id;
@@ -345,12 +348,12 @@ export class SettingsTab {
             }).join('')}</div>
           </div>
           <div class="mc-hub-card">
-            <h3>🎶 日历比赛日主题曲（S6–S16 全球总决赛主题曲随机播放）</h3>
+            <h3>🎶 日历比赛日主题曲（16 首英雄联盟主题曲随机播放）</h3>
             <div class="mc-hub-actions" style="margin-bottom:10px;">
               <label class="mc-switch-inline"><input type="checkbox" data-setting="matchDayAnthemEnabled" ${bool(matchDayAnthemOn)}> 日历切换至比赛日时随机播放已勾选主题曲（进入 BP 时自动切回 BP 音乐）</label>
-              <button type="button" class="mc-tool-btn" data-anthem-preset="all">全选 S6–S16</button>
-              <button type="button" class="mc-tool-btn" data-anthem-preset="classic">经典 S6–S9</button>
-              <button type="button" class="mc-tool-btn" data-anthem-preset="modern">近年 S10–S16</button>
+              <button type="button" class="mc-tool-btn" data-anthem-preset="all">全选 16 首主题曲</button>
+              <button type="button" class="mc-tool-btn" data-anthem-preset="classic">经典 S2–S9</button>
+              <button type="button" class="mc-tool-btn" data-anthem-preset="modern">近年 S10–S16 / 衍生</button>
               <button type="button" class="mc-tool-btn is-pick-ready" data-anthem-random>🔀 随机试听</button>
               <button type="button" class="mc-tool-btn" data-anthem-stop>⏹ 停止</button>
             </div>
@@ -564,9 +567,9 @@ export class SettingsTab {
     for (const btn of root.querySelectorAll('[data-anthem-preset]')) btn.onclick = () => {
       const kind = btn.dataset.anthemPreset;
       saved.enabledAnthems = kind === 'classic'
-        ? ['S6', 'S7', 'S8', 'S9']
+        ? ['S2', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9']
         : kind === 'modern'
-          ? ['S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16']
+          ? ['S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16', 'NUMB', 'HYBRID']
           : [...DEFAULT_ENABLED_ANTHEMS];
       persistPreferences();
       refresh();
@@ -578,7 +581,7 @@ export class SettingsTab {
     root.querySelector('[data-anthem-random]')?.addEventListener('click', () => {
       const a = playRandomMatchDayAnthem({ enabledIds: saved.enabledAnthems, customUrls: saved.customAnthemUrls, force: true });
       if (a) { notify?.(`随机试听：${a.id}《${a.title}》— ${a.artist}`); refresh(); }
-      else notify?.('请先至少勾选一首 S6–S16 主题曲。');
+      else notify?.('请先至少勾选一首英雄联盟主题曲。');
     });
     root.querySelector('[data-anthem-stop]')?.addEventListener('click', () => {
       stopAnthem();

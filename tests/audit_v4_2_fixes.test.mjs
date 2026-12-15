@@ -450,7 +450,7 @@ import {
   stopBpBgm,
 } from '../ui/bp_sound.js';
 
-test('v4.2.8 音频与日历：比赛日随机播放 S6–S16 主题曲，切至非比赛日或关闭大厅自动停播', (t) => withMockDom(() => {
+test('v4.2.8 音频与日历：比赛日随机播放 16 首英雄联盟主题曲，切至非比赛日或关闭大厅自动停播', (t) => withMockDom(() => {
   installMockAudioContext(t);
   setGlobalSoundEnabled(true);
   const shell = new AppShell({
@@ -465,7 +465,7 @@ test('v4.2.8 音频与日历：比赛日随机播放 S6–S16 主题曲，切至
 
   // 2018-11-03 为 S8 世界赛决赛比赛日
   shell.setDate('2018-11-03');
-  assert.equal(WORLDS_ANTHEMS.length, 11, 'S6–S16 应共包含 11 首世界赛主题曲');
+  assert.equal(WORLDS_ANTHEMS.length, 16, '内置主题曲库应严格包含 16 首英雄联盟主题曲');
   assert.equal(isAnthemPlaying(), true, '切换到比赛日应自动启动主题曲播放');
   const firstAnthem = getCurrentAnthem();
   assert.ok(firstAnthem?.id);
@@ -490,7 +490,7 @@ test('v4.2.8 BP 曲池与全屏/纯净模式：BO5 五局绝不重复 BP 音乐�
   const fnc = structuredClone(presets.find((p) => p.preset_id === 'S8_FNC'));
   const pure = new PureBPStage({ championsDict: champions, timelineStages: timeline, worldbookPresets: presets });
 
-  assert.equal(BP_BGM_TRACKS.length, 9, 'BP 背景音乐曲池应为 9 首');
+  assert.equal(BP_BGM_TRACKS.length, 10, 'BP 专用音乐曲池应为 10 首');
   pure.start({
     currentDate: '2018-11-03',
     blueTeam: ig,

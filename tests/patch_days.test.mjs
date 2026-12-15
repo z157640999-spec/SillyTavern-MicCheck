@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { PATCH_DAYS, clientPatch, patchDay } from '../engine/rift_patches.js';
+import { PATCH_DAYS, clientPatch, getRealmEventsForDate, patchDay } from '../engine/rift_patches.js';
 import { MECHANIC_FORM_SHIFT_EVENTS, SYSTEM_PATCH_EVENTS, resolveActiveRiftMechanics as rules } from '../engine/timeline_rules.js';
 import { createCalendarMaster, isCalendarDate } from '../engine/calendar_master.js';
 import { CalendarTab } from '../ui/tab_calendar_draw.js';
@@ -33,10 +33,15 @@ test('四季完整补丁表、b 版及同版本热修逐日可定位，详情不
     assert.ok(cell.includes(`data-cal-patch="${day.patch}"`), day.date);
     assert.ok(html.includes(`data-cal-jump-sys-date="${day.date}"`));
     assert.ok(html.includes(`/en-us/V${day.patch}"`));
-    assert.deepEqual([...html.matchAll(/data-cal-change="([^"]+)"/g)].map(m => m[1]), day.events.map(ev => ev.id));
-    if (!day.events.length) assert.ok(html.includes('未收录中立资源'));
+    const shownIds = [...html.matchAll(/data-cal-change="([^"]+)"/g)].map(m => m[1]);
+    assert.equal(new Set(shownIds).size, shownIds.length, `${day.date} 同日机制不应重复渲染`);
+    // 详情固定合并当日所有服务器的机制；该日韩服/美服的机制必须全部包含，不能因同日多服更新被挤掉。
+    for (const ev of day.events) assert.ok(shownIds.includes(ev.id), `${day.date} 缺少 ${ev.id}`);
+    if (!day.events.length && !getRealmEventsForDate(day.date).some(re => re.events.length)) {
+      assert.ok(html.includes('未收录中立资源'));
+    }
   }
-  assert.equal(patchDay('2019-11-20').events.length, 8);
+  assert.equal(patchDay('2019-11-20').events.length, 11);
   assert.equal(patchDay('2019-11-25').events.length, 2);
 });
 
@@ -53,23 +58,29 @@ test('版本、上线和技能变化共存；赛程仍显示比赛日的队徽',
 
 test('首塔金、河蟹、漏斗、先锋、塔皮及年末 b 版在临界日切换，指令不提前套用热修', () => {
   assert.equal(rules('2016-01-01').effectivePatch, '5.24');
-  assert.match(rules('2016-07-25').turret.firstBrickRule, /无一血塔/);
-  for (const [date, gold] of [['2016-07-26', 400], ['2017-02-22', 400], ['2017-02-23', 300], ['2018-11-19', 300], ['2018-11-20', 150]]) {
+  // 以下均以比赛服（TR）实际启用日为准；客户端/韩服提前上线不再影响职业比赛机制。
+  assert.match(rules('2016-08-01').turret.firstBrickRule, /无一血塔/);
+  for (const [date, gold] of [['2016-08-02', 400], ['2017-03-01', 400], ['2017-03-02', 300], ['2018-11-27', 300], ['2018-11-28', 150]]) {
     assert.ok(rules(date).promptDirectiveSummary.includes(`一血塔 +${gold}g`), date);
   }
-  assert.match(rules('2016-11-10').neutral.heraldRule, /10:00/);
+  assert.match(rules('2016-11-16').neutral.heraldRule, /6:00/);
+  assert.match(rules('2016-11-17').neutral.heraldRule, /10:00/);
   assert.match(rules('2016-12-13').jungle.campRespawnRule, /回复 100/);
   assert.match(rules('2016-12-14').jungle.campRespawnRule, /回复 70/);
-  assert.match(rules('2018-05-21').jungle.scuttleRule, /135 秒/);
-  assert.match(rules('2018-05-31').jungle.scuttleRule, /150 秒/);
-  assert.match(rules('2018-08-01').jungle.visionAndItemRule, /补刀全队最高/);
-  assert.doesNotMatch(rules('2018-11-20').jungle.visionAndItemRule, /野怪猎人/);
-  assert.match(rules('2019-01-09').jungle.visionAndItemRule, /野怪金币一半/);
-  assert.match(rules('2019-11-24').promptDirectiveSummary, /每层 160g/);
-  assert.match(rules('2019-11-25').promptDirectiveSummary, /每层 120g/);
-  assert.match(rules('2019-12-17').neutral.dragonRule, /180 秒/);
-  assert.match(rules('2019-12-18').neutral.dragonRule, /150 秒/);
-  assert.equal(rules('2019-12-18').effectivePatch, '9.24b');
+  assert.match(rules('2018-05-22').jungle.scuttleRule, /2:15 首刷/);
+  assert.match(rules('2018-05-23').jungle.scuttleRule, /2:00 首波双蟹/);
+  assert.match(rules('2018-05-23').jungle.scuttleRule, /135 秒/);
+  assert.match(rules('2018-06-06').jungle.scuttleRule, /135 秒/);
+  assert.match(rules('2018-06-07').jungle.scuttleRule, /150 秒/);
+  assert.doesNotMatch(rules('2018-08-07').jungle.visionAndItemRule, /补刀全队最高/);
+  assert.match(rules('2018-08-08').jungle.visionAndItemRule, /补刀全队最高/);
+  assert.doesNotMatch(rules('2018-11-28').jungle.visionAndItemRule, /野怪猎人/);
+  assert.match(rules('2019-01-16').jungle.visionAndItemRule, /野怪金币一半/);
+  assert.match(rules('2019-11-26').promptDirectiveSummary, /每层 160g/);
+  assert.match(rules('2019-11-27').promptDirectiveSummary, /每层 120g/);
+  assert.match(rules('2019-12-20').neutral.dragonRule, /180 秒/);
+  assert.match(rules('2019-12-21').neutral.dragonRule, /150 秒/);
+  assert.equal(rules('2019-12-21').effectivePatch, '9.24b');
 });
 
 test('大赛期间保留客户端发布日期但限制比赛服，支持显式版本与只读预览', () => {

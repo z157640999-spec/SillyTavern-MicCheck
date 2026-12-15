@@ -45,6 +45,13 @@ const preferenceFields = {
   enableChannelB: boolean,
   thinkingMode: thinkingModeField,
   apiChannels: shape({ A: channel, B: channel }),
+  tacticalBoardApi: shape({
+    channel: string,
+    baseUrl: string,
+    model: string,
+    temperature: number,
+    systemPromptExtra: string,
+  }),
   apiPresets: apiPresetList,
   activeApiPresetIds: shape({ A: string, B: string }),
   povConfig: shape({ enabled: boolean, side: string, role: string }),
@@ -62,6 +69,17 @@ const preferenceFields = {
     : undefined,
   nativeCleanMode: boolean,
   mobileBpMode: boolean,
+  calendarDisplayFilters: shape({
+    matches: boolean,
+    champion: boolean,
+    system: boolean,
+    transfer: boolean,
+    realmPBE: boolean,
+    realmTR: boolean,
+    realmCN: boolean,
+    realmKR: boolean,
+    hotfix: boolean,
+  }),
 };
 
 function readRaw(storage, key) {

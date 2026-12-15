@@ -29,11 +29,22 @@ import {
   computeSmartFallbackMove,
 } from '../engine/opponent_ai_client.js';
 import { buildTavernBPDirective } from '../engine/directive_builder.js';
+import {
+  ensureBoardLoadouts,
+  getSummonerSpellsForStage,
+  resetSlotLoadout,
+  resolveLoadoutLabels,
+  setSlotSummonerSpell,
+  swapSlotSummonerSpells,
+  updateSlotRuneConfig,
+} from '../engine/loadout_rules.js';
 import { requestSessionDecision } from '../engine/session_opponent.js';
 
 import { getStageSignatures, getStageWorldbook } from '../engine/stage_team_profile.js';
 import { bindCommittedSearch, copyText, escapeCssUrl, escapeHtml, withoutApiKeys } from './client_util.js';
 import { renderTeamLogo } from './team_logo.js';
+import { prepIcon } from './prep_icons.js';
+import { bindKeystonePreview, prepSummary, renderPrepRunes } from './prep_runes.js';
 
 import { bindLegacySetup, renderLegacySetup } from './legacy_setup.js';
 
@@ -82,6 +93,9 @@ export class LoLClientBPApp {
     this.searchQuery = '';
     this.inspectedChampId = null;
     this.swapSourceIndex = null;
+    this.prepSide = null;
+    this.prepSlotIdx = 0;
+    this.prepSpellKey = 'D';
     this.activeModal = null; // null | 'SETUP' | 'SCOUTING' | 'EXPORT'
     this.setupDraft = null;
     this.aiBusy = false;
@@ -148,6 +162,9 @@ export class LoLClientBPApp {
     this.aiBusy = false;
     this.aiError = '';
     this.swapSourceIndex = null;
+    this.prepSide = null;
+    this.prepSlotIdx = 0;
+    this.prepSpellKey = 'D';
 
     const baseStage =
       this.timelineStages.find((s) => s.id === this.config.stageId) || this.timelineStages[0];
@@ -384,9 +401,277 @@ export class LoLClientBPApp {
   }
 
   handleFinishAndOpenExport() {
+    this.exportDirectiveDraft = null;
     completeBPBoard(this.board);
     this.activeModal = 'EXPORT';
     this.render();
+  }
+
+  // ==================== 赛前整备台（召唤师技能 & 赛季天赋符文） ====================
+  resolvePrepContext() {
+    ensureBoardLoadouts(this.board);
+    const editableSides = ['BLUE', 'RED'].filter((side) => this.canSwapSide(side));
+    let activeSide = 'BLUE';
+    let showSideTabs = false;
+    let canEdit = false;
+
+    if (editableSides.length === 1) {
+      activeSide = editableSides[0];
+      showSideTabs = false;
+      canEdit = this.board.phase === 'SWAP' && !this.aiBusy;
+    } else if (editableSides.length === 2) {
+      activeSide = this.prepSide === 'RED' ? 'RED' : 'BLUE';
+      showSideTabs = true;
+      canEdit = this.board.phase === 'SWAP' && !this.aiBusy;
+    } else {
+      activeSide = this.prepSide === 'RED' ? 'RED' : 'BLUE';
+      showSideTabs = true;
+      canEdit = false;
+    }
+
+    const slots = this.board.slots[activeSide] || [];
+    const slotIdx = Math.max(0, Math.min(Number(this.prepSlotIdx) || 0, Math.max(0, slots.length - 1)));
+    const spellKey = this.prepSpellKey === 'F' ? 'F' : 'D';
+    return { activeSide, editableSides, showSideTabs, canEdit, slotIdx, spellKey };
+  }
+
+  handlePrepSideSwitch(side) {
+    if (side !== 'BLUE' && side !== 'RED') return;
+    const ctx = this.resolvePrepContext();
+    if (!ctx.showSideTabs) return;
+    this.prepSide = side;
+    this.render();
+  }
+
+  handlePrepSlotSelect(slotIdx) {
+    const idx = Number(slotIdx);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= ROLES.length) return;
+    this.prepSlotIdx = idx;
+    this.render();
+  }
+
+  handlePrepSpellKeySelect(key) {
+    this.prepSpellKey = String(key || 'D').toUpperCase() === 'F' ? 'F' : 'D';
+    this.render();
+  }
+
+  handlePrepSpellPick(spellId) {
+    const ctx = this.resolvePrepContext();
+    if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
+    if (!setSlotSummonerSpell(this.board, ctx.activeSide, ctx.slotIdx, ctx.spellKey, spellId)) return;
+    this.exportDirectiveDraft = null;
+    this.render();
+  }
+
+  handlePrepSwapDf() {
+    const ctx = this.resolvePrepContext();
+    if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
+    swapSlotSummonerSpells(this.board, ctx.activeSide, ctx.slotIdx);
+    this.exportDirectiveDraft = null;
+    this.render();
+  }
+
+  handlePrepPrimaryTree(treeId) {
+    const ctx = this.resolvePrepContext();
+    if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
+    updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, { primaryTreeId: treeId });
+    this.exportDirectiveDraft = null;
+    this.render();
+  }
+
+  handlePrepKeystone(keystoneId) {
+    const ctx = this.resolvePrepContext();
+    if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
+    updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, { keystoneId });
+    this.exportDirectiveDraft = null;
+    this.render();
+  }
+
+  handlePrepSecondaryTree(treeId) {
+    const ctx = this.resolvePrepContext();
+    if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
+    updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, { secondaryTreeId: treeId });
+    this.exportDirectiveDraft = null;
+    this.render();
+  }
+
+  handlePrepRunePage(runePageId) {
+    const ctx = this.resolvePrepContext();
+    if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
+    updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, { runePageId });
+    this.exportDirectiveDraft = null;
+    this.render();
+  }
+
+  handlePrepPrimaryMinor(rowIdx, runeId) {
+    const ctx = this.resolvePrepContext();
+    if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
+    updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, {
+      primaryMinor: { row: Number(rowIdx), runeId },
+    });
+    this.exportDirectiveDraft = null;
+    this.render();
+  }
+
+  handlePrepSecondaryMinor(rowIdx, runeId) {
+    const ctx = this.resolvePrepContext();
+    if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
+    updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, {
+      secondaryMinor: { row: Number(rowIdx), runeId },
+    });
+    this.exportDirectiveDraft = null;
+    this.render();
+  }
+
+  handlePrepStatShard(rowIdx, shardId) {
+    const ctx = this.resolvePrepContext();
+    if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
+    updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, {
+      statShardRow: Number(rowIdx),
+      statShardId: shardId,
+    });
+    this.exportDirectiveDraft = null;
+    this.render();
+  }
+
+  handlePrepResetSlot(slotIdxOverride = null) {
+    const ctx = this.resolvePrepContext();
+    if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
+    const idx = Number.isInteger(slotIdxOverride) ? slotIdxOverride : ctx.slotIdx;
+    resetSlotLoadout(this.board, ctx.activeSide, idx);
+    this.exportDirectiveDraft = null;
+    this.render();
+  }
+
+  renderPrepWorkbenchHtml() {
+    const stage = this.board.stagePool.stage;
+    const ctx = this.resolvePrepContext();
+    const { activeSide, showSideTabs, canEdit, slotIdx, spellKey } = ctx;
+    const team = activeSide === 'BLUE' ? this.board.blueTeam : this.board.redTeam;
+    const slots = this.board.slots[activeSide] || [];
+    const activeSlot = slots[slotIdx] || slots[0];
+    if (!activeSlot) return '';
+
+    const spells = getSummonerSpellsForStage(stage);
+    const activeChamp = activeSlot.lockedChampId ? this.board.stagePool.byId[activeSlot.lockedChampId] : null;
+    const labels = resolveLoadoutLabels(activeSlot.loadout, stage);
+    const { schema } = labels;
+    const spellIcon = (sp) => `<span class="mc-prep-spell-ico" style="--spell:${escapeHtml(sp.color)}">${prepIcon(sp.id)}</span>`;
+    const isReadOnly = !canEdit;
+
+    const sideTabsHtml = showSideTabs
+      ? `<div class="mc-prep-side-tabs" role="group" aria-label="整备队伍切换">
+          <button type="button" class="mc-filter-chip ${activeSide === 'BLUE' ? 'is-active' : ''}" data-prep-side="BLUE" aria-pressed="${activeSide === 'BLUE'}">蓝方 · ${escapeHtml(this.board.blueTeam.team_tag)}</button>
+          <button type="button" class="mc-filter-chip ${activeSide === 'RED' ? 'is-active' : ''}" data-prep-side="RED" aria-pressed="${activeSide === 'RED'}">红方 · ${escapeHtml(this.board.redTeam.team_tag)}</button>
+        </div>`
+      : `<span class="mc-prep-team-pill ${activeSide === 'BLUE' ? 'is-blue' : 'is-red'}">${activeSide === 'BLUE' ? '蓝方' : '红方'} · ${escapeHtml(team.team_tag)}</span>`;
+
+    const slotStripHtml = slots
+      .map((s, idx) => {
+        const ch = s.lockedChampId ? this.board.stagePool.byId[s.lockedChampId] : null;
+        const lb = resolveLoadoutLabels(s.loadout, stage);
+        const isSelected = idx === slotIdx;
+        return `
+          <button type="button" class="mc-prep-slot-tab ${isSelected ? 'is-active' : ''}" data-prep-slot="${idx}" aria-pressed="${isSelected}">
+            <span class="mc-prep-slot-ava">
+              ${ch ? `<img src="${escapeHtml(ch.icon_url)}" alt="${escapeHtml(ch.name_cn)}" />` : `<span>${idx + 1}</span>`}
+            </span>
+            <span class="mc-prep-slot-meta">
+              <span class="mc-prep-slot-top"><b>${escapeHtml(ROLE_LABELS_CN[s.assignedRole])}</b> · ${escapeHtml(s.ign)}</span>
+              <span class="mc-prep-slot-champ">${escapeHtml(ch ? ch.name_cn : '未锁定')}</span>
+              <span class="mc-prep-slot-mini">${lb ? spellIcon(lb.spellD) + spellIcon(lb.spellF) : ''} ${escapeHtml(lb?.keystone?.nameCn || '')}</span>
+            </span>
+          </button>
+        `;
+      })
+      .join('');
+
+    const spellGridHtml = spells
+      .map((sp) => {
+        const isD = labels?.spellD?.id === sp.id;
+        const isF = labels?.spellF?.id === sp.id;
+        const keyTag = isD ? 'D' : isF ? 'F' : '';
+        return `
+          <button type="button" class="mc-prep-spell-btn ${isD || isF ? 'is-equipped' : ''}"
+                  data-prep-spell-pick="${escapeHtml(sp.id)}" ${isReadOnly ? 'disabled' : ''}
+                  aria-pressed="${Boolean(keyTag)}" title="${escapeHtml(sp.nameCn)}${keyTag ? ` · ${keyTag}` : ''}">
+            ${spellIcon(sp)}
+            <span class="mc-prep-spell-name">${escapeHtml(sp.nameCn)}</span>
+            ${keyTag ? `<span class="mc-prep-key-badge">${keyTag}</span>` : ''}
+          </button>
+        `;
+      })
+      .join('');
+
+    const runeSectionHtml = renderPrepRunes(labels, isReadOnly);
+    const statusBadge = this.board.phase === 'COMPLETE'
+      ? '<span class="mc-prep-status-tag is-done">已锁定 · 终局总览</span>'
+      : isReadOnly
+        ? '<span class="mc-prep-status-tag is-readonly">观战只读总览</span>'
+        : '<span class="mc-prep-status-tag is-live">整备中 · 实时同步指令</span>';
+    const playerLoadoutBrief = labels
+      ? `${labels.spellD?.nameCn || ''} + ${labels.spellF?.nameCn || ''} · ${labels.keystone?.nameCn || ''}`
+      : '尚未配置符文';
+
+    return `
+      <section class="mc-prep-workbench" data-prep-workbench data-prep-active-side="${activeSide}" data-prep-readonly="${isReadOnly}">
+        <div class="mc-prep-head">
+          <div class="mc-prep-title-group">
+            <h3><span class="mc-prep-brand-mark" aria-hidden="true">✦</span>${isReadOnly ? '赛前整备总览' : '赛前整备'}</h3>
+            <small class="mc-prep-system-label">${escapeHtml(schema.systemLabel)}</small>
+          </div>
+          <div class="mc-prep-head-right">
+            ${sideTabsHtml}
+            ${statusBadge}
+          </div>
+        </div>
+
+        <div class="mc-prep-slot-strip" role="group" aria-label="本队五路整备切换">${slotStripHtml}</div>
+
+        <div class="mc-prep-editor">
+          <div class="mc-prep-player-bar">
+            <div class="mc-prep-player-id">
+              ${activeChamp ? `<img class="mc-prep-player-ava" src="${escapeHtml(activeChamp.icon_url)}" alt="${escapeHtml(activeChamp.name_cn)}" />` : ''}
+              <div>
+                <div class="mc-prep-player-name">[${escapeHtml(ROLE_LABELS_CN[activeSlot.assignedRole])}] ${escapeHtml(activeSlot.ign)} · <strong>${escapeHtml(activeChamp ? activeChamp.name_cn : '未锁定')}</strong></div>
+                <div class="mc-prep-player-summary">${escapeHtml(playerLoadoutBrief)}</div>
+              </div>
+            </div>
+            ${
+              !isReadOnly
+                ? `<div class="mc-prep-player-actions">
+                    <button type="button" class="mc-tool-btn" data-swap-idx="${slotIdx}" data-swap-side="${activeSide}">${this.isSwapSource(activeSide, slotIdx) ? '取消换位' : '⇄ 换位'}</button>
+                    <button type="button" class="mc-tool-btn" data-prep-reset-slot="${slotIdx}">恢复推荐</button>
+                  </div>`
+                : ''
+            }
+          </div>
+
+          ${runeSectionHtml}
+
+          <div class="mc-prep-spell-dock" data-prep-spells>
+            <div class="mc-prep-spell-dock-head">
+              <span class="mc-prep-kicker">召唤师技能</span>
+              <small>${isReadOnly ? '当前配置' : `正在配置 ${spellKey} 键`}</small>
+            </div>
+            <div class="mc-prep-df-row">
+              <button type="button" class="mc-prep-spell-slot ${spellKey === 'D' ? 'is-active' : ''}" data-prep-spell-slot="D" aria-pressed="${spellKey === 'D'}" ${isReadOnly ? 'disabled' : ''}>
+                <span class="mc-prep-slot-key">D</span>
+                ${spellIcon(labels.spellD)}
+                <span class="mc-prep-slot-label">${escapeHtml(labels?.spellD?.nameCn || '')}</span>
+              </button>
+              <button type="button" class="mc-tool-btn mc-prep-df-swap" data-prep-swap-df="1" aria-label="互换 D 和 F 技能" title="互换 D 和 F 技能" ${isReadOnly ? 'disabled' : ''}>⇄</button>
+              <button type="button" class="mc-prep-spell-slot ${spellKey === 'F' ? 'is-active' : ''}" data-prep-spell-slot="F" aria-pressed="${spellKey === 'F'}" ${isReadOnly ? 'disabled' : ''}>
+                <span class="mc-prep-slot-key">F</span>
+                ${spellIcon(labels.spellF)}
+                <span class="mc-prep-slot-label">${escapeHtml(labels?.spellF?.nameCn || '')}</span>
+              </button>
+            </div>
+            <div class="mc-prep-spell-grid">${spellGridHtml}</div>
+          </div>
+        </div>
+      </section>
+    `;
   }
 
   // ==================== 指令预览与手动导出 ====================
@@ -490,6 +775,8 @@ export class LoLClientBPApp {
 
     const stage = this.board.stagePool.stage;
     const turn = getCurrentTurn(this.board);
+    const isPrepPhase = this.board.phase === 'SWAP' || this.board.phase === 'COMPLETE';
+    if (isPrepPhase) ensureBoardLoadouts(this.board);
     // 阶段主标题与进度条颜色
     let phaseHeadline = '';
     let barColorClass = 'is-gold';
@@ -506,9 +793,9 @@ export class LoLClientBPApp {
     } else if (this.board.phase === 'SWAP') {
       phaseHeadline = this.aiBusy
         ? '对手正在确认最终五路分路落位...'
-        : '最后 20 秒分路落位 · 点击我方槽位 [⇄] 调整对位，完成后生成正文指令';
+        : '最后 20 秒整备与分路 · 调整本队召唤师技能、当季天赋符文与 [⇄] 换位';
     } else {
-      phaseHeadline = '赛场 BP 已全部落定 · 可随时导出酒馆正文描写指令';
+      phaseHeadline = '赛场 BP 与赛前整备已全部落定 · 可随时导出酒馆正文描写指令';
     }
 
     // 渲染顶部 Ban 槽函数
@@ -548,6 +835,16 @@ export class LoLClientBPApp {
           const bgStyle = champ ? `style="background-image:url('${escapeCssUrl(champ.splash_url)}')"` : '';
           const isPov = this.isPovSide(side) && slot.assignedRole === this.board.povRole;
           const canSwap = this.board.phase === 'SWAP' && this.canSwapSide(side);
+          const loadoutLabels = isPrepPhase && revealRoles && slot.loadout
+            ? resolveLoadoutLabels(slot.loadout, stage)
+            : null;
+          const loadoutMiniHtml = loadoutLabels
+            ? `<div class="mc-slot-loadout-mini" title="${escapeHtml(prepSummary(loadoutLabels))}">
+                <span>${escapeHtml(loadoutLabels.spellD.nameCn)} + ${escapeHtml(loadoutLabels.spellF.nameCn)}</span>
+                <span class="mc-slot-loadout-sep">·</span>
+                <span class="mc-slot-loadout-ks">${escapeHtml(loadoutLabels.keystone?.nameCn || '')}</span>
+              </div>`
+            : '';
 
           return `
             <div class="mc-pick-slot ${stateClass} ${isActivePick ? 'is-active-pick' : ''}" ${bgStyle}>
@@ -569,6 +866,7 @@ export class LoLClientBPApp {
                   }
                   ${isPov ? `<span class="mc-pov-star">★主角</span>` : ''}
                 </div>
+                ${loadoutMiniHtml}
               </div>
               ${
                 canSwap
@@ -612,6 +910,12 @@ export class LoLClientBPApp {
       actionBtnHtml = `<button id="mc-open-export-btn" class="mc-lock-btn is-gold-cta">📜 查看 / 复制 BP 指令</button>`;
     }
 
+    // 全量渲染会销毁滚动容器；切换底部技能或符文时保持用户的位置。
+    const oldPrep = isPrepPhase && this.overlayEl.querySelector?.('[data-prep-workbench]');
+    const scrollTop = oldPrep?.scrollTop || 0;
+    const focused = globalThis.document?.activeElement;
+    const focusKey = oldPrep && !this.activeModal && oldPrep.contains?.(focused)
+      ? Object.entries(focused.dataset) : [];
     this.overlayEl.innerHTML = `
       <div class="mc-client-shell ${this.isNativeCleanMode?.() ? 'is-native-clean' : ''} ${this.isMobileBpMode?.() ? 'is-mobile-bp' : ''}">
         <!-- 顶部赛事状态与双方 Ban 位 -->
@@ -674,31 +978,37 @@ export class LoLClientBPApp {
           <aside class="mc-side-column mc-blue-col">${renderSideSlots('BLUE')}${this.coachReasoningMarkup('BLUE')}</aside>
 
           <main class="mc-center-picker">
-            <div class="mc-landmark-banner">📌 <b>版本生态锚点：</b>${escapeHtml(stage.landmark_notes)}</div>
+            ${
+              isPrepPhase
+                ? this.renderPrepWorkbenchHtml()
+                : `
+                  <div class="mc-landmark-banner">📌 <b>版本生态锚点：</b>${escapeHtml(stage.landmark_notes)}</div>
 
-            <div class="mc-filter-bar">
-              <div class="mc-role-tabs">
-                ${['ALL', ...ROLES]
-                  .map(
-                    (r) =>
-                      `<button class="mc-filter-chip ${this.filterRole === r ? 'is-active' : ''}" data-role="${r}">
-                        ${r === 'ALL' ? '全部位置' : ROLE_LABELS_CN[r]}
-                      </button>`
-                  )
-                  .join('')}
-              </div>
+                  <div class="mc-filter-bar">
+                    <div class="mc-role-tabs">
+                      ${['ALL', ...ROLES]
+                        .map(
+                          (r) =>
+                            `<button class="mc-filter-chip ${this.filterRole === r ? 'is-active' : ''}" data-role="${r}">
+                              ${r === 'ALL' ? '全部位置' : ROLE_LABELS_CN[r]}
+                            </button>`
+                        )
+                        .join('')}
+                    </div>
 
-              <div class="mc-tag-filters">
-                <button class="mc-filter-chip ${this.filterTag === 'ALL' ? 'is-active' : ''}" data-tag="ALL">全英雄 (${this.board.stagePool.availableCount})</button>
-                <button class="mc-filter-chip ${this.filterTag === 'META' ? 'is-active' : ''}" data-tag="META">版本 T0/T1</button>
-                <button class="mc-filter-chip ${this.filterTag === 'ENEMY_SIG' ? 'is-active' : ''}" data-tag="ENEMY_SIG">⚠️对手绝活</button>
-                <button class="mc-filter-chip ${this.filterTag === 'MY_SIG' ? 'is-active' : ''}" data-tag="MY_SIG">★我方绝活</button>
-              </div>
+                    <div class="mc-tag-filters">
+                      <button class="mc-filter-chip ${this.filterTag === 'ALL' ? 'is-active' : ''}" data-tag="ALL">全英雄 (${this.board.stagePool.availableCount})</button>
+                      <button class="mc-filter-chip ${this.filterTag === 'META' ? 'is-active' : ''}" data-tag="META">版本 T0/T1</button>
+                      <button class="mc-filter-chip ${this.filterTag === 'ENEMY_SIG' ? 'is-active' : ''}" data-tag="ENEMY_SIG">⚠️对手绝活</button>
+                      <button class="mc-filter-chip ${this.filterTag === 'MY_SIG' ? 'is-active' : ''}" data-tag="MY_SIG">★我方绝活</button>
+                    </div>
 
-              <input id="mc-search-box" class="mc-search-input" type="text" placeholder="搜索英雄 / 外号 (如: 滑板鞋)..." value="${escapeHtml(this.searchQuery)}" />
-            </div>
+                    <input id="mc-search-box" class="mc-search-input" type="text" placeholder="搜索英雄 / 外号 (如: 滑板鞋)..." value="${escapeHtml(this.searchQuery)}" />
+                  </div>
 
-            <div class="mc-champ-grid">${this.renderHeroGridHtml()}</div>
+                  <div class="mc-champ-grid">${this.renderHeroGridHtml()}</div>
+                `
+            }
           </main>
 
           <aside class="mc-side-column mc-red-col">${renderSideSlots('RED')}${this.coachReasoningMarkup('RED')}</aside>
@@ -721,6 +1031,17 @@ export class LoLClientBPApp {
     `;
 
     this.bindEvents();
+    if (oldPrep) {
+      const prep = this.overlayEl.querySelector('[data-prep-workbench]');
+      if (prep) {
+        prep.scrollTop = scrollTop;
+        if (focusKey.length) {
+          const next = [...prep.querySelectorAll('button, select')].find(control =>
+            focusKey.every(([key, value]) => control.dataset[key] === value));
+          next?.focus({ preventScroll: true });
+        }
+      }
+    }
   }
 
   openSetup() {
@@ -916,6 +1237,48 @@ export class LoLClientBPApp {
     root.querySelector('#mc-open-export-btn')?.addEventListener('click', () => {
       this.activeModal = 'EXPORT';
       this.render();
+    });
+
+    // 赛前整备台事件绑定（全量可选链防御 DOM 桩）
+    bindKeystonePreview(root);
+    root.querySelectorAll?.('[data-prep-side]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepSideSwitch(btn.dataset.prepSide));
+    });
+    root.querySelectorAll?.('[data-prep-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepSlotSelect(Number(btn.dataset.prepSlot)));
+    });
+    root.querySelectorAll?.('[data-prep-spell-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepSpellKeySelect(btn.dataset.prepSpellSlot));
+    });
+    root.querySelectorAll?.('[data-prep-swap-df]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepSwapDf());
+    });
+    root.querySelectorAll?.('[data-prep-spell-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepSpellPick(btn.dataset.prepSpellPick));
+    });
+    root.querySelectorAll?.('[data-prep-primary-tree]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepPrimaryTree(btn.dataset.prepPrimaryTree));
+    });
+    root.querySelectorAll?.('[data-prep-keystone]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepKeystone(btn.dataset.prepKeystone));
+    });
+    root.querySelectorAll?.('[data-prep-secondary-tree]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepSecondaryTree(btn.dataset.prepSecondaryTree));
+    });
+    root.querySelectorAll?.('[data-prep-primary-minor]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepPrimaryMinor(Number(btn.dataset.row), btn.dataset.runeId));
+    });
+    root.querySelectorAll?.('[data-prep-secondary-minor]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepSecondaryMinor(Number(btn.dataset.row), btn.dataset.runeId));
+    });
+    root.querySelectorAll?.('[data-prep-stat-shard]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepStatShard(Number(btn.dataset.shardRow), btn.dataset.shardId));
+    });
+    root.querySelector?.('[data-prep-rune-page]')?.addEventListener('change', (e) => {
+      this.handlePrepRunePage(e.target.value);
+    });
+    root.querySelectorAll?.('[data-prep-reset-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => this.handlePrepResetSlot(Number(btn.dataset.prepResetSlot)));
     });
 
     // 二级弹窗通用关闭

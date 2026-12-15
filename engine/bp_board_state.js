@@ -2,6 +2,8 @@
  * BP 棋盘纯状态机与落子合法性裁判 (1v1 Chess-Style BP State Machine)
  */
 
+import { createDefaultSlotLoadout, ensureBoardLoadouts } from './loadout_rules.js';
+
 export const SIDES = ['BLUE', 'RED'];
 export const CONTROLLERS = ['HUMAN', 'OPENAI_A', 'OPENAI_B', 'SILLYTAVERN', 'LOCAL_SMART', 'SESSION_BRIDGE'];
 export const ROLES = ['Top', 'Jungle', 'Mid', 'ADC', 'Support'];
@@ -321,6 +323,7 @@ export function createBPBoardState({ stagePool, userSide = 'BLUE', blueTeam, red
       signatures: team.players?.[role]?.signatures || [],
       hoverChampId: null,
       lockedChampId: null,
+      loadout: null,
     }));
 
   const board = {
@@ -510,6 +513,7 @@ export function commitTurnAction(state, { championIds, publicNote = '', hiddenCo
 
   if (state.turnCursor >= state.turns.length) {
     state.phase = 'SWAP';
+    ensureBoardLoadouts(state);
   }
 
   return state;
@@ -522,9 +526,23 @@ export function swapSideChampions(state, side, slotIdxA, slotIdxB) {
   if (state.phase !== 'SWAP') return state;
   const list = state.slots[side];
   if (!list?.[slotIdxA] || !list[slotIdxB] || slotIdxA === slotIdxB) return state;
-  const tmp = list[slotIdxA].lockedChampId;
-  list[slotIdxA].lockedChampId = list[slotIdxB].lockedChampId;
-  list[slotIdxB].lockedChampId = tmp;
+  const slotA = list[slotIdxA];
+  const slotB = list[slotIdxB];
+  const tmp = slotA.lockedChampId;
+  slotA.lockedChampId = slotB.lockedChampId;
+  slotB.lockedChampId = tmp;
+
+  // 若双方均为未手改默认配置，则按新分路/英雄重算推荐；若至少一方已手动调整，则随英雄一起交换
+  if (slotA.loadout?.customized || slotB.loadout?.customized) {
+    const tmpLoadout = slotA.loadout;
+    slotA.loadout = slotB.loadout;
+    slotB.loadout = tmpLoadout;
+  } else {
+    const stage = state.stagePool?.stage;
+    const byId = state.stagePool?.byId || {};
+    slotA.loadout = createDefaultSlotLoadout(slotA, stage, slotA.lockedChampId ? byId[slotA.lockedChampId] : null);
+    slotB.loadout = createDefaultSlotLoadout(slotB, stage, slotB.lockedChampId ? byId[slotB.lockedChampId] : null);
+  }
   return state;
 }
 
@@ -537,7 +555,14 @@ export function applyFinalAssignmentForSide(state, side, roleMap, swapExplanatio
   const locked = new Set(slots.map((slot) => slot.lockedChampId));
   const proposed = ROLES.map((role) => Object.hasOwn(roleMap, role) ? roleMap[role] : null);
   if (new Set(proposed).size !== ROLES.length || proposed.some((id) => typeof id !== 'string' || !locked.has(id))) return state;
-  slots.forEach((slot, idx) => { slot.lockedChampId = proposed[idx]; });
+  const stage = state.stagePool?.stage;
+  const byId = state.stagePool?.byId || {};
+  slots.forEach((slot, idx) => {
+    slot.lockedChampId = proposed[idx];
+    if (!slot.loadout?.customized) {
+      slot.loadout = createDefaultSlotLoadout(slot, stage, byId[proposed[idx]] || null);
+    }
+  });
   (state.swapResolved ??= {})[side] = true;
   (state.swapNotes ??= {})[side] = String(swapExplanation || '');
   if (side === state.aiSide) state.opponentSwapNote = state.swapNotes[side];
@@ -550,5 +575,6 @@ export function applyAiFinalAssignment(state, roleMap, swapExplanation = '') {
 
 export function completeBPBoard(state) {
   state.phase = 'COMPLETE';
+  ensureBoardLoadouts(state);
   return state;
 }

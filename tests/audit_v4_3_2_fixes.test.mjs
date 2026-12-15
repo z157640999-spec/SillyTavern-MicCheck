@@ -34,42 +34,49 @@ test('群体改版与核心机制分水岭精确到日历日：法师/刺客/坦
   const calendar = createCalendarMaster(timeline, presets, calendarConfig, champions);
   const formAt = (date, id) => buildStageChampionPool(champions, calendar.resolve(date).stage).byId[id].active_form;
 
-  // 1. 6.9 季中法师大改（2016-05-04 上线，但 2016-05-04 ~ 05-15 上海 MSI 锁 6.8；05-16 起全员切 6.9）
+  // 1. 6.9 季中法师大改（客户端 05-04 上线，比赛服 2016-05-16 才更新）
   assert.match(formAt('2016-05-10', 'Vladimir'), /旧版叠层E/);
   assert.match(formAt('2016-05-10', 'Zyra'), /旧版死后真伤/);
   assert.match(formAt('2016-05-18', 'Malzahar'), /6\.9/);
   assert.match(formAt('2016-05-18', 'Vladimir'), /6\.9/);
   assert.match(formAt('2016-05-18', 'Zyra'), /6\.9/);
 
-  // 2. 6.22 刺客大改（2016-11-10）与狮子狗 8.4 回调（2018-02-22）
+  // 2. 6.22 刺客大改（比赛服 2016-11-17）与狮子狗 8.4 回调（比赛服 2018-03-01）
   assert.match(formAt('2016-11-05', 'Rengar'), /旧版五星残暴值/);
-  assert.match(formAt('2016-11-15', 'Leblanc'), /延迟印记/);
-  assert.match(formAt('2016-11-15', 'Rengar'), /游泳Q/);
-  assert.match(formAt('2018-02-10', 'Rengar'), /游泳Q/);
-  assert.match(formAt('2018-02-25', 'Rengar'), /8\.4回调/);
+  assert.match(formAt('2016-11-15', 'Leblanc'), /经典瞬发QR/);
+  assert.match(formAt('2016-11-16', 'Rengar'), /旧版五星残暴值/);
+  assert.match(formAt('2016-11-17', 'Leblanc'), /延迟印记/);
+  assert.match(formAt('2016-11-17', 'Rengar'), /游泳Q/);
+  assert.match(formAt('2018-02-25', 'Rengar'), /游泳Q/);
+  assert.match(formAt('2018-03-01', 'Rengar'), /8\.4回调/);
 
-  // 3. 7.9 季中坦克大改（2017-05-03 上线，2017-05-10 ~ 05-21 巴西 MSI 锁 7.8）与扎克 9.11 回调（2019-05-30）
+  // 3. 7.9 季中坦克大改（比赛服 2017-05-22）与扎克 9.11 回调（比赛服 2019-06-06）
   assert.match(formAt('2017-05-15', 'Sejuani'), /旧版远距离/);
   assert.match(formAt('2017-05-23', 'Maokai'), /7\.9/);
   assert.match(formAt('2017-05-23', 'Sejuani'), /7\.9/);
   assert.match(formAt('2017-05-23', 'Zac'), /7\.9/);
-  assert.match(formAt('2019-05-25', 'Zac'), /7\.9/);
-  assert.match(formAt('2019-06-02', 'Zac'), /9\.11回调/);
+  assert.match(formAt('2019-06-02', 'Zac'), /7\.9/);
+  assert.match(formAt('2019-06-06', 'Zac'), /9\.11回调/);
 
-  // 4. S9 春季赛 Patch 9.3（2019-02-06）阿卡丽/刀妹/青钢影机制分水岭
+  // 4. S9 春季赛 Patch 9.3（客户端 02-06 上线，比赛服 2019-02-13）阿卡丽/刀妹/青钢影机制分水岭
   assert.match(formAt('2019-01-20', 'Akali'), /无视防御塔真隐身/);
   assert.match(formAt('2019-01-20', 'Irelia'), /含R缴械/);
   assert.match(formAt('2019-01-20', 'Camille'), /E可眩晕野怪/);
-  assert.match(formAt('2019-02-08', 'Akali'), /9\.3移除防塔隐身/);
-  assert.match(formAt('2019-02-08', 'Irelia'), /9\.3移除缴械/);
-  assert.match(formAt('2019-02-08', 'Camille'), /9\.3移除野怪眩晕/);
+  assert.match(formAt('2019-02-08', 'Akali'), /无视防御塔真隐身/);
+  assert.match(formAt('2019-02-08', 'Irelia'), /含R缴械/);
+  assert.match(formAt('2019-02-08', 'Camille'), /E可眩晕野怪/);
+  assert.match(formAt('2019-02-13', 'Akali'), /9\.3移除防塔隐身/);
+  assert.match(formAt('2019-02-13', 'Irelia'), /9\.3移除缴械/);
+  assert.match(formAt('2019-02-13', 'Camille'), /9\.3移除野怪眩晕/);
 
-  // 5. 剑魔 S9 四形态（MSI 锁 9.8 -> 赛后 9.9 -> 夏中 9.14）与派克 9.13（2019-06-28）
+  // 5. 剑魔 S9 四形态（MSI 锁 9.8 -> 比赛服 9.9 于 05-08 -> 9.14 于 07-24）与派克 9.13（比赛服 07-03）
   assert.match(formAt('2019-05-15', 'Aatrox'), /开R无条件复活/);
   assert.match(formAt('2019-05-22', 'Aatrox'), /9\.9重做剑魔/);
-  assert.match(formAt('2019-07-18', 'Aatrox'), /9\.14移除复活/);
+  assert.match(formAt('2019-07-18', 'Aatrox'), /9\.9重做剑魔/);
+  assert.match(formAt('2019-07-24', 'Aatrox'), /9\.14移除复活/);
   assert.match(formAt('2019-06-15', 'Pyke'), /三路摇摆/);
-  assert.match(formAt('2019-07-01', 'Pyke'), /9\.13砍单线清兵/);
+  assert.match(formAt('2019-07-01', 'Pyke'), /三路摇摆/);
+  assert.match(formAt('2019-07-03', 'Pyke'), /9\.13砍单线清兵/);
 });
 
 test('LPL 战队页恢复默认或移除主角替补卡片时，同步清理跨赛段自定义主角状态', () => {

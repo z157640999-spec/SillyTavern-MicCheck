@@ -45,14 +45,16 @@ test('BP 英雄池与精确日历日期挂钩：上线日前物理隐藏、冷�
   const s6Unlocked = poolAt('2016-02-15');
   assert.equal(s6Unlocked.byId.Jhin.status, 'AVAILABLE');
 
-  // 2. S8 卡莎 (2018-03-07 上线, 2018-03-21 在春常规赛后半段解禁)
+  // 2. S8 卡莎 (2018-03-07 上线, 比赛服 8.5 于 03-14 更新, 2018-03-21 在春常规赛后半段解禁)
   assert.equal(poolAt('2018-03-06').byId.Kaisa.status, 'NOT_RELEASED');
-  assert.equal(poolAt('2018-03-10').byId.Kaisa.status, 'EVENT_DISABLED');
+  assert.equal(poolAt('2018-03-10').byId.Kaisa.status, 'NOT_RELEASED', '比赛服尚未更新到含卡莎的 8.5');
+  assert.equal(poolAt('2018-03-15').byId.Kaisa.status, 'EVENT_DISABLED');
   assert.equal(poolAt('2018-03-21').byId.Kaisa.status, 'AVAILABLE');
 
-  // 3. S9 奇亚娜 (2019-06-01 未上线隐藏 -> 2019-06-28 洲际赛禁用 -> 2019-07-12 正式解禁)
+  // 3. S9 奇亚娜 (2019-06-01 未上线隐藏 -> 比赛服 9.13 于 07-03 上线并处于洲际赛禁用 -> 2019-07-12 正式解禁)
   assert.equal(poolAt('2019-06-01').byId.Qiyana.status, 'NOT_RELEASED');
-  assert.equal(poolAt('2019-06-30').byId.Qiyana.status, 'EVENT_DISABLED');
+  assert.equal(poolAt('2019-06-30').byId.Qiyana.status, 'NOT_RELEASED', '比赛服尚未更新到含奇亚娜的 9.13');
+  assert.equal(poolAt('2019-07-03').byId.Qiyana.status, 'EVENT_DISABLED');
   assert.equal(poolAt('2019-07-12').byId.Qiyana.status, 'AVAILABLE');
 
   // 4. 大赛锁版本窗口与赛后解禁 + 重做精确日期
@@ -69,7 +71,8 @@ test('BP 英雄池与精确日历日期挂钩：上线日前物理隐藏、冷�
   assert.equal(s7PostWorlds.byId.Ornn.status, 'AVAILABLE');
 
   assert.doesNotMatch(poolAt('2018-06-11').byId.Aatrox.active_form, /天神下凡/);
-  assert.match(poolAt('2018-06-27').byId.Aatrox.active_form, /天神下凡/);
+  assert.doesNotMatch(poolAt('2018-06-27').byId.Aatrox.active_form, /天神下凡/, '客户端重做上线但比赛服仍为 8.12');
+  assert.match(poolAt('2018-07-04').byId.Aatrox.active_form, /天神下凡/, '比赛服 8.13 更新后才切换重做形态');
 
   assert.equal(poolAt('2019-11-10').byId.Senna.status, 'NOT_RELEASED', 'S9 决赛当日正赛仍锁 9.19');
   assert.equal(poolAt('2019-11-15').byId.Senna.status, 'EVENT_DISABLED');
@@ -99,7 +102,7 @@ test('BP 英雄池与精确日历日期挂钩：上线日前物理隐藏、冷�
   );
 
   app.pure.board = createBPBoardState({
-    stagePool: poolAt('2018-03-10'),
+    stagePool: poolAt('2018-03-15'),
     blueTeam: presets.find((p) => p.preset_id === 'S8_IG'),
     redTeam: presets.find((p) => p.preset_id === 'S8_RNG'),
   });

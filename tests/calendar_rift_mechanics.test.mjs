@@ -16,10 +16,10 @@ import { CalendarTab } from '../ui/tab_calendar_draw.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 
-test('峡谷三大机制时间轴覆盖 S6–S9 中立资源、防御塔与野区改动，且严守大赛锁版本规则', () => {
-  assert.ok(SYSTEM_PATCH_EVENTS.length >= 20);
+test('峡谷四大机制时间轴覆盖 S6–S9 中立资源、防御塔、野区与装备符文改动，且严守大赛锁版本规则', () => {
+  assert.ok(SYSTEM_PATCH_EVENTS.length >= 40);
   const categories = new Set(Object.keys(SYSTEM_PATCH_CATEGORIES));
-  assert.deepEqual([...categories], ['NEUTRAL_OBJECTIVE', 'TURRET_MECHANIC', 'JUNGLE_RESOURCE']);
+  assert.deepEqual([...categories], ['NEUTRAL_OBJECTIVE', 'TURRET_MECHANIC', 'JUNGLE_RESOURCE', 'ITEM_RUNE']);
 
   for (const ev of SYSTEM_PATCH_EVENTS) {
     assert.ok(isCalendarDate(ev.date), `日期越界或格式非法: ${ev.id} ${ev.date}`);
@@ -38,15 +38,15 @@ test('峡谷三大机制时间轴覆盖 S6–S9 中立资源、防御塔与野�
   const champions = load('champions');
   const master = createCalendarMaster(timeline, presets, config, champions);
 
-  // 1. S6 上海 MSI（2016-05-10 锁 6.8）仍为五层老小龙与换线塔；S6 夏季赛（2016-08-01）已实装元素龙与 6.15 一血塔
+  // 1. S6 上海 MSI（2016-05-10 锁 6.8）仍为五层老小龙与换线塔；S6 夏季赛（比赛服 6.15 于 2016-08-02 上线）已实装元素龙与 6.15 一血塔
   const s6Msi = master.resolve('2016-05-10');
   const mechS6Msi = resolveActiveRiftMechanics('2016-05-10', s6Msi.stage);
   assert.equal(mechS6Msi.isTournamentLocked, true);
   assert.match(mechS6Msi.neutral.dragonRule, /五层《巨龙杀手》/);
   assert.match(mechS6Msi.turret.firstBrickRule, /无一血塔/);
 
-  const s6Summer = master.resolve('2016-08-01');
-  const mechS6Summer = resolveActiveRiftMechanics('2016-08-01', s6Summer.stage);
+  const s6Summer = master.resolve('2016-08-02');
+  const mechS6Summer = resolveActiveRiftMechanics('2016-08-02', s6Summer.stage);
   assert.match(mechS6Summer.neutral.dragonRule, /四色元素亚龙/);
   assert.match(mechS6Summer.turret.firstBrickRule, /一血塔 \+400g/);
   assert.match(mechS6Summer.turret.fortificationRule, /下路外塔无城防/);
@@ -74,7 +74,7 @@ test('峡谷三大机制时间轴覆盖 S6–S9 中立资源、防御塔与野�
   assert.match(mechS8Worlds.jungle.visionAndItemRule, /野怪猎人/);
   assert.match(mechS8Worlds.turret.platingRule, /无外塔镀层/);
 
-  // 4. S9 MSI（2019-05-12 锁 9.8）已有 5 层塔镀层但仍为 2:00 河蟹；S9 世界赛（2019-10-20 锁 9.19）为 3:15 河蟹且无龙魂；2019-11-25 休赛期进入龙魂双先锋+120s刷野
+  // 4. S9 MSI（2019-05-12 锁 9.8）已有 5 层塔镀层但仍为 2:00 河蟹；S9 世界赛（2019-10-20 锁 9.19）为 3:15 河蟹且无龙魂；比赛服 9.23 于 2019-11-27 上线进入龙魂双先锋+120s刷野
   const s9Msi = master.resolve('2019-05-12');
   const mechS9Msi = resolveActiveRiftMechanics('2019-05-12', s9Msi.stage);
   assert.match(mechS9Msi.turret.platingRule, /5 层镀层/);
@@ -86,8 +86,8 @@ test('峡谷三大机制时间轴覆盖 S6–S9 中立资源、防御塔与野�
   assert.match(mechS9Worlds.jungle.scuttleRule, /3:15 刷新/);
   assert.doesNotMatch(mechS9Worlds.neutral.dragonRule, /永久【龙魂】/);
 
-  const s9Post = master.resolve('2019-11-25');
-  const mechS9Post = resolveActiveRiftMechanics('2019-11-25', s9Post.stage);
+  const s9Post = master.resolve('2019-11-27');
+  const mechS9Post = resolveActiveRiftMechanics('2019-11-27', s9Post.stage);
   assert.match(mechS9Post.neutral.dragonRule, /永久【龙魂】/);
   assert.match(mechS9Post.neutral.heraldRule, /双峡谷先锋/);
   assert.match(mechS9Post.jungle.campRespawnRule, /120 秒/);
@@ -104,7 +104,7 @@ test('日历网格标注三大机制改动，且赛事积分榜独立拆分子�
   const tab = new CalendarTab({ timelineStages: timeline, worldbookPresets: presets, history, lplSchedule: schedule });
 
   // 1. 检查日历在 2018-11-20（8.23 外塔五层镀层上线日）正确渲染网格标签、当日改版卡与底部三大机制标签页
-  assert.equal(getSystemEventsForDate('2018-11-20').length, 6);
+  assert.equal(getSystemEventsForDate('2018-11-20').length, 8);
   const selPlating = master.resolve('2018-11-20');
   const poolPlating = buildStageChampionPool(champions, selPlating.stage);
   const calHtml = tab.render(selPlating.stage, poolPlating, {}, '2018-11-20');
@@ -115,11 +115,10 @@ test('日历网格标注三大机制改动，且赛事积分榜独立拆分子�
   assert.match(calHtml, /data-cal-subtab="draw"/);
 
   assert.match(calHtml, /🗼塔镀层/);
-  assert.match(calHtml, /美服 Patch 8\.23 · 6 条机制记录/);
+  assert.match(calHtml, /当日服务器更新 · [\s\S]*8\.23[\s\S]*8 条机制记录/);
   assert.match(calHtml, /外塔五层「防御塔镀层」系统上线/);
-  assert.match(calHtml, /data-cal-highlight-tab="neutral"/);
-  assert.match(calHtml, /data-cal-highlight-tab="turret"/);
-  assert.match(calHtml, /data-cal-highlight-tab="jungle"/);
+  assert.match(calHtml, /data-cal-highlight-tab="mechanics"/);
+  assert.match(calHtml, /峡谷机制与装备符文/);
 
   // 2. 检查「🏆 赛事积分榜」子页仅包含赛事积分榜，不再混入英雄梯度或版本机制看板
   tab.subTab = 'points';
@@ -128,18 +127,19 @@ test('日历网格标注三大机制改动，且赛事积分榜独立拆分子�
   const pointsOnlyHtml = tab.render(selS7.stage, poolS7, {}, '2017-03-01', {}, {}, null, '', null, { lazyPanels: true });
   assert.match(pointsOnlyHtml, /S7 LPL 春季常规赛积分榜/);
   assert.doesNotMatch(pointsOnlyHtml, /五路英雄梯度榜与禁选生态/);
-  assert.doesNotMatch(pointsOnlyHtml, /峡谷机制改动编年史/);
+  assert.doesNotMatch(pointsOnlyHtml, /峡谷机制与装备符文编年史/);
   assert.match(pointsOnlyHtml, /data-cal-panel="meta" data-cal-panel-lazy="true" hidden/);
 
-  // 3. 检查「⚡ 英雄梯度与版本机制」合并子页包含当期三大峡谷机制看板 + 五路英雄梯度榜 + 机制改动编年史，且不再混入积分榜表格
+  // 3. 检查「⚡ 英雄梯度与版本机制」合并子页包含四服子页切换栏 + 当期四大峡谷机制看板 + 五路英雄梯度榜 + 合并编年史，且不再混入积分榜表格
   tab.subTab = 'meta';
   const metaMergedHtml = tab.render(selS7.stage, poolS7, {}, '2017-03-01', {}, {}, null, '', null, { lazyPanels: true });
   assert.match(metaMergedHtml, /英雄梯度与召唤师峡谷版本机制/);
+  assert.match(metaMergedHtml, /⚔️ 装备与符文调整/);
   assert.match(metaMergedHtml, /🐉 中立资源改动/);
   assert.match(metaMergedHtml, /🗼 防御塔机制改动/);
   assert.match(metaMergedHtml, /🌲 野区资源改动/);
   assert.match(metaMergedHtml, /五路英雄梯度榜与禁选生态/);
-  assert.match(metaMergedHtml, /峡谷机制改动编年史/);
+  assert.match(metaMergedHtml, /峡谷机制与装备符文编年史/);
   assert.doesNotMatch(metaMergedHtml, /S7 LPL 春季常规赛积分榜/);
   assert.match(metaMergedHtml, /data-cal-panel="points" data-cal-panel-lazy="true" hidden/);
 });

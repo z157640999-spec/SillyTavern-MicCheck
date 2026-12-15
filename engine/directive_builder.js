@@ -5,6 +5,7 @@
  */
 
 import { ROLES, ROLE_LABELS_CN, resolveSeriesTacticalBrief, sameTeamTag } from './bp_board_state.js';
+import { formatSlotLoadoutDirective } from './loadout_rules.js';
 import { getStageSignatures } from './stage_team_profile.js';
 import { resolveActiveRiftMechanics } from './timeline_rules.js';
 
@@ -170,7 +171,9 @@ export function buildTavernBPDirective(state, options = {}) {
     const isPovRed = focused && pov.side === 'RED' && role === pov.role;
     const bTag = isPovBlue ? `⭐${bSlot.ign}(主角视角)` : bSlot.ign;
     const rTag = isPovRed ? `⭐${rSlot.ign}(主角视角)` : rSlot.ign;
-    return `- **${ROLE_LABELS_CN[role]}**：[蓝方 ${state.blueTeam.team_tag}] ${bTag} 操刀 **${formatChamp(bSlot.lockedChampId)}**  VS  [红方 ${state.redTeam.team_tag}] ${rTag} 操刀 **${formatChamp(rSlot.lockedChampId)}**`;
+    const bLoadoutText = bSlot.loadout ? ` ${formatSlotLoadoutDirective(bSlot.loadout, stage)}` : '';
+    const rLoadoutText = rSlot.loadout ? ` ${formatSlotLoadoutDirective(rSlot.loadout, stage)}` : '';
+    return `- **${ROLE_LABELS_CN[role]}**：[蓝方 ${state.blueTeam.team_tag}] ${bTag} 操刀 **${formatChamp(bSlot.lockedChampId)}**${bLoadoutText}  VS  [红方 ${state.redTeam.team_tag}] ${rTag} 操刀 **${formatChamp(rSlot.lockedChampId)}**${rLoadoutText}`;
   });
 
   const tacticalSection = buildPostLossAndDoOrDieSection(state, formatChampShort);

@@ -1,5 +1,23 @@
-import { SYSTEM_PATCH_EVENTS, clientPatch, patchDay } from './rift_patches.js';
-export { SYSTEM_PATCH_EVENTS };
+import {
+  LOCKED_TOURNAMENT_PATCH_WINDOWS,
+  PATCH_REALMS,
+  SYSTEM_PATCH_EVENTS,
+  clientPatch,
+  getActiveRealmPatches,
+  getPatchScheduleForRealm,
+  getRealmDateForPatch,
+  getRealmEventsForDate,
+  patchDay,
+} from './rift_patches.js';
+export {
+  LOCKED_TOURNAMENT_PATCH_WINDOWS,
+  PATCH_REALMS,
+  SYSTEM_PATCH_EVENTS,
+  getActiveRealmPatches,
+  getPatchScheduleForRealm,
+  getRealmDateForPatch,
+  getRealmEventsForDate,
+};
 
 /**
  * 时间轴总控引擎 (Timeline & Era Meta Engine)
@@ -96,7 +114,7 @@ export const CHAMPION_TIMELINE_EVENTS = [
   { id: 'Qiyana', nameCn: '奇亚娜', season: 'S9', stageId: 'S9_SUMMER_REG', patch: '9.13', type: 'EVENT_DISABLED', date: '2019-06-28', endDate: '2019-07-11', note: '2019 首尔洲际赛及 9.13 版本赛场禁用，9.14 起正式解禁' },
 ];
 
-// S6–S9（2016–2019）峡谷三大底层机制分类元数据
+// S6–S9（2016–2019）峡谷四大底层机制分类元数据（中立资源 / 防御塔 / 野区 / 装备与符文）
 export const SYSTEM_PATCH_CATEGORIES = {
   NEUTRAL_OBJECTIVE: {
     id: 'NEUTRAL_OBJECTIVE',
@@ -119,19 +137,14 @@ export const SYSTEM_PATCH_CATEGORIES = {
     shortLabel: '野区资源',
     cls: 'is-sys-jungle',
   },
+  ITEM_RUNE: {
+    id: 'ITEM_RUNE',
+    icon: '⚔️',
+    label: '装备与符文调整',
+    shortLabel: '装备符文',
+    cls: 'is-sys-item-rune',
+  },
 };
-
-// 国际大赛正赛锁版本窗口：比赛期间比赛服严格锁定指定补丁，比赛日落幕后才进入休赛期最新客户端进度
-const LOCKED_TOURNAMENT_PATCH_WINDOWS = [
-  { stageId: 'S6_MSI', from: '2016-05-04', to: '2016-05-15', patchOrd: 608 },
-  { stageId: 'S6_WORLDS', from: '2016-09-29', to: '2016-10-29', patchOrd: 618 },
-  { stageId: 'S7_MSI', from: '2017-05-10', to: '2017-05-21', patchOrd: 708 },
-  { stageId: 'S7_WORLDS', from: '2017-09-23', to: '2017-11-04', patchOrd: 718 },
-  { stageId: 'S8_MSI', from: '2018-05-11', to: '2018-05-20', patchOrd: 808 },
-  { stageId: 'S8_WORLDS', from: '2018-10-01', to: '2018-11-03', patchOrd: 819 },
-  { stageId: 'S9_MSI', from: '2019-05-10', to: '2019-05-19', patchOrd: 908 },
-  { stageId: 'S9_WORLDS', from: '2019-10-02', to: '2019-11-10', patchOrd: 919 },
-];
 
 // 非 VGU 但影响职业 BP 分路/核心机制的精确补丁分水岭（与 champions.json 的 era_forms 一一对应）
 export const MECHANIC_FORM_SHIFT_EVENTS = [
@@ -149,25 +162,11 @@ const RELEASE_BY_ID = new Map(
   CHAMPION_TIMELINE_EVENTS.filter((e) => e.type === 'NEW_RELEASE').map((e) => [e.id, e]),
 );
 const DISABLED_EVENTS_BY_ID = new Map();
-const REWORK_EVENTS_BY_ID = new Map();
-function registerFormShift(champId, ev) {
-  if (!REWORK_EVENTS_BY_ID.has(champId)) REWORK_EVENTS_BY_ID.set(champId, []);
-  REWORK_EVENTS_BY_ID.get(champId).push({ ...ev, id: champId, patchOrd: patchToOrdinal(ev.patch) });
-}
 for (const ev of CHAMPION_TIMELINE_EVENTS) {
   if (ev.type === 'EVENT_DISABLED') {
     if (!DISABLED_EVENTS_BY_ID.has(ev.id)) DISABLED_EVENTS_BY_ID.set(ev.id, []);
     DISABLED_EVENTS_BY_ID.get(ev.id).push(ev);
-  } else if (ev.type === 'REWORK') {
-    const ids = Array.isArray(ev.affectedIds) && ev.affectedIds.length ? ev.affectedIds : [ev.id];
-    for (const cid of ids) registerFormShift(cid, ev);
   }
-}
-for (const ev of MECHANIC_FORM_SHIFT_EVENTS) {
-  registerFormShift(ev.id, ev);
-}
-for (const list of REWORK_EVENTS_BY_ID.values()) {
-  list.sort((a, b) => a.patchOrd - b.patchOrd || a.date.localeCompare(b.date));
 }
 
 function isIsoDateString(v) {
@@ -275,7 +274,7 @@ export function resolveChampionCalendarState(champion, stageMeta, patchOrd, fall
 
   // 2. 有精确上线日记录的 S6–S9 新英雄：严格按上线日隐藏、解禁日前置灰禁用、解禁日后开放
   if (relEv) {
-    if (currentDate < releaseDate) {
+    if (currentDate < releaseDate || champion.release_ordinal > patchOrd) {
       return {
         status: 'NOT_RELEASED',
         effectivePatchOrd: patchOrd,
@@ -294,21 +293,8 @@ export function resolveChampionCalendarState(champion, stageMeta, patchOrd, fall
     };
   }
 
-  // 3. 计算重做与新英雄对应的当期有效技能形态补丁号
-  let effectivePatchOrd = lockedCapOrd ?? patchOrd;
-  if (relEv && currentDate >= releaseDate && effectivePatchOrd < champion.release_ordinal) {
-    effectivePatchOrd = champion.release_ordinal;
-  }
-  const reworks = REWORK_EVENTS_BY_ID.get(champion.id);
-  if (reworks && lockedCapOrd === null) {
-    for (const rw of reworks) {
-      if (currentDate >= rw.date && effectivePatchOrd < rw.patchOrd) {
-        effectivePatchOrd = rw.patchOrd;
-      } else if (currentDate < rw.date && effectivePatchOrd >= rw.patchOrd) {
-        effectivePatchOrd = rw.patchOrd - 1;
-      }
-    }
-  }
+  // 3. 英雄重做形态由职业比赛实际生效补丁决定；客户端提前上线重做不提前套用到比赛服。
+  const effectivePatchOrd = lockedCapOrd ?? patchOrd;
 
   // 4. 官方赛事禁用精确日期区间检查（如 S6 世界赛约里克、S7 MSI 霞洛、S7 世界赛奥恩、S9 洲际赛奇亚娜）
   const activeEventBan = (DISABLED_EVENTS_BY_ID.get(champion.id) || []).find(
@@ -359,7 +345,11 @@ export function resolveChampionCalendarState(champion, stageMeta, patchOrd, fall
  * 根据选定的时间轴阶段（及可选的精确日历日期 currentDate），生成全英雄池的出场可用性、重做形态与阶段 T 度视图
  */
 export function buildStageChampionPool(championsDict, stageMeta) {
-  const patchOrd = stageMeta.patch_ordinal ?? patchToOrdinal(stageMeta.patch);
+  const rulesDate = isIsoDateString(stageMeta?.currentDate) ? stageMeta.currentDate : null;
+  const rulesPatch = rulesDate
+    ? (getActiveRealmPatches(rulesDate, stageMeta).TR?.patch || stageMeta.patch)
+    : stageMeta.patch;
+  const patchOrd = patchToOrdinal(rulesPatch);
   const disabledSet = new Set(stageMeta.event_disabled || []);
   const nuclearSet = new Set(stageMeta.observed_nuclear_bans || []);
 
@@ -474,18 +464,15 @@ export function resolveActiveRiftMechanics(currentDate, stageMeta = null) {
     ? currentDate
     : (isIsoDateString(stageMeta?.currentDate) ? stageMeta.currentDate : null);
 
-  const lockedTournament = date && !stageMeta?.patch_covered
-    ? LOCKED_TOURNAMENT_PATCH_WINDOWS.find(
-        (w) => date >= w.from && date <= w.to && (!stageMeta?.id || stageMeta.id === w.stageId),
-      )
-    : null;
-  // 赛段 patch 仍是英雄梯度快照；底层机制必须独立解析到日，不能把后续热修提前到上线日。
+  // 赛段 patch 是英雄梯度快照；职业比赛实际执行的是比赛服（TR）当日生效版本。
+  // 客户端/韩服/国服日期仅作服务器参考，不能把未进入比赛服的新机制提前用于 BP。
   const publicPatch = date ? clientPatch(date) : null;
   const pinned = !date || stageMeta?.patch_covered;
-  const effectivePatch = lockedTournament
-    ? `${Math.floor(lockedTournament.patchOrd / 100)}.${lockedTournament.patchOrd % 100}`
-    : pinned ? stageMeta?.patch || '7.18' : publicPatch;
-  const cap = pinned ? stageMeta?.patch_ordinal ?? patchToOrdinal(effectivePatch) : patchToOrdinal(effectivePatch);
+  const realmPatch = date ? getActiveRealmPatches(date, stageMeta).TR : null;
+  const effectivePatch = pinned
+    ? (stageMeta?.patch || '7.18')
+    : (realmPatch?.patch || publicPatch || '7.18');
+  const cap = patchToOrdinal(effectivePatch);
   const applied = SYSTEM_PATCH_EVENTS.filter(ev => {
     const ordinal = patchToOrdinal(ev.patch);
     if (ordinal > cap) return false;
@@ -551,10 +538,210 @@ export function resolveActiveRiftMechanics(currentDate, stageMeta = null) {
     campRespawnRule: `普通营地 ${camp} 秒重生；${plants ? `三类植物，惩戒回复 ${has('6_24_JUNGLE_1214') ? 70 : 100}＋10% 最大生命` : '营地专属惩戒增益，无植物'}${has('7_22_JUNGLE') ? '，每组 4 刀' : ''}${camp === 120 ? '，普通营地取消追赶经验，史诗怪保留' : ''}`,
     visionAndItemRule: [green ? '绿色打野刀可用，提供双眼' : '绿色打野刀已删除', hunter ? `野怪猎人：${hunter}时，每个线上小兵少 10 金，附魔后解除` : '无兵线扣金'].join('；'),
   };
+  const hasYearEnd924b = has('9_24b_ITEM_YEAREND924B');
+  const hasConqNerf924 = has('9_24_ITEM_CONQ_OMNI924');
+  const hasSupItems923 = has('9_23_ITEM_SUP_ITEMS923');
+  const hasLethalityRemove923 = has('9_23_ITEM_LETHALITY_REMOVE923');
+  const hasOmnistone923 = has('9_23_ITEM_OMNISTONE_CONQ923');
+  const hasWorlds919 = has('9_19_ITEM_WORLDS919');
+  const hasRoaRanduin913 = has('9_13_ITEM_ROA_RANDUIN913');
+  const hasCorruptPot912 = has('9_12_ITEM_CORRUPT_POT912');
+  const hasGuinsooRunic910 = has('9_10_ITEM_GUINSOO_RUNIC910');
+  const hasAftershock99 = has('9_9_ITEM_AFTERSHOCK99');
+  const hasMsi98 = has('9_8_ITEM_MSI98');
+  const hasWitsEnd97 = has('9_7_ITEM_WITS_END97');
+  const hasTearUnique96 = has('9_6_ITEM_TEAR_UNIQUE96');
+  const hasConqueror94 = has('9_4_ITEM_CONQUEROR94');
+  const hasShojin93 = has('9_3_ITEM_SHOJIN93');
+  const hasCritRevert93 = has('9_3_ITEM_CRIT_REVERT93');
+  const hasOblivion92 = has('9_2_ITEM_OBLIVION_SUNFIRE92');
+  const hasTiamatIdol824b = has('8_24b_ITEM_IDOL_TIAMAT824B');
+  const hasDarkHarvestNerf824 = has('8_24_ITEM_DH_NERF824');
+  const hasDarkHarvest823 = has('8_23_ITEM_DH_KLEPTO823');
+  const hasStatShards823 = has('8_23_ITEM_STAT_SHARDS823');
+  const hasWorlds819 = has('8_19_ITEM_WORLDS819');
+  const hasBurstNerf816 = has('8_16_ITEM_BURST_NERF816');
+  const hasCritBuff815 = has('8_15_ITEM_CRIT_BUFF815');
+  const hasSterakBonusAd812 = has('8_12_ITEM_STERAK812');
+  const hasStormrazorHob811 = has('8_11_ITEM_STORMRAZOR_HOB811');
+  const hasCritRework811 = has('8_11_ITEM_CRIT_IE811');
+  const hasSpellbook89 = has('8_9_ITEM_SPELLBOOK_MANA89');
+  const hasMsi88 = has('8_8_ITEM_MSI88');
+  const hasManaflow87 = has('8_7_ITEM_MANAFLOW87');
+  const hasGuinsoo86 = has('8_6_ITEM_GUINSOO_DUSK86');
+  const hasConqueror86 = has('8_6_ITEM_CONQUEROR86');
+  const hasBonePlating84 = has('8_4_ITEM_BONE_PLATING84');
+  const hasMageRework84 = has('8_4_ITEM_MAGE_ITEMS84');
+  const hasStopwatchNerf83 = has('8_3_ITEM_STOPWATCH83');
+  const hasSightstoneRemoved82 = has('8_2_ITEM_SIGHTSTONE82');
+  const hasRunesReforged = has('7_22_ITEM_RUNES_REFORGED');
+  const hasArdentNoHeal = has('7_19_ITEM_ARDENT_NERF719');
+  const hasArdentMeta = has('7_17_ITEM_ARDENT717');
+  const hasBrambleDusk = has('7_14_ITEM_BRAMBLE_DUSK714');
+  const hasTankMid79 = has('7_9_ITEM_TANK79');
+  const hasGaSup79 = has('7_9_ITEM_GA_SUP79');
+  const hasWarlords75 = has('7_5_ITEM_WARLORDS75');
+  const hasLethality72 = has('7_2_ITEM_LETHALITY72');
+  const hasColossus = has('6_22_ITEM_COLOSSUS');
+  const hasLethality = has('6_22_ITEM_LETHALITY');
+  const hasRedemption = has('6_22_ITEM_REDEMPTION');
+  const hasHextech = has('6_9_ITEM_HEXTECH');
+  const hasQssOnlyCc = has('6_9_ITEM_QSS');
+  const hasTriforceStinger = has('6_11_ITEM_TRIFORCE');
+  const hasIdolShield = has('6_13_ITEM_IDOL');
+  const itemRune = {
+    ...categoryState('ITEM_RUNE'),
+    icon: '⚔️',
+    title: '装备与天赋/符文生态',
+    headline: hasOmnistone923
+      ? '元素崛起季前赛 · 全能石/无真伤征服者与黯影阔剑'
+      : hasWorlds919
+        ? 'S9 世界赛生态 · 朔极之矛与经典暴击/征服者'
+        : hasGuinsooRunic910
+          ? '羊刀 3 击回调 · 廉价符能回声与 8% 征服者'
+          : hasAftershock99
+            ? '余震抗性公式重做 · 回归坦克开团专属'
+            : hasMsi98
+              ? '2019 MSI 生态 · 5 层征服者与朔极之矛'
+              : hasTearUnique96
+                ? '双泪装备组互斥 · 智慧末刃与 5 层征服者'
+                : hasConqueror94
+                  ? '征服者 5 层重做 · 技能叠层真伤回血'
+                  : hasCritRevert93
+                    ? '暴击装经典回调 · 225% 暴伤无尽与朔极之矛'
+                    : hasStatShards823
+                      ? '符文属性碎片解绑 · 新黑暗收割与偷钱流'
+                      : hasWorlds819
+                        ? 'S8 世界赛生态 · 岚切/征服者与兰德里灼烧'
+                        : hasBurstNerf816
+                          ? '爆发符文降温 · 暴击装降价回暖'
+                          : hasCritBuff815
+                            ? '暴击装与岚切降价救市 · 射手回归'
+                            : hasCritRework811
+                              ? '下路暴击装大改 · 无尽翻倍真伤与岚切/丛刃'
+                              : hasMsi88
+                                ? '2018 MSI 生态 · 征服者与羊刀/大天使'
+                                : hasConqueror86
+                                  ? '征服者真伤上线 · 羊刀重做与舒瑞娅回归'
+                                  : hasMageRework84
+                                    ? '法师装备大重做 · 遗失章节三件套与骨骼镀层'
+                                    : hasSightstoneRemoved82
+                                      ? '眼石移除 · 工资装自动插眼与秒表体系'
+                                      : hasRunesReforged
+                                        ? '符文重铸五大系 · 秒表时代'
+                                        : hasArdentNoHeal
+                                          ? '香炉去吸血 · 血手近战专属'
+                                          : hasArdentMeta
+                                            ? '香炉怪版本 · 25% 攻速与吸血附伤'
+                                            : hasBrambleDusk
+                                              ? '棘刺背心重伤 · 新幕刃与熔渣坦克'
+                                              : hasTankMid79
+                                                ? '石像鬼石板甲 · AD 复活甲与辅助任务'
+                                                : hasWarlords75
+                                                  ? '盈能嗜血 · 破败核心与石裔契约'
+                                                  : hasLethality
+                                                    ? '穿甲机制 · 救赎/巨像的勇气'
+                                                    : hasIdolShield
+                                                      ? '禁忌雕像护盾强度 · 三相蜂刺'
+                                                      : hasHextech
+                                                        ? '海克斯火箭腰带 · 水银仅解控'
+                                                        : has('6_3_ITEM_DUSKBLADE')
+                                                          ? '幕刃上线 · 雷霆/不灭基石期'
+                                                          : 'S6 基石基线 · 雷霆领主与旧水银',
+    keystoneRule: hasOmnistone923
+      ? `移除「行窃预兆」，新基石「原型：全能石（Omnistone）」上线${hasConqNerf924 ? '（已实装智能场景权重）' : ''}；征服者彻底移除真实伤害，改为 10 层叠满回复对英雄实际造成伤害的 ${hasConqNerf924 ? '15%（远程 8%，持续 6 秒）' : '15%（持续 8 秒）'}；余震 20 秒冷却（35＋80% 额外双抗）；气定神闲参与击杀永加最大法力/能量；灵光披风改为召唤师技能触发`
+      : hasConqueror94
+        ? `符文属性碎片解绑生效；征服者重做为普攻/技能叠加 5 层自适应之力，叠满将 ${hasGuinsooRunic910 ? '8%' : '10%'} 伤害转为真实伤害并回复等额生命；${hasAftershock99 ? '余震抗性公式重做为 70＋50% 额外双抗（回归坦克专属）' : '余震仍为全等级固定高双抗（未按 9.9 额外双抗公式削弱）'}；仍保有行窃预兆（施法后 2 次普攻触发）`
+        : hasStatShards823
+          ? `符文属性碎片（Stat Shards）正式上线并与符文系彻底解绑（自由搭配 3 行进攻/灵活/防御碎片）；黑暗收割重做为低血量收割灵魂（${hasDarkHarvestNerf824 ? '基础伤害已回调至 20–60' : '上线次日 11-21 热修回调基础伤害'}）；护盾猛击取代蛹化；行窃预兆改为施法后 2 次普攻触发；征服者（20% 真伤）与丛刃生效`
+          : hasStormrazorHob811
+            ? `五大符文系含精密「征服者」（20% 真伤）、主宰「丛刃」＋终极猎人、巫术「灵光披风」、坚决「骨骼镀层」与启迪重做版「启封的秘籍」（战斗外轮换召唤师技能）${hasBurstNerf816 ? '；电刑/焦灼/迅捷/猛然冲击/艾黎爆发全线降温' : ''}`
+            : hasConqueror86
+              ? `精密系新增基石「征服者」（进战 4 秒激活 10–35 AD 与 20% 伤害转真伤）；坚决「骨骼镀层」与启迪「时间扭曲补药」生效${hasSpellbook89 ? '；启封的秘籍重做为战斗外轮换召唤师技能' : hasManaflow87 ? '；法力流系带重做为命中叠 250 法力上限' : ''}；完美时机秒表 10:00 可用`
+              : hasBonePlating84
+                ? '坚决系新增「骨骼镀层」、启迪系新增「时间扭曲补药」；完美时机秒表 10:00 可用，启封的秘籍召唤师技能冷却减免 15%'
+                : hasStopwatchNerf83
+                  ? '「符文重铸」五大系生效；完美时机秒表可用时间推迟至 10:00 且不减复活甲/板甲冷却，启封的秘籍冷却减免降至 15%'
+                  : hasRunesReforged
+                    ? `「符文重铸」已上线：旧 30 级天赋树与金币符文页移除，切换为 5 大符文系（精密/主宰/巫术/坚决/启迪）15 个基石符文与完美时机（600 金秒表）${hasSightstoneRemoved82 ? '；行窃预兆掉落率已下调' : has('7_24_ITEM_RUNES724') ? '；艾黎/强攻/焦灼已微调' : ''}`
+                    : hasWarlords75
+                      ? `旧版天赋与符文页生效：战争领主的嗜血重做为盈能回血＋30% 移速；石裔契约标记回血（可触发香炉）；巨像的勇气护盾持续 3 秒；战争热诚叠加攻击力`
+                      : hasColossus
+                        ? `巨像的勇气取代时光之力（硬控触发护盾，${hasLethality72 ? '持续 3 秒，基础与最大生命比例下调' : has('6_24_ITEM_COLOSSUS_NERF') ? '每名敌人 5% 最大生命，45–30s 冷却' : '每名敌人 7% 最大生命，30s 冷却'}）；战争热诚改为叠加攻击力`
+                        : `雷霆领主爆发与精密双穿主导短换血；不灭之握吸取 ${has('6_7_ITEM_GRASP') ? '2.5%' : '3%'} 最大生命；${has('6_4_ITEM_WARLORDS') ? '战争领主的嗜血按已损生命吸血' : '嗜血为暴击回血'}，打野主流时光之力`,
+    coreItemRule: hasCritRevert93
+      ? [
+          `无尽之刃回调经典暴击机制（80 AD＋25% 暴击率，225% 暴击伤害，3400 金）；幻影之舞重做为救主灵刃残血护盾装；夺萃之镰回归 25% 暴击＋20% CDR`,
+          hasLethalityRemove923
+            ? `已移除朔极之矛、兹若特传送门与干扰水晶；新增黯影阔剑（自动排眼）与血色之刃；夜之锋刃被动刷新护盾；岚切改带 25% 暴击率与 75% 减速${hasYearEnd924b ? '（9.24b 攻击力回调至 50）' : ''}`
+            : hasShojin93
+              ? '朔极之矛（巨龙觉醒：开大获 50% 攻速且普攻返还基础技能 20% 剩余冷却）可用'
+              : '',
+          hasTearUnique96 ? '女神之泪系列添加唯一装备组互斥（禁止魔宗＋大天使双泪）' : '',
+          hasGuinsooRunic910
+            ? '鬼索的狂暴之刃改为每 3 次普攻触发幻影打击（双穿固定 15%）；附魔：符能回声降价至 2500 金'
+            : '鬼索的狂暴之刃仍为每 2 次普攻触发幻影打击',
+          hasWitsEnd97 ? '智慧末刃重做为半血普攻附伤等额回血装' : '',
+          hasCorruptPot912 ? `腐败药水灼烧固定 15${hasRoaRanduin913 ? '；时光之杖 2600 金、兰顿 70 护甲' : ''}` : hasOblivion92 ? '湮灭宝珠 1600 金/20 AP，莫雷洛秘典 70 AP，日炎 2750 金' : '',
+        ].filter(Boolean).join('；')
+      : hasMageRework84
+        ? [
+            hasCritRework811
+              ? `无尽之刃重做为双暴风大剑合成、暴击率翻倍＋15% 暴击转真伤${hasCritBuff815 ? '（3400 金已降价救市）' : '（3700 金，引发非射手下路浪潮）'}；新增岚切${hasCritBuff815 ? '（2800 金）' : '（3200 金）'}与大招返冷却夺萃之镰；轻语改回 35% 总护甲穿透`
+              : '旧版无尽之刃暴击体系（自带暴击率与 +50% 暴伤，尚无 8.11 无尽暴击翻倍真伤与岚切）',
+            `法师装大重做：遗失的章节衍生卢登/大天使/GLP-800 三大 20% CDR 核心，莫雷洛秘典改由湮灭宝珠合成（无蓝量法穿重伤${hasOblivion92 ? '，9.2 湮灭宝珠 1600 金/鬼书 70 AP' : ''}），兰德里的折磨进战叠伤＋最大生命灼烧${hasWorlds819 ? '（8.19 灼烧百分比上调）' : ''}`,
+            hasDarkHarvest823
+              ? '鬼索的狂暴之刃改为百分比双穿（3100 金）'
+              : hasGuinsoo86
+                ? `鬼索的狂暴之刃重做（叠层百分比放大额外双攻${hasMsi88 ? '，2018 MSI 卡莎核心' : ''}），幕刃基础伤害下调`
+                : '新幕刃、棘刺背心重伤与 AD 复活甲生效',
+            hasSterakBonusAd812 ? '斯特拉克的挑战护手改为额外攻击力（切断三相咒刃联动）' : '血手仍提供基础攻击力并可联动三相咒刃',
+            hasTiamatIdol824b ? '提亚马特涨价至 1325 金' : '',
+          ].filter(Boolean).join('；')
+        : [
+            hasBrambleDusk
+              ? `荆棘之甲重做＋1000 金棘刺背心（受普攻反弹魔伤并施加重伤）；幕刃重做为脱战隐身爆发＋99% 减速${has('7_24b_ITEM_LETHALITY724B') ? '（年末穿甲回调至 18）' : ''}`
+              : hasLethality72
+                ? `穿甲初始生效比例 60%${has('7_4_ITEM_CLEAVER74') ? '（黑切 400 血/40 攻，夜之锋刃回调）' : ''}`
+                : hasLethality
+                  ? '穿甲（Lethality）取代固定护穿，夜之锋刃上线，幽梦移除主动攻速'
+                  : has('6_3_ITEM_DUSKBLADE')
+                    ? '德拉克萨的幕刃已上线（固定护穿体系）'
+                    : '传统固定护甲穿透与暴击体系',
+            hasTankMid79
+              ? `石像鬼石板甲${has('7_18_ITEM_WORLDS718') ? '（基础/额外生命按比例翻倍）' : '（3+ 敌军生命翻倍）'}与适应性头盔上线；女妖改 AP 护盾装，深渊改魔抗肉装`
+              : hasHextech
+                ? '海克斯火箭腰带/GLP-800 与遗失的章节鬼书已实装（尚无石像鬼板甲与适应性头盔）'
+                : '季中法师装备改版前（无火箭腰带与遗失的章节鬼书）',
+            hasGaSup79
+              ? `守护天使重做为 AD 装（40 AD/30 护甲），多兰之盾 400 金受击回血${hasArdentNoHeal ? '，血手改为近战专属＋韧性' : ''}`
+              : hasWarlords75
+                ? '破败王者之刃 40 AD/25% 攻速/15% 吸血（守护天使仍为旧版双抗防装）'
+                : hasQssOnlyCc
+                  ? '水银饰带仅解除控制效果（不再解除劫大招等减益）'
+                  : '水银饰带仍可解除全部减益（含劫大招/剑姬大招）',
+            has('7_13_ITEM_CINDERHULK713') ? '附魔：熔渣巨人 20% 额外生命加成强势' : hasTriforceStinger ? '三相之力去暴击改蜂刺（40% 攻速/20% CDR）' : '',
+          ].filter(Boolean).join('；'),
+    supportAndUtilityRule: hasSupItems923
+      ? '四系辅助工资装终极改版（新增 AD 系钢铁护肩/幽魂镰刀，移除上古钱币），取消商店升级费用，做满 500/1000 金任务自动三阶进化为高属性眼石装并强化过量补刀惩罚'
+      : hasSightstoneRemoved82
+        ? `洞察之石（眼石）已移除，三系辅助工资装完成 500 金任务自动升级并获得守卫充能；圣物之盾对远程治疗减半（压制工资装过量治疗射手）${hasGuinsoo86 ? '；舒瑞娅的狂想曲已回归' : ''}${hasSpellbook89 ? '；多兰之戒改固定回蓝' : ''}${hasTiamatIdol824b ? '；禁忌雕像系治疗护盾强度小幅回升' : hasSterakBonusAd812 ? '；禁忌雕像系治疗护盾强度小幅下调' : ''}${hasAftershock99 ? '；猎人药水已移除' : ''}`
+        : hasArdentNoHeal
+          ? '炽热香炉已移除普攻吸血（改为自身与目标同享攻速附伤）；三系辅助工资装任务奖励与救赎/骑士之誓生效'
+          : hasArdentMeta
+            ? '炽热香炉固定提供 +25% 攻速与 +25 普攻吸血附伤（S7 香炉怪版本核心），搭配石裔契约、辅助任务奖励与圣杯失谐'
+            : hasGaSup79
+              ? `三系辅助工资装引入任务升级奖励${has('7_12_ITEM_ATHENE712') ? '；雅典娜圣杯回蓝转法强，多兰戒回蓝唯一化' : ''}；救赎与骑士之誓生效`
+              : hasRedemption
+                ? `救赎（远距离群体治疗真伤${hasLethality72 ? '，前期治疗已削弱' : has('6_24_ITEM_COLOSSUS_NERF') ? '，生命 300' : '，生命 400'}）与骑士之誓上线；军团移除魔抗光环，鸟盾改为群体衰减护盾`
+                : hasIdolShield
+                  ? `禁忌雕像系（炽热香炉/坩埚）提供 +15% 治疗和护盾强度${has('6_15_ITEM_IDOL_UNIQUE') ? '（唯一被动）' : ''}；军团圣盾仍具群体魔抗光环`
+                  : '旧版军团圣盾群体魔抗光环体系，尚无治疗与护盾强度属性及救赎',
+  };
   return {
-    date, effectivePatch, publicPatch, isTournamentLocked: !!lockedTournament,
-    lockedTournamentStageId: lockedTournament?.stageId || null,
-    neutral, turret, jungle, appliedEvents: applied,
-    promptDirectiveSummary: `峡谷机制 Patch ${effectivePatch}｜中立资源【${neutral.dragonRule}；${neutral.heraldRule}；${neutral.baronRule}】｜防御塔【${turret.platingRule}；${turret.firstBrickRule}；${turret.fortificationRule}；${turret.innerInhibRule}】｜野区【${jungle.scuttleRule}；${jungle.campRespawnRule}；${jungle.visionAndItemRule}】`,
+    date, effectivePatch, publicPatch, isTournamentLocked: Boolean(realmPatch?.isLocked),
+    lockedTournamentStageId: realmPatch?.lockStageId || null,
+    neutral, turret, jungle, itemRune, appliedEvents: applied,
+    promptDirectiveSummary: `峡谷机制 Patch ${effectivePatch}｜中立资源【${neutral.dragonRule}；${neutral.heraldRule}；${neutral.baronRule}】｜防御塔【${turret.platingRule}；${turret.firstBrickRule}；${turret.fortificationRule}；${turret.innerInhibRule}】｜野区【${jungle.scuttleRule}；${jungle.campRespawnRule}；${jungle.visionAndItemRule}】｜装备符文【${itemRune.keystoneRule}；${itemRune.coreItemRule}；${itemRune.supportAndUtilityRule}】`,
   };
 }

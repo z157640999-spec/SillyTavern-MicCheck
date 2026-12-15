@@ -371,8 +371,9 @@ test('v3 模块化战队：跨队同位置交换同步延续并实时改变日�
     shell.tabs.calendar.lastStageId = stage.id;
     const calHtml = shell.tabs.calendar.render(stage, buildStageChampionPool(championsDict, stage), shell.config.teamOverrides);
     assert.match(calHtml, /🔄已调阵/);
-    assert.match(calHtml, new RegExp(`🟦[^<]*${origRngMid}`));
-    assert.match(calHtml, new RegExp(`🟥[^<]*${origEdgMid}`));
+    assert.doesNotMatch(calHtml, /[🟦🟥]/u);
+    assert.match(calHtml, new RegExp(`data-roster-side="BLUE"[^>]*>[^<]*${origRngMid}`));
+    assert.match(calHtml, new RegExp(`data-roster-side="RED"[^>]*>[^<]*${origEdgMid}`));
 
     // 3. 验证点开赛前指令与直接进入 BP 模拟器均为交换后的新首发
     const match = schedule.find((m) => m.id === 'LPL_2017_SP_W4');
@@ -479,7 +480,8 @@ test('v3 季后赛与 MSI 真实赛程接入抽签替换：淘汰赛全量落日
     const html = tab.render(s8Msi, buildStageChampionPool(championsDict, s8Msi), {}, '2018-05-18', overrides);
     assert.match(html, /🎲 抽签已替换/);
     assert.match(html, /↩ 恢复历史对阵/);
-    assert.match(html, /🟥 KZ/);
+    assert.doesNotMatch(html, /[🟦🟥]/u);
+    assert.match(html, /data-match-side="RED"[\s\S]*?<strong>KZ<\/strong>/);
 
     // 点击替换后的场次直接进 BP 应加载 RNG vs KZ
     const shell = new AppShell({ championsDict, timelineStages, worldbookPresets, lplSchedule: schedule, mountRoot: document.body });
@@ -507,7 +509,8 @@ test('v3 季后赛与 MSI 真实赛程接入抽签替换：淘汰赛全量落日
     const wHtml = worldsTab.render(s8Worlds, buildStageChampionPool(championsDict, s8Worlds), {}, '2018-10-20', worldsOverrides);
     assert.match(wHtml, /🏆 世界赛/);
     assert.match(wHtml, /🎲 抽签已替换/);
-    assert.match(wHtml, /🟦 RNG/);
+    assert.doesNotMatch(wHtml, /[🟦🟥]/u);
+    assert.match(wHtml, /data-match-side="BLUE"[\s\S]*?<strong>RNG<\/strong>/);
   });
 });
 
@@ -866,8 +869,9 @@ test('v3.6.0 LPL 春夏总积分榜随时间变动、四届真实冒泡赛入日
   });
   assert.match(regHtml, /🔥 冒泡赛/);
   assert.match(regHtml, /🎲 抽签已替换/);
-  assert.match(regHtml, /🟦 BLG/);
-  assert.match(regHtml, /🟥 EDG/);
+  assert.doesNotMatch(regHtml, /[🟦🟥]/u);
+  assert.match(regHtml, /data-match-side="BLUE"[\s\S]*?<strong>BLG<\/strong>/);
+  assert.match(regHtml, /data-match-side="RED"[\s\S]*?<strong>EDG<\/strong>/);
 });
 
 test('v3.7.0 BO赛制抛硬币选边、败者选边连打至决胜、日历跳过按历史结算与非历史手动结算', async () => {

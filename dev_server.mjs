@@ -1,4 +1,5 @@
 import { LOCAL_MARKS } from './ui/team_marks.js';
+import { LOADOUT_ICON_PUBLIC_PATHS } from './ui/prep_icons.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,35 +11,42 @@ const ENTRY = fileURLToPath(import.meta.url);
 const ROOT = path.dirname(ENTRY);
 const MAX_ASSET_BYTES = 15 * 1024 * 1024;
 const MIME = {
+  '.png': 'image/png',
   '.webp': 'image/webp',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.mp3': 'audio/mpeg',
+  '.flac': 'audio/flac',
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
 };
 
 // Only these app resources are public. Project source, tests, dotfiles and credentials are not.
 const PUBLIC_ASSETS = new Set([
-  '/engine/rift_patches.js', '/ui/team_marks.js',
+  '/assets/lol_launcher_icon.png',
+  '/engine/rift_patches.js', '/ui/team_marks.js', '/ui/prep_icons.js', '/ui/prep_runes.js', '/ui/prep_sanctuary.webp',
   ...LOCAL_MARKS.map(tag => '/ui/team_marks/' + tag + '.webp'),
+  ...LOADOUT_ICON_PUBLIC_PATHS,
   '/preview.html', '/calendar_preview.html', '/index.js', '/style.css', '/manifest.json',
-  '/ui/bp_client_app.js', '/engine/bp_board_state.js', '/engine/directive_builder.js',
+  '/ui/bp_client_app.js', '/engine/bp_board_state.js', '/engine/directive_builder.js', '/engine/loadout_rules.js',
   '/engine/opponent_ai_client.js', '/engine/session_opponent.js', '/engine/timeline_rules.js', '/engine/tournament_draw_scripts.js',
-  '/engine/worldbook_presets.js', '/engine/stage_team_profile.js', '/engine/draft_director.js', '/engine/ai_coach_client.js',
-  '/ui/client_util.js', '/ui/hub_storage.js', '/ui/audio_zip_import.js', '/ui/bp_sound.js', '/ui/team_logo_vectors.js', '/ui/team_logo.js', '/ui/champion_pool_picker.js', '/ui/player_profiles_db.js', '/ui/legacy_setup.js', '/ui/app_shell.js', '/ui/pure_bp_stage.js', '/ui/tab_calendar_draw.js', '/ui/tab_lpl_teams.js', '/ui/tab_settings_launch.js',
+  '/engine/worldbook_presets.js', '/engine/stage_team_profile.js', '/engine/draft_director.js', '/engine/ai_coach_client.js', '/engine/tactical_board_client.js',
+  '/ui/client_util.js', '/ui/hub_storage.js', '/ui/audio_zip_import.js', '/ui/bp_sound.js', '/ui/team_logo_vectors.js', '/ui/team_logo.js', '/ui/champion_pool_picker.js', '/ui/player_profiles_db.js', '/ui/legacy_setup.js', '/ui/app_shell.js', '/ui/pure_bp_stage.js', '/ui/tab_calendar_draw.js', '/ui/tab_lpl_teams.js', '/ui/tab_settings_launch.js', '/ui/tactical_board.js', '/ui/tactical_board_store.js',
   '/engine/calendar_master.js', '/engine/roster_manager.js', '/engine/series_manager.js', '/data/calendar_config.json', '/data/lpl_schedule.json',
   '/data/champions.json', '/data/timeline_meta.json', '/data/worldbook_presets.json', '/data/tournament_history.json',
   '/audio/way_too_long.mp3',
-  '/audio/bp/01_way_too_long.mp3', '/audio/bp/02_high_jump.mp3', '/audio/bp/03_neon_anarchy.mp3',
-  '/audio/bp/04_dragon_of_the_west.mp3', '/audio/bp/05_level_up.mp3', '/audio/bp/06_viper.mp3',
-  '/audio/bp/07_always_ready.mp3', '/audio/bp/08_aerolite.mp3', '/audio/bp/09_crossroads.mp3',
-  '/audio/anthems/s6_ignite.mp3', '/audio/anthems/s7_legends_never_die.mp3', '/audio/anthems/s8_rise.mp3',
-  '/audio/anthems/s9_phoenix.mp3', '/audio/anthems/s10_take_over.mp3', '/audio/anthems/s11_burn_it_all_down.mp3',
-  '/audio/anthems/s12_star_walkin.mp3', '/audio/anthems/s13_gods.mp3', '/audio/anthems/s14_heavy_is_the_crown.mp3',
-  '/audio/anthems/s15_sacrifice.mp3', '/audio/anthems/s16_know_my_name.mp3',
+  '/audio/bp/01_way_too_long.mp3', '/audio/bp/02_blg_vs_gen_s16_g2.mp3', '/audio/bp/03_face_off.mp3',
+  '/audio/bp/04_going_4_gold.mp3', '/audio/bp/05_let_em_know.mp3', '/audio/bp/06_prevail.mp3',
+  '/audio/bp/07_re_up.mp3', '/audio/bp/08_runaway.mp3', '/audio/bp/09_whole_lot_of_money.mp3',
+  '/audio/bp/10_worlds_2023.mp3',
+  '/audio/anthems/s2_silver_scrapes.flac', '/audio/anthems/s4_warriors.flac', '/audio/anthems/s5_worlds_collide.flac',
+  '/audio/anthems/s6_ignite.flac', '/audio/anthems/s7_legends_never_die.flac', '/audio/anthems/s8_rise.flac',
+  '/audio/anthems/s9_phoenix.flac', '/audio/anthems/s10_take_over.flac', '/audio/anthems/s11_burn_it_all_down.flac',
+  '/audio/anthems/s12_star_walkin.flac', '/audio/anthems/s13_gods.flac', '/audio/anthems/s14_heavy_is_the_crown.flac',
+  '/audio/anthems/s15_sacrifice.flac', '/audio/anthems/s16_know_my_name.flac',
+  '/audio/anthems/numb.flac', '/audio/anthems/hybrid_worlds.mp3',
 ]);
 
 const samePath = (a, b) => path.relative(a, b) === '';

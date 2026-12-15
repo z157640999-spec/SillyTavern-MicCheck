@@ -20,6 +20,9 @@ export class PureBPStage extends LoLClientBPApp {
     super(options);
     this.pureStage = true;
     this.onReturn = options.onReturn;
+    this.onToggleTacticalBoard = options.onToggleTacticalBoard;
+    this.onVisibilityChange = options.onVisibilityChange;
+    this.onMatchLifecycleChange = options.onMatchLifecycleChange;
     this.onSeriesComplete = options.onSeriesComplete;
     this.onSettingsChange = options.onSettingsChange;
     this.director = null;
@@ -69,6 +72,9 @@ export class PureBPStage extends LoLClientBPApp {
     this.aiError = '';
     this.inspectedChampId = null;
     this.swapSourceIndex = null;
+    this.prepSide = null;
+    this.prepSlotIdx = 0;
+    this.prepSpellKey = 'D';
     this.filterRole = 'ALL';
     this.filterTag = 'ALL';
     this.searchQuery = '';
@@ -141,6 +147,8 @@ export class PureBPStage extends LoLClientBPApp {
       this.series = null;
       this.#mountGameBoard(stage, true);
     }
+    this.onMatchLifecycleChange?.({ type: 'start', reason: 'match_started' });
+    this.onVisibilityChange?.();
   }
 
   runSeriesCoinToss(rng = Math.random) {
@@ -287,6 +295,11 @@ export class PureBPStage extends LoLClientBPApp {
         this.#seriesCalendarSync.set(series, { status, message: typeof message === 'string' ? message.trim() : '' });
       }
     }
+    this.onMatchLifecycleChange?.({
+      type: 'game_finished',
+      finished: Boolean(result.finished),
+      reason: result.finished ? 'series_finished' : 'game_finished',
+    });
     this.render();
     return result;
   }
@@ -305,6 +318,7 @@ export class PureBPStage extends LoLClientBPApp {
     if (this.isFullscreen) this.exitFullscreen();
     this.director?.pause();
     stopBpBgm();
+    this.onVisibilityChange?.();
   }
 
   resume() {
@@ -313,6 +327,7 @@ export class PureBPStage extends LoLClientBPApp {
     this.overlayEl.classList.remove('mc-hidden');
     this.#syncBpBgm();
     this.render();
+    this.onVisibilityChange?.();
     if (this.autoPausedByHide && this.board.phase !== 'COMPLETE' && (!this.series || this.series.phase === 'IN_GAME')) {
       this.autoPausedByHide = false;
       this.director.play();
@@ -336,6 +351,8 @@ export class PureBPStage extends LoLClientBPApp {
     this.#detachFullscreenListener();
     this.series = null;
     super.close();
+    this.onMatchLifecycleChange?.({ type: 'close', reason: 'stage_closed' });
+    this.onVisibilityChange?.();
   }
 
   isNativeCleanMode() { return this.settings?.nativeCleanMode === true; }
@@ -389,17 +406,19 @@ export class PureBPStage extends LoLClientBPApp {
   }
 
   #attachFullscreenListener() {
-    if (this._fsListenerAttached || typeof document?.addEventListener !== 'function') return;
-    document.addEventListener('fullscreenchange', this._onFullscreenChange);
-    document.addEventListener('webkitfullscreenchange', this._onFullscreenChange);
+    const doc = globalThis.document;
+    if (this._fsListenerAttached || typeof doc?.addEventListener !== 'function') return;
+    doc.addEventListener('fullscreenchange', this._onFullscreenChange);
+    doc.addEventListener('webkitfullscreenchange', this._onFullscreenChange);
     globalThis.window?.addEventListener?.('resize', this._onStageToolsResize);
     this._fsListenerAttached = true;
   }
 
   #detachFullscreenListener() {
-    if (!this._fsListenerAttached || typeof document?.removeEventListener !== 'function') return;
-    document.removeEventListener('fullscreenchange', this._onFullscreenChange);
-    document.removeEventListener('webkitfullscreenchange', this._onFullscreenChange);
+    const doc = globalThis.document;
+    if (!this._fsListenerAttached || typeof doc?.removeEventListener !== 'function') return;
+    doc.removeEventListener('fullscreenchange', this._onFullscreenChange);
+    doc.removeEventListener('webkitfullscreenchange', this._onFullscreenChange);
     globalThis.window?.removeEventListener?.('resize', this._onStageToolsResize);
     this._fsListenerAttached = false;
   }
@@ -545,6 +564,7 @@ export class PureBPStage extends LoLClientBPApp {
     const canPlay = this.#canPlayBpBgm();
     const track = canPlay ? getCurrentBpBgmTrack()?.title : '';
     const isStrategic = this.getThinkingMode() === 'strategic';
+    const tacticalBtn = '<button type="button" class="mc-bp-option" id="mc-stage-tactical-board" title="展开或收起悬浮战术板（也可双击悬浮 LOL 图标）"><span>📋 战术板</span><span class="mc-bp-option-status" aria-hidden="true">展开/收起</span></button>';
     const thinkingBtn = `<button type="button" class="mc-bp-option" id="mc-toggle-thinking-mode" aria-pressed="${isStrategic}" title="${esc(isStrategic ? '当前：战略审视（完整世界书 + 90s 深度推演）；点击切为快速思考' : '当前：快速思考（轻量化世界书 + 50s 限时快答）；点击切为战略审视')}"><span>AI 思考模式</span><span class="mc-bp-option-status" aria-hidden="true">${isStrategic ? '♟️ 战略审视' : '⚡ 快速思考'}</span></button>`;
     const nextBgmBtn = canPlay
       ? `<button type="button" class="mc-bp-option" id="mc-next-bp-bgm" title="${esc(track ? `当前曲目：${track}（点击切换下一首 BP 音乐）` : '切换下一首 BP 背景音乐')}"><span>⏭ 切歌${track ? ` · ${esc(track)}` : ''}</span><span class="mc-bp-option-status" aria-hidden="true">下一首</span></button>`
@@ -552,6 +572,7 @@ export class PureBPStage extends LoLClientBPApp {
     return `<div class="mc-bp-options-layer" id="mc-bp-options-layer"${this.stageToolsOpen ? '' : ' hidden'}>
       <div class="mc-bp-options-panel" id="mc-bp-options-panel" role="group" aria-labelledby="mc-bp-options-title">
         <h3 class="mc-bp-options-title" id="mc-bp-options-title">棋盘设置</h3>
+        ${tacticalBtn}
         ${thinkingBtn}
         ${option('mc-toggle-sound', '音效', this.isSoundEnabled(), track ? `当前曲目：${track}` : '开启或关闭棋盘音效与背景音乐')}
         ${nextBgmBtn}
@@ -911,6 +932,10 @@ export class PureBPStage extends LoLClientBPApp {
     if (!root) return;
     root.querySelector('#mc-back-to-hub')?.addEventListener('click', () => { this.hide(); this.onReturn?.(); });
     root.querySelector('#mc-stage-hide')?.addEventListener('click', () => this.hide());
+    root.querySelector('#mc-stage-tactical-board')?.addEventListener('click', () => {
+      this.#showStageTools(false);
+      this.onToggleTacticalBoard?.();
+    });
     const options = root.querySelector('#mc-bp-options-layer');
     root.querySelector('#mc-bp-options-trigger')?.addEventListener('click', () => this.#showStageTools(!this.stageToolsOpen, true));
     options?.addEventListener('click', (event) => {

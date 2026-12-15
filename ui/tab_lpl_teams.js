@@ -404,7 +404,7 @@ export class TeamsTab {
     const effB = tradeB ? resolveEffectiveTeam(tradeB, saved.teamOverrides) : null;
 
     const tag = (id) => [saved.blueTeam, saved.redTeam]
-      .map((t, i) => (t?.preset_id === id ? ` <small class="mc-seat-mini-tag ${i === 0 ? 'is-blue' : 'is-red'}">${i === 0 ? '🟦 蓝方' : '🟥 红方'}</small>` : ''))
+      .map((t, i) => (t?.preset_id === id ? ` <small class="mc-seat-mini-tag ${i === 0 ? 'is-blue' : 'is-red'}">${i === 0 ? '蓝方' : '红方'}</small>` : ''))
       .join('');
 
     const teamImportInfo = team ? evaluateImportRule(team, saved.currentDate) : null;
@@ -598,8 +598,8 @@ export class TeamsTab {
         </div>
         <div class="mc-teams-topbar-right">
           <input type="search" class="mc-search-input mc-team-search-input" data-team-search placeholder="搜索战队 / 教练 / 选手 ID..." value="${esc(this.searchQuery)}">
-          <button type="button" class="mc-tool-btn ${this.editSide === 'BLUE' ? 'is-pick-ready' : ''}" data-team-edit="BLUE">🟦 自定义蓝方</button>
-          <button type="button" class="mc-tool-btn ${this.editSide === 'RED' ? 'is-pick-ready' : ''}" data-team-edit="RED">🟥 自定义红方</button>
+          <button type="button" class="mc-tool-btn is-blue-cta ${this.editSide === 'BLUE' ? 'is-pick-ready' : ''}" data-team-edit="BLUE">自定义蓝方</button>
+          <button type="button" class="mc-tool-btn is-red-cta ${this.editSide === 'RED' ? 'is-pick-ready' : ''}" data-team-edit="RED">自定义红方</button>
           ${saved.currentDate ? `<small class="mc-team-date-pill">📅 ${esc(saved.currentDate)}</small>` : ''}
         </div>
       </div>
@@ -658,8 +658,8 @@ export class TeamsTab {
                 <div class="mc-team-hero-ctas">
                   ${this.editSide
                     ? '<button type="button" class="mc-tool-btn" data-team-edit="">✕ 退出自定义</button>'
-                    : `<button type="submit" class="mc-tool-btn is-blue-cta" value="BLUE">🟦 设为蓝方</button>
-                       <button type="submit" class="mc-tool-btn is-red-cta" value="RED">🟥 设为红方</button>
+                    : `<button type="submit" class="mc-tool-btn is-blue-cta" value="BLUE">设为蓝方</button>
+                       <button type="submit" class="mc-tool-btn is-red-cta" value="RED">设为红方</button>
                        <button type="button" class="mc-tool-btn" data-team-reset="${esc(picked.preset_id)}">↺ 恢复默认</button>`}
                 </div>
               </div>
