@@ -9,6 +9,7 @@ import {
   buildTacticalContextSnapshot,
   fetchTacticalModelList,
   generateLocalTacticalReply,
+  parseLoadoutProposal,
   requestTacticalReply,
   resolveTacticalChannel,
   stripThinkingBlocks,
@@ -28,6 +29,11 @@ import {
   togglePinReserveSession,
 } from '../ui/tactical_board_store.js';
 import { commitTurnAction } from '../engine/bp_board_state.js';
+import {
+  S9_STAT_SHARD_ROWS,
+  applyTacticalRuneProposal,
+  getRuneProposalRequirements,
+} from '../engine/loadout_rules.js';
 import { createPreviewServer } from '../dev_server.mjs';
 
 const source = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -148,6 +154,42 @@ function createDomEnv(t, { width = 1280, height = 720 } = {}) {
   });
 
   return { doc, win, body, listenerCounts };
+}
+
+function completeTestDraft(board) {
+  const poolIds = board.stagePool.available.map((champ) => champ.id);
+  let cursor = 0;
+  while (board.phase === 'DRAFTING') {
+    const turn = board.turns[board.turnCursor];
+    const picks = [];
+    while (picks.length < turn.slots.length) {
+      const id = poolIds[cursor++];
+      if (!board.usedChampionIds.has(id)) picks.push(id);
+    }
+    commitTurnAction(board, { championIds: picks });
+  }
+  return board;
+}
+
+function buildAlternateRunePatch(stage) {
+  const { schema, reforged } = getRuneProposalRequirements(stage);
+  const primary = schema.trees.find((tree) => tree.id === 'SORCERY') || schema.trees[0];
+  const secondary = schema.trees.find((tree) => tree.id !== primary.id) || schema.trees[1];
+  const patch = {
+    primaryTreeId: primary.id,
+    keystoneId: primary.keystones[primary.keystones.length > 1 ? 1 : 0].id,
+    secondaryTreeId: secondary.id,
+  };
+  if (reforged) {
+    patch.primaryMinors = primary.minorRows.map((row) => row[row.length > 1 ? 1 : 0].id);
+    patch.secondaryMinors = secondary.minorRows.slice(0, 2).map((row) => row[0].id);
+    if (schema.hasStatShards) {
+      patch.statShards = S9_STAT_SHARD_ROWS.map((row) => row.options[1]?.id || row.options[0].id);
+    }
+  } else {
+    patch.runePageId = schema.runePages[1]?.id || schema.runePages[0].id;
+  }
+  return patch;
 }
 
 test('战术板挂载、展开/收起、自由拖动与视口钳制、全屏自动迁移及 unmount() 完整清理', async (t) => {
@@ -805,4 +847,297 @@ test('战术储备模式多会话存储管理：新建、自动命名、下拉�
   const cleared = clearReserveStore(brokenStorage);
   assert.equal(cleared.sessions.length, 1);
   assert.ok(globalThis.localStorage.getItem(TACTICAL_RESERVE_STORAGE_KEY));
+});
+
+test('AI 配装权限：只读取己方五人的符文，只能应用到场选中的己方选手', async (t) => {
+  const { body } = createDomEnv(t);
+  const app = new AppShell({ ...baseOptions, mountRoot: body });
+  t.after(() => app.unmount());
+  app.config.soundEnabled = false;
+  app.config.controllers = { BLUE: 'HUMAN', RED: 'HUMAN' };
+  app.config.userSide = 'BLUE';
+  app.setDate('2018-10-20');
+  app.pure.overlayEl = new MiniNode('div');
+  app.pure.start(app.config, app.stage);
+  const board = app.pure.board;
+  app.pure.prepSide = 'BLUE';
+  const ownSide = app.pure.getTacticalLoadoutAccess().side;
+  const enemySide = ownSide === 'BLUE' ? 'RED' : 'BLUE';
+
+  // 选秀阶段没有整备权限，只提供文字建议。
+  const draftSnap = buildTacticalContextSnapshot(app);
+  assert.equal(draftSnap.loadoutActionTarget.editable, false);
+  assert.match(draftSnap.loadoutActionTarget.reason, /分路交换整备阶段/);
+  assert.match(draftSnap.promptText, /当前不可应用调整/);
+  assert.doesNotMatch(draftSnap.promptText, /```miccheck-loadout/);
+
+  completeTestDraft(board);
+  assert.equal(board.phase, 'SWAP');
+  app.pure.prepSide = ownSide;
+  app.pure.prepSlotIdx = 2;
+  app.pure.render();
+  board.slots[enemySide][0].loadout.keystoneId = 'ENEMY_ONLY_SECRET_RUNE';
+
+  const snap = buildTacticalContextSnapshot(app);
+  const target = snap.loadoutActionTarget;
+  assert.equal(snap.ownTeamRunes.length, 5);
+  assert.ok(snap.ownTeamRunes.every((entry) => (
+    Object.values(board[ownSide === 'BLUE' ? 'blueTeam' : 'redTeam'].players).some((player) => player.ign === entry.ign)
+  )), '提供给 AI 的配置列表只能包含己方选手');
+  assert.ok(!snap.promptText.includes('ENEMY_ONLY_SECRET_RUNE'), '敌方符文配置不得进入模型上下文');
+  assert.match(snap.promptText, /仅提供己方队伍；未提供敌方符文配置/);
+  assert.match(snap.promptText, /当前选中的己方选手/);
+  assert.match(snap.promptText, /```miccheck-loadout/);
+  assert.equal(target.editable, true);
+  assert.equal(target.side, ownSide);
+  assert.equal(target.slotIndex, 2);
+  assert.equal(target.role, 'Mid');
+  assert.ok(target.runeSignature);
+  assert.ok(snap.quickPrompts.some((prompt) => prompt.includes('帮我调整当前选手')));
+
+  // 整备选手切换后，目标随之改变；旧建议的选手身份不再匹配。
+  app.pure.prepSlotIdx = 3;
+  app.pure.render();
+  const switchedSnap = buildTacticalContextSnapshot(app);
+  assert.equal(switchedSnap.loadoutActionTarget.slotIndex, 3);
+  assert.notEqual(switchedSnap.loadoutActionTarget.role, target.role);
+
+  // 回到中单，正常应用完整符文配置，且不会碰召唤师技能或敌方配置。
+  app.pure.prepSlotIdx = 2;
+  app.pure.render();
+  const freshSnap = buildTacticalContextSnapshot(app);
+  const patch = buildAlternateRunePatch(board.stagePool.stage);
+  const beforeSpells = structuredClone(board.slots[ownSide][2].loadout.spells);
+  const enemyBefore = JSON.stringify(board.slots[enemySide][0].loadout);
+  const applied = app.pure.applyTacticalLoadoutProposal({ target: freshSnap.loadoutActionTarget, patch });
+  assert.equal(applied.ok, true);
+  assert.deepEqual(board.slots[ownSide][2].loadout.spells, beforeSpells, 'AI 不能修改召唤师技能');
+  assert.equal(board.slots[ownSide][2].loadout.keystoneId, patch.keystoneId);
+  assert.equal(board.slots[ownSide][2].loadout.primaryTreeId, patch.primaryTreeId);
+  assert.equal(JSON.stringify(board.slots[enemySide][0].loadout), enemyBefore, 'AI 不能修改敌方配装');
+
+  // 同一建议在配装变化或选手切换后不得再次应用。
+  assert.throws(
+    () => app.pure.applyTacticalLoadoutProposal({ target: freshSnap.loadoutActionTarget, patch }),
+    /配置已变化|选手或阶段已变化/,
+  );
+  app.pure.prepSlotIdx = 3;
+  app.pure.render();
+  const switchedTarget = buildTacticalContextSnapshot(app).loadoutActionTarget;
+  assert.throws(
+    () => app.pure.applyTacticalLoadoutProposal({ target: freshSnap.loadoutActionTarget, patch: buildAlternateRunePatch(board.stagePool.stage) }),
+    /选手或阶段已变化/,
+  );
+  assert.throws(
+    () => app.pure.applyTacticalLoadoutProposal({ target: { ...switchedTarget, side: enemySide }, patch }),
+    /选手或阶段已变化/,
+  );
+
+  // 字段白名单：不能通过建议夹带召唤师技能或自定义目标。
+  const badPatch = { ...patch, spells: ['Flash', 'Teleport'] };
+  const badPatchResult = applyTacticalRuneProposal(board, switchedTarget.side, switchedTarget.slotIndex, badPatch);
+  assert.equal(badPatchResult.ok, false);
+  assert.match(badPatchResult.error, /无权调整的字段/);
+  assert.match(badPatchResult.error, /spells/);
+
+  // 双人模式切换整备队伍时清空旧 BP 对话，上一队回复中的符文描述不会成为另一队的历史。
+  app.tacticalBoard.bpMessages = [{ id: 'old-side', role: 'assistant', text: '上一队的符文对话' }];
+  app.pure.handlePrepSideSwitch(enemySide);
+  assert.equal(app.tacticalBoard.bpScopeKey, `${enemySide}:DUAL`);
+  assert.equal(app.tacticalBoard.bpMessages.length, 0);
+  assert.match(app.tacticalBoard.bpNotice, /己方队伍已切换/);
+});
+
+test('AI 配装建议代码块解析、界面应用按钮及旧目标拦截', async (t) => {
+  const validPatch = { primaryTreeId: 'PRECISION', keystoneId: 'conqueror', primaryMinors: ['triumph', 'legend_alacrity', 'coup_de_grace'], secondaryTreeId: 'SORCERY', secondaryMinors: ['manaflow_band', 'scorch'] };
+  const parsed = parseLoadoutProposal(`建议转为精密系。\n\n\`\`\`miccheck-loadout\n${JSON.stringify(validPatch)}\n\`\`\`\n`);
+  assert.equal(parsed.found, true);
+  assert.deepEqual(parsed.patch, validPatch);
+  assert.equal(parsed.cleanText, '建议转为精密系。');
+  assert.equal(parseLoadoutProposal('纯文字建议').found, false);
+  assert.match(parseLoadoutProposal('```miccheck-loadout\n{broken\n```').error, /有效的 JSON/);
+  assert.match(parseLoadoutProposal('```miccheck-loadout\n{}\n```\n```miccheck-loadout\n{}\n```').error, /多个配装建议/);
+
+  // 非可编辑目标：界面只显示文字，不会提供可执行按钮。
+  const noTarget = new TacticalBoard({
+    getContextSnapshot: () => ({ mode: 'bp', loadoutActionTarget: { editable: false, reason: '当前不可调整' } }),
+    requestReply: async () => ({ text: `建议。\n\`\`\`miccheck-loadout\n${JSON.stringify(validPatch)}\n\`\`\`` }),
+  });
+  noTarget.mode = 'bp';
+  noTarget.includeContext = true;
+  const noTargetReply = await noTarget.sendMessage('调整');
+  assert.ok(noTargetReply.loadoutProposal);
+  assert.match(noTargetReply.loadoutProposal.error, /当前不可应用/);
+  assert.doesNotMatch(noTargetReply.text, /miccheck-loadout/);
+
+  const { body } = createDomEnv(t);
+  const app = new AppShell({ ...baseOptions, mountRoot: body });
+  t.after(() => app.unmount());
+  app.config.soundEnabled = false;
+  app.config.controllers = { BLUE: 'HUMAN', RED: 'HUMAN' };
+  app.config.userSide = 'BLUE';
+  app.setDate('2019-10-20');
+  app.pure.overlayEl = new MiniNode('div');
+  app.pure.start(app.config, app.stage);
+  completeTestDraft(app.pure.board);
+  app.pure.prepSide = 'BLUE';
+  app.pure.prepSlotIdx = 0;
+  app.pure.render();
+
+  app.tacticalBoard.mount(body);
+  app.tacticalBoard.setPluginVisible(true);
+  app.tacticalBoard.openPanel();
+  app.tacticalBoard.mode = 'bp';
+  app.tacticalBoard.includeContext = true;
+  const snapshot = buildTacticalContextSnapshot(app);
+  const target = snapshot.loadoutActionTarget;
+  const patch = buildAlternateRunePatch(app.pure.board.stagePool.stage);
+  app.tacticalBoard.requestReply = async () => ({
+    text: `建议调整当前选手的基石与属性碎片。\n\n\`\`\`miccheck-loadout\n${JSON.stringify(patch)}\n\`\`\``,
+    channel: 'TEST',
+    channelLabel: '测试通道',
+  });
+  const reply = await app.tacticalBoard.sendMessage('帮我调整当前选手的天赋');
+  const proposal = reply.loadoutProposal;
+  assert.ok(proposal);
+  assert.deepEqual(proposal.target.slotIndex, target.slotIndex);
+  assert.equal(proposal.target.side, target.side);
+  assert.ok(!reply.text.includes('miccheck-loadout'), '协议代码块不应出现在普通对话正文中');
+  assert.ok(proposal.previewLines.length > 0, '确认卡片应展示改前/改后差异');
+  assert.ok(proposal.previewLines.some((line) => line.includes('→')));
+  app.tacticalBoard.render();
+  assert.match(app.tacticalBoard.rootEl.innerHTML, /data-tb-apply-loadout/);
+  assert.match(app.tacticalBoard.rootEl.innerHTML, /仅允许调整该选手的符文\/天赋/);
+  assert.match(app.tacticalBoard.rootEl.innerHTML, /改前 → 改后/);
+
+  const applied = await app.tacticalBoard.applyLoadoutProposal(reply.id);
+  assert.equal(applied, true);
+  assert.equal(proposal.applied, true);
+  assert.equal(
+    app.pure.board.slots[target.side][target.slotIndex].loadout.keystoneId,
+    patch.keystoneId,
+  );
+  assert.match(proposal.result, /精密|征服者/);
+  assert.match(app.tacticalBoard.rootEl.innerHTML, /已应用/);
+
+  // 同一队伍内切换整备选手不丢对话，但战术板界面会立即刷新当前选手的快捷提问。
+  const messageCount = app.tacticalBoard.bpMessages.length;
+  app.pure.handlePrepSlotSelect(2);
+  const switchedSnapshot = buildTacticalContextSnapshot(app);
+  assert.equal(app.tacticalBoard.bpMessages.length, messageCount);
+  assert.equal(app.tacticalBoard.bpScopeKey, `${target.side}:DUAL`);
+  assert.ok(app.tacticalBoard.rootEl.innerHTML.includes(switchedSnapshot.quickPrompts[0]));
+  assert.match(switchedSnapshot.quickPrompts[0], /中单/);
+
+  // UI 层也拒绝在选手切换后应用旧消息中的建议。
+  const stale = new TacticalBoard({
+    getContextSnapshot: () => ({
+      mode: 'bp',
+      loadoutActionTarget: {
+        ...target,
+        slotIndex: 2,
+        role: 'Mid',
+        ign: '另一个人',
+      },
+    }),
+    applyLoadoutSuggestion: async () => {
+      throw new Error('不应调用应用回调');
+    },
+  });
+  stale.mode = 'bp';
+  stale.bpMessages = [{
+    id: 'proposal-1',
+    role: 'assistant',
+    text: '建议',
+    loadoutProposal: {
+      target: structuredClone(target),
+      patch,
+      error: '',
+      applied: false,
+      applying: false,
+      result: '',
+    },
+  }];
+  assert.equal(await stale.applyLoadoutProposal('proposal-1'), false);
+  assert.match(stale.bpMessages[0].loadoutProposal.error, /选手、符文配置或整备阶段已变化/);
+});
+
+test('AI 配装上下文：双 AI 观战不提供任何队伍符文', async (t) => {
+  const { body } = createDomEnv(t);
+  const app = new AppShell({ ...baseOptions, mountRoot: body });
+  t.after(() => app.unmount());
+  app.config.soundEnabled = false;
+  app.config.controllers = { BLUE: 'LOCAL_SMART', RED: 'LOCAL_SMART' };
+  app.setDate('2019-10-20');
+  app.pure.overlayEl = new MiniNode('div');
+  app.pure.start(app.config, app.stage);
+  app.pure.director?.pause();
+  completeTestDraft(app.pure.board);
+  const snapshot = buildTacticalContextSnapshot(app);
+  assert.equal(app.pure.revealSideRoles('BLUE'), false);
+  assert.equal(snapshot.ownTeamRunes.length, 0);
+  assert.equal(snapshot.loadoutActionTarget, null);
+  assert.equal(snapshot.tacticalScopeKey, null);
+  assert.doesNotMatch(snapshot.promptText, /己方队伍当前符文配置/);
+});
+
+test('AI 配装兼容 S6 经典天赋与符文页，不夹带重铸符文或碎片字段', async (t) => {
+  const { body } = createDomEnv(t);
+  const app = new AppShell({ ...baseOptions, mountRoot: body });
+  t.after(() => app.unmount());
+  app.config.soundEnabled = false;
+  app.config.controllers = { BLUE: 'HUMAN', RED: 'HUMAN' };
+  app.setDate('2016-10-15');
+  app.pure.overlayEl = new MiniNode('div');
+  app.pure.start(app.config, app.stage);
+  const board = app.pure.board;
+  completeTestDraft(board);
+  app.pure.prepSide = 'BLUE';
+  app.pure.prepSlotIdx = 0;
+  app.pure.render();
+  const snap = buildTacticalContextSnapshot(app);
+  assert.equal(snap.loadoutActionTarget.editable, true);
+  assert.ok(Object.hasOwn(snap.loadoutActionTarget.runeConfig, 'runePageId'));
+  assert.ok(!Object.hasOwn(snap.loadoutActionTarget.runeConfig, 'primaryMinors'));
+  assert.match(snap.promptText, /可用经典符文页/);
+  assert.doesNotMatch(snap.promptText, /属性碎片第 1 行/);
+  const patch = buildAlternateRunePatch(board.stagePool.stage);
+  assert.ok(Object.hasOwn(patch, 'runePageId'));
+  assert.ok(!Object.hasOwn(patch, 'primaryMinors'));
+  const result = app.pure.applyTacticalLoadoutProposal({ target: snap.loadoutActionTarget, patch });
+  assert.equal(result.ok, true);
+  assert.equal(board.slots.BLUE[0].loadout.primaryTreeId, patch.primaryTreeId);
+  assert.equal(board.slots.BLUE[0].loadout.keystoneId, patch.keystoneId);
+  assert.equal(board.slots.BLUE[0].loadout.runePageId, patch.runePageId);
+});
+
+test('BO3 局间选边阶段战术板不携带上一局的 BP 与 Pick 数据', async (t) => {
+  const { body } = createDomEnv(t);
+  const app = new AppShell({ ...baseOptions, mountRoot: body });
+  t.after(() => app.unmount());
+  app.config.soundEnabled = false;
+  app.config.controllers = { BLUE: 'HUMAN', RED: 'HUMAN' };
+  app.setDate('2019-10-20');
+  app.pure.overlayEl = new MiniNode('div');
+  app.pure.start(app.config, app.stage, { format: 'BO3' });
+  assert.equal(app.pure.series.phase, 'COIN_TOSS');
+  const tossSnap = buildTacticalContextSnapshot(app);
+  assert.equal(tossSnap.hasLiveBp, false);
+  assert.equal(tossSnap.bp, null);
+
+  app.pure.runSeriesCoinToss(() => 0.1);
+  app.pure.confirmSeriesSide('BLUE');
+  const liveSnap = buildTacticalContextSnapshot(app);
+  assert.equal(liveSnap.hasLiveBp, true);
+  assert.equal(liveSnap.bp.phase, 'DRAFTING');
+  completeTestDraft(app.pure.board);
+
+  const result = app.pure.finishSeriesGame('BLUE');
+  assert.equal(result.finished, false);
+  assert.equal(app.pure.series.phase, 'SIDE_SELECT');
+  assert.equal(app.pure.series.currentGame, 2);
+  const betweenSnap = buildTacticalContextSnapshot(app);
+  assert.equal(betweenSnap.hasLiveBp, false, '局间选边期间不得把已结束的上一局当作实时 BP');
+  assert.equal(betweenSnap.bp, null);
+  assert.doesNotMatch(betweenSnap.promptText, /BP 实时舞台|已 Pick：|已 Ban：/);
 });

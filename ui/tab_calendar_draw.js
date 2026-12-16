@@ -1784,7 +1784,7 @@ export class CalendarTab {
         && realmDate <= statusDate
         && evOrdinal <= realmActiveOrdinal;
       const isLockedOut = !isApplied && Boolean(statusDate) && realmLocked
-        && evOrdinal > realmActiveOrdinal && realmDate <= statusDate;
+        && evOrdinal > realmActiveOrdinal && (realmDate <= statusDate || ev.date <= statusDate);
       const statusCls = isApplied ? 'is-applied' : isLockedOut ? 'is-locked' : 'is-future';
       const statusText = isApplied ? '已计入历史' : isLockedOut ? '🔒 锁定版本未启用' : '⏳ 后续版本实装';
       return `<article class="mc-sys-chronicle-item ${cat.cls} ${statusCls}" data-cal-sys-item data-sys-id="${esc(ev.id)}" data-sys-cat="${esc(ev.category)}" data-sys-season="${esc(ev.season)}" data-sys-realm="${activeRealm}" ${isVisible ? '' : 'hidden'}>

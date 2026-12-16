@@ -8,6 +8,7 @@
 
 import { ROLES, ROLE_LABELS_CN, getCurrentTurn, isChampionSelectable } from './bp_board_state.js';
 import { getActiveRealmPatches, resolveActiveRiftMechanics } from './timeline_rules.js';
+import { S9_STAT_SHARD_ROWS, getRuneProposalRequirements } from './loadout_rules.js';
 import { normalizeChatCompletionsUrl, normalizeModelsUrl } from './opponent_ai_client.js';
 
 const DEFAULT_DEADLINE_MS = 45_000;
@@ -72,6 +73,85 @@ export async function fetchTacticalModelList(apiConfig, {
       ? data.data.map((m) => m?.id).filter((id) => typeof id === 'string' && id.trim())
       : [];
   }, deadlineMs);
+}
+
+/**
+ * 解析回答末尾的 ```miccheck-loadout 代码块。
+ * 不会读取 AI 指定的目标选手或队伍；目标始终由插件当前整备状态决定。
+ */
+export function parseLoadoutProposal(rawText) {
+  const original = String(rawText ?? '');
+  const matches = [...original.matchAll(/```miccheck-loadout[ \t]*\r?\n([\s\S]*?)```/gi)];
+  if (!matches.length) return { found: false, patch: null, error: '', cleanText: original };
+  let cleanText = original;
+  for (const match of matches) cleanText = cleanText.replace(match[0], '');
+  cleanText = cleanText.trim();
+  if (matches.length > 1) {
+    return { found: true, patch: null, error: 'AI 返回了多个配装建议，无法确定应用哪一份。', cleanText };
+  }
+  let patch;
+  try {
+    patch = JSON.parse(matches[0][1].trim());
+  } catch {
+    return { found: true, patch: null, error: 'AI 配装建议不是有效的 JSON，未应用。', cleanText };
+  }
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    return { found: true, patch: null, error: 'AI 配装建议必须是 JSON 对象，未应用。', cleanText };
+  }
+  return { found: true, patch, error: '', cleanText };
+}
+
+/**
+ * 生成给用户核对的中文配装差异；只负责展示，真正应用前仍由 loadout_rules 严格校验。
+ */
+export function summarizeLoadoutProposalChanges(currentConfig, patch, actionSchema) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return [];
+  const schemaDesc = actionSchema && typeof actionSchema === 'object' ? actionSchema : null;
+  const trees = new Map((schemaDesc?.trees || []).map((tree) => [tree.id, tree]));
+  const keystoneNames = new Map();
+  const minorNames = new Map();
+  for (const tree of schemaDesc?.trees || []) {
+    for (const keystone of tree.keystones || []) keystoneNames.set(keystone.id, keystone.nameCn || keystone.id);
+    for (const row of tree.minorRows || []) {
+      for (const rune of row) minorNames.set(rune.id, rune.nameCn || rune.id);
+    }
+  }
+  const runePageNames = new Map((schemaDesc?.runePages || []).map((page) => [page.id, page.nameCn || page.id]));
+  const shardNames = new Map();
+  for (const row of schemaDesc?.statShardRows || []) {
+    for (const option of row.options || []) shardNames.set(option.id, option.nameCn || option.id);
+  }
+  const displayName = (map, id) => (id === undefined || id === null || id === '' ? '未设置' : (map.get(id) || String(id)));
+  const displayList = (map, ids) => (Array.isArray(ids) ? ids.map((id) => displayName(map, id)).join(' / ') : '无效');
+  const current = currentConfig && typeof currentConfig === 'object' ? currentConfig : {};
+  const lines = [];
+  const add = (label, before, after) => {
+    if (before !== after) lines.push(`${label}：${before} → ${after}`);
+  };
+  const treeName = (id) => displayName(new Map([...trees].map(([key, tree]) => [key, tree.nameCn || key])), id);
+  if (Object.hasOwn(patch, 'primaryTreeId')) add('主系', treeName(current.primaryTreeId), treeName(patch.primaryTreeId));
+  if (Object.hasOwn(patch, 'keystoneId')) add('基石', displayName(keystoneNames, current.keystoneId), displayName(keystoneNames, patch.keystoneId));
+  if (Object.hasOwn(patch, 'primaryMinors')) add('主系小符文', displayList(minorNames, current.primaryMinors), displayList(minorNames, patch.primaryMinors));
+  if (Object.hasOwn(patch, 'secondaryTreeId')) add('副系', treeName(current.secondaryTreeId), treeName(patch.secondaryTreeId));
+  if (Object.hasOwn(patch, 'secondaryMinors')) add('副系小符文', displayList(minorNames, current.secondaryMinors), displayList(minorNames, patch.secondaryMinors));
+  if (Object.hasOwn(patch, 'statShards')) {
+    const beforeShards = Array.isArray(current.statShards) ? current.statShards : [];
+    const afterShards = Array.isArray(patch.statShards) ? patch.statShards : [];
+    if (!Array.isArray(patch.statShards)) lines.push('属性碎片：无效');
+    else {
+      for (let row = 0; row < Math.max(beforeShards.length, afterShards.length); row += 1) {
+        add(`属性碎片第${row + 1}行`, displayName(shardNames, beforeShards[row]), displayName(shardNames, afterShards[row]));
+      }
+    }
+  }
+  if (Object.hasOwn(patch, 'runePageId')) add('经典符文页', displayName(runePageNames, current.runePageId), displayName(runePageNames, patch.runePageId));
+  const allowed = Array.isArray(schemaDesc?.fields) ? schemaDesc.fields : [];
+  const unknownFields = Object.keys(patch).filter((key) => !allowed.includes(key));
+  if (unknownFields.length) lines.push(`⚠️ 不允许调整的字段：${unknownFields.join('、')}`);
+  const missingFields = allowed.filter((key) => !Object.hasOwn(patch, key));
+  if (missingFields.length) lines.push(`⚠️ 缺少字段：${missingFields.join('、')}`);
+  if (!lines.length) return ['与当前选手的配装相同'];
+  return lines;
 }
 
 export function stripThinkingBlocks(rawText) {
@@ -178,13 +258,86 @@ function describePhaseCn(phase) {
   return phase || '未知阶段';
 }
 
+function buildLoadoutActionSchema(requirements) {
+  const { schema, reforged, fields } = requirements;
+  return {
+    season: schema.season,
+    systemType: schema.systemType,
+    hasStatShards: Boolean(schema.hasStatShards),
+    fields: [...fields],
+    trees: (schema.trees || []).map((tree) => ({
+      id: tree.id,
+      nameCn: tree.nameCn,
+      keystones: (tree.keystones || []).map((keystone) => ({ id: keystone.id, nameCn: keystone.nameCn })),
+      minorRows: (tree.minorRows || []).map((row) => row.map((rune) => ({ id: rune.id, nameCn: rune.nameCn }))),
+    })),
+    runePages: reforged ? [] : (schema.runePages || []).map((page) => ({ id: page.id, nameCn: page.nameCn })),
+    statShardRows: schema.hasStatShards
+      ? S9_STAT_SHARD_ROWS.map((row) => ({
+          id: row.id,
+          nameCn: row.labelCn,
+          options: row.options.map((option) => ({ id: option.id, nameCn: option.nameCn })),
+        }))
+      : [],
+  };
+}
+
+function describeLoadoutActionSchema(schemaDesc) {
+  const lines = [];
+  lines.push(`- 可用的主/副系树：${schemaDesc.trees.map((tree) => `${tree.id}（${tree.nameCn}）`).join('、')}。`);
+  for (const tree of schemaDesc.trees) {
+    lines.push(`  · ${tree.id} 基石：${tree.keystones.map((k) => `${k.id}（${k.nameCn}）`).join('、')}。`);
+    tree.minorRows.forEach((row, index) => {
+      lines.push(`    ${tree.id} 第 ${index + 1} 行小符文：${row.map((r) => `${r.id}（${r.nameCn}）`).join('、')}。`);
+    });
+  }
+  if (schemaDesc.runePages.length) {
+    lines.push(`- 可用经典符文页：${schemaDesc.runePages.map((p) => `${p.id}（${p.nameCn}）`).join('、')}。`);
+  }
+  if (schemaDesc.statShardRows.length) {
+    for (const [index, row] of schemaDesc.statShardRows.entries()) {
+      lines.push(`- 属性碎片第 ${index + 1} 行（${row.nameCn}）：${row.options.map((o) => `${o.id}（${o.nameCn}）`).join('、')}。`);
+    }
+  }
+  lines.push(`- JSON 必须完整包含且只能包含这些字段：${schemaDesc.fields.join('、')}。`);
+  return lines.join('\n');
+}
+
+function buildTacticalLoadoutPrompt({ target, ownTeamRunes, actionSchema }) {
+  const lines = [];
+  lines.push('【己方队伍当前符文配置（仅提供己方队伍；未提供敌方符文配置）】');
+  for (const entry of ownTeamRunes) {
+    lines.push(`- ${entry.roleCn} ${entry.ign}${entry.champName ? ` · ${entry.champName}` : ' · 未锁定英雄'}：${entry.runeLabel || '尚未配置（整备未开始或尚未选中英雄）'}`);
+  }
+  if (!ownTeamRunes.length) lines.push('- 当前没有可读取的己方符文配置。');
+  lines.push('【AI 配装调整权限与协议】');
+  if (!target) {
+    lines.push('- 当前没有选中的己方选手，不可应用任何配装调整；请只提供文字建议，不要输出 miccheck-loadout 代码块。');
+    return lines;
+  }
+  const targetLine = `${target.sideCn} · ${target.roleCn} ${target.ign}${target.champName ? ` · ${target.champName}` : ''}`;
+  lines.push(`- 当前选中的己方选手：${targetLine}。`);
+  if (!target.editable) {
+    lines.push(`- 当前不可应用调整：${target.reason || '当前不在可整备阶段'}。请只提供文字建议，不要输出 miccheck-loadout 代码块。`);
+    return lines;
+  }
+  lines.push('- 你只能调整上面这一名己方选手的符文/天赋。禁止调整其他己方选手、敌方选手、召唤师技能、英雄、分路、Ban/Pick 或任何其他状态。不要声称已经修改；插件只会根据你的建议提供“应用”按钮，由用户确认后才写入整备台。');
+  lines.push('- 仅当确实建议修改当前选手时，在回答末尾附唯一一个 ```miccheck-loadout 代码块。代码块内只放一个完整合法的 JSON 对象，不要混入解释；必须使用下列当期合法 ID。');
+  lines.push(`- 当前目标选手的符文配置 JSON（只读参考）：${JSON.stringify(target.runeConfig || {})}`);
+  if (actionSchema) lines.push(describeLoadoutActionSchema(actionSchema));
+  lines.push('- 不要修改召唤师技能，不要输出 side、slotIndex、选手、英雄或任何其他字段。');
+  return lines;
+}
+
 export function buildTacticalContextSnapshot(app, { boardMode = null } = {}) {
   const pure = app?.pure;
   const hasBoard = Boolean(pure?.board);
   const pureOverlayHidden = Boolean(pure?.overlayEl?.classList?.contains?.('mc-hidden'));
   const hubOverlayVisible = Boolean(app?.overlay && !app.overlay.classList?.contains?.('mc-hidden'));
+  const seriesBpInProgress = !pure?.series || pure.series.phase === 'IN_GAME';
   const isLiveBpStage = Boolean(
     hasBoard
+    && seriesBpInProgress
     && (pure?.overlayEl ? !pureOverlayHidden : Boolean(pure?.hasActiveMatch?.() && !hubOverlayVisible))
   );
   const isReserveMode = boardMode === 'reserve';
@@ -218,6 +371,10 @@ export function buildTacticalContextSnapshot(app, { boardMode = null } = {}) {
   let bpInfo = null;
   let summaryText = '';
   let quickPrompts = [];
+  let ownTeamRunes = [];
+  let loadoutActionTarget = null;
+  let loadoutActionSchema = null;
+  let tacticalScopeKey = null;
 
   if (isBpStage && board) {
     const turn = getCurrentTurn(board);
@@ -298,12 +455,35 @@ export function buildTacticalContextSnapshot(app, { boardMode = null } = {}) {
     }
     lines.push(`【峡谷四大机制与装备符文法则】${riftMechanics.promptDirectiveSummary}`);
 
+    const access = typeof pure?.getTacticalLoadoutAccess === 'function' ? pure.getTacticalLoadoutAccess() : null;
+    if (access?.side === 'BLUE' || access?.side === 'RED') {
+      tacticalScopeKey = access.scopeKey || `${access.side}:HUMAN`;
+      ownTeamRunes = Array.isArray(access.ownTeamRunes) ? access.ownTeamRunes : [];
+      const rawTarget = access.target && access.target.side === access.side ? access.target : null;
+      if (rawTarget) {
+        loadoutActionTarget = { ...rawTarget };
+        const requirements = getRuneProposalRequirements(stage);
+        loadoutActionSchema = buildLoadoutActionSchema(requirements);
+      }
+      lines.push(...buildTacticalLoadoutPrompt({
+        target: loadoutActionTarget,
+        ownTeamRunes,
+        actionSchema: loadoutActionSchema,
+      }));
+      if (loadoutActionTarget?.editable) {
+        summaryText += ` · 可调整 ${loadoutActionTarget.roleCn} ${loadoutActionTarget.ign}`;
+      }
+    }
+
     quickPrompts = [
       '分析当前 BP 阵容优劣',
       '给我下一手 Ban/Pick 建议',
       '中后期团战怎么打？',
       '结合当期版本机制与装备符文复盘',
     ];
+    if (loadoutActionTarget?.editable) {
+      quickPrompts.unshift(`帮我调整当前选手 ${loadoutActionTarget.roleCn} ${loadoutActionTarget.ign} 的天赋`);
+    }
   } else {
     summaryText = isReserveMode
       ? `战术储备 · ${currentDate || '未知日期'} · 比赛服 ${realms?.TR?.patch || stage?.patch || ''} · ${blueTeam.tag} vs ${redTeam.tag}`
@@ -348,6 +528,10 @@ export function buildTacticalContextSnapshot(app, { boardMode = null } = {}) {
     blueTeam,
     redTeam,
     bp: bpInfo,
+    ownTeamRunes,
+    loadoutActionTarget,
+    loadoutActionSchema,
+    tacticalScopeKey,
     summaryText,
     promptText: lines.join('\n'),
     quickPrompts,

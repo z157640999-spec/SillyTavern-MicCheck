@@ -491,26 +491,56 @@ function buildS7Schema(stage) {
 }
 
 function buildS6Trees(stage) {
-  const isPost622 = isPatchAtLeast(stage, 6, 22, true);
-  if (!isPost622) return S6_TREES;
+  const isPost64 = isPatchAtLeast(stage, 6, 4, true);
+  const isPost622 = isPatchAtLeast(stage, 6, 22, false);
   return S6_TREES.map((tree) => {
-    if (tree.id !== 'RESOLVE') return tree;
-    return {
-      ...tree,
-      desc: '不灭对线换血、巨像硬控开团护盾与顽石契约减伤分担',
-      keystones: tree.keystones.map((keystone) => (keystone.id === 'strength_of_the_ages'
-        ? {
-            id: 'courage_of_the_colossus',
-            nameCn: '巨像的勇气',
-            shortDesc: 'S6 6.22 取代时光之力：硬控命中敌方英雄获得基于最大生命值与周围敌人数加成的护盾，坦克打野/硬辅开团核心。',
+    if (tree.id === 'FEROCITY') {
+      return {
+        ...tree,
+        desc: isPost622
+          ? '残血嗜血续航、6.22 叠层攻击力热诚与技能持续灼烧'
+          : isPost64
+            ? '持续普攻输出、6.4 残血生命偷取与技能持续灼烧'
+            : '持续普攻输出、暴击回血嗜血与技能持续灼烧',
+        keystones: tree.keystones.map((keystone) => {
+          if (keystone.id === 'warlords_bloodlust') {
+            return {
+              ...keystone,
+              shortDesc: isPost64
+                ? 'S6 6.4 重做残血生命偷取：随已损失生命值最高获 20% 吸血，适合暴击 ADC 与对线抗压普攻战士。'
+                : 'S6 6.4 前暴击回血版：对敌方英雄暴击时回复伤害值生命并获得攻速加成，适合高暴击射手与亚索。',
+            };
           }
-        : keystone)),
-    };
+          if (keystone.id === 'fervor_of_battle' && isPost622) {
+            return {
+              ...keystone,
+              shortDesc: 'S6 6.22 叠层攻击力版：普攻与技能叠加至多 10 层热诚，提供高额攻击力（AD）而非附伤，暴击与技能收益显著增强。',
+            };
+          }
+          return keystone;
+        }),
+      };
+    }
+    if (tree.id === 'RESOLVE' && isPost622) {
+      return {
+        ...tree,
+        desc: '不灭对线换血、巨像硬控开团护盾与顽石契约减伤分担',
+        keystones: tree.keystones.map((keystone) => (keystone.id === 'strength_of_the_ages'
+          ? {
+              id: 'courage_of_the_colossus',
+              nameCn: '巨像的勇气',
+              shortDesc: 'S6 6.22 取代时光之力：硬控命中敌方英雄获得基于最大生命值与周围敌人数加成的护盾，坦克打野/硬辅开团核心。',
+            }
+          : keystone)),
+      };
+    }
+    return tree;
   });
 }
 
 function buildS6Schema(seasonOverride = 'S6', isFallback = false, stage = null) {
   const trees = buildS6Trees(stage);
+  const isPost64 = isPatchAtLeast(stage, 6, 4, true);
   const isPost622 = trees.some((tree) => tree.keystones.some((keystone) => keystone.id === 'courage_of_the_colossus'));
   return {
     season: seasonOverride,
@@ -521,7 +551,9 @@ function buildS6Schema(seasonOverride = 'S6', isFallback = false, stage = null) 
         ? 'S6 6.22 期间三系基石（巨像/顽石版本）+ 经典符文页'
         : 'S6 旧版三系基石天赋 + 经典符文页',
     splitLabel: '18 / 12 / 0',
+    patch: stage?.patch || '',
     isFallback,
+    isPost64,
     isPost622,
     trees,
     secondaryTrees: trees.map((t) => ({
@@ -620,6 +652,7 @@ export function resolveS8PathBonus(primaryTreeId, secondaryTreeId) {
 function buildS8Trees(stage) {
   const isPost84 = isPatchAtLeast(stage, 8, 4, true);
   const isPost86 = isPatchAtLeast(stage, 8, 6, true);
+  const isPost87 = isPatchAtLeast(stage, 8, 7, true);
   const isPost89 = isPatchAtLeast(stage, 8, 9, true);
   const isPost811 = isPatchAtLeast(stage, 8, 11, true);
 
@@ -799,25 +832,60 @@ function buildS8Trees(stage) {
           shortDesc: '守护附近友军：双方任一受伤害时共同获得护盾与爆发移速，保护型辅助对抗强开首选。',
         },
       ],
-      minorRows: [
-        [
-          { id: 'demolish', nameCn: '爆破' },
-          { id: 'font_of_life', nameCn: '生命源泉' },
-          isPost84
-            ? { id: 'bone_plating', nameCn: '骸骨镀层' }
-            : { id: 'unflinching', nameCn: '坚定' },
-        ],
-        [
-          { id: 'conditioning', nameCn: '调节' },
-          { id: 'second_wind', nameCn: '复苏之风' },
-          { id: 'chrysalis', nameCn: '蛹化' },
-        ],
-        [
-          { id: 'overgrowth', nameCn: '过度生长' },
-          { id: 'revitalize', nameCn: '复苏' },
-          { id: 'unflinching', nameCn: '坚定' },
-        ],
-      ],
+      minorRows: isPost87
+        ? [
+            [
+              { id: 'demolish', nameCn: '爆破' },
+              { id: 'font_of_life', nameCn: '生命源泉' },
+              { id: 'bone_plating', nameCn: '骸骨镀层' },
+            ],
+            [
+              { id: 'conditioning', nameCn: '调节' },
+              { id: 'second_wind', nameCn: '复苏之风' },
+              { id: 'chrysalis', nameCn: '蛹化' },
+            ],
+            [
+              { id: 'overgrowth', nameCn: '过度生长' },
+              { id: 'revitalize', nameCn: '复苏' },
+              { id: 'unflinching', nameCn: '坚定' },
+            ],
+          ]
+        : isPost84
+          ? [
+              [
+                { id: 'demolish', nameCn: '爆破' },
+                { id: 'font_of_life', nameCn: '生命源泉' },
+                { id: 'bone_plating', nameCn: '骸骨镀层' },
+              ],
+              [
+                { id: 'iron_skin', nameCn: '钢铁皮肤' },
+                { id: 'mirror_shell', nameCn: '镜之壳' },
+                { id: 'conditioning', nameCn: '调节' },
+              ],
+              [
+                { id: 'overgrowth', nameCn: '过度生长' },
+                { id: 'revitalize', nameCn: '复苏' },
+                { id: 'second_wind', nameCn: '复苏之风' },
+                { id: 'unflinching', nameCn: '坚定' },
+              ],
+            ]
+          : [
+              [
+                { id: 'unflinching', nameCn: '坚定' },
+                { id: 'demolish', nameCn: '爆破' },
+                { id: 'font_of_life', nameCn: '生命源泉' },
+              ],
+              [
+                { id: 'iron_skin', nameCn: '钢铁皮肤' },
+                { id: 'mirror_shell', nameCn: '镜之壳' },
+                { id: 'conditioning', nameCn: '调节' },
+              ],
+              [
+                { id: 'overgrowth', nameCn: '过度生长' },
+                { id: 'revitalize', nameCn: '复苏' },
+                { id: 'second_wind', nameCn: '复苏之风' },
+              ],
+            ],
     },
     {
       id: 'INSPIRATION',
@@ -858,7 +926,9 @@ function buildS8Trees(stage) {
         [
           { id: 'cosmic_insight', nameCn: '星界洞悉' },
           { id: 'approach_velocity', nameCn: '行近速率' },
-          { id: 'time_warp_tonic', nameCn: '时间扭曲补药' },
+          isPost84
+            ? { id: 'time_warp_tonic', nameCn: '时间扭曲补药' }
+            : { id: 'celestial_body', nameCn: '星界躯体' },
         ],
       ],
     },
@@ -878,6 +948,7 @@ function buildS8Schema(stage) {
     patch: stage?.patch || '',
     isPost84: isPatchAtLeast(stage, 8, 4, true),
     isPost86: isPatchAtLeast(stage, 8, 6, true),
+    isPost87: isPatchAtLeast(stage, 8, 7, true),
     isPost89: isPatchAtLeast(stage, 8, 9, true),
     isPost811: isPatchAtLeast(stage, 8, 11, true),
     isFallback: false,
@@ -927,6 +998,7 @@ export const S9_STAT_SHARD_ROWS = [
 
 function buildS9Trees(stage) {
   const isPost94 = isPatchAtLeast(stage, 9, 4, true);
+  const isPost99 = isPatchAtLeast(stage, 9, 9, false);
   const isPost923 = isPatchAtLeast(stage, 9, 23, false);
 
   return [
@@ -1087,7 +1159,11 @@ function buildS9Trees(stage) {
         {
           id: 'aftershock',
           nameCn: '余震',
-          shortDesc: '定身敌方英雄后瞬间获得巨额双抗加成，2.5 秒后引爆周围造成范围魔法伤害，坦克开团与硬辅核心。',
+          shortDesc: isPost923
+            ? 'S9 9.23 改版：定身敌方英雄后获得 35＋80% 额外双抗加成（冷却缩至 20 秒），2.5 秒后引爆周围造成范围魔法伤害，坦克开团与硬辅核心。'
+            : isPost99
+              ? 'S9 9.9 重做版（9.9–9.22，含巴黎世界赛 9.19）：双抗公式由全等级固定高双抗重做为 70＋50% 额外双抗（上限封顶），回归坦克开团与硬辅专属。'
+              : 'S9 9.9 前固定高双抗版（含 2019 MSI 9.8）：定身敌方英雄后获得全等级固定高额双抗，丽桑卓/瑞兹/塞拉斯等中单法师亦可携余震换血。',
         },
         {
           id: 'guardian',
@@ -1178,6 +1254,7 @@ function buildS9Schema(stage) {
     statShardRows: S9_STAT_SHARD_ROWS,
     patch: stage?.patch || '',
     isPost923: isPatchAtLeast(stage, 9, 23, false),
+    isPost99: isPatchAtLeast(stage, 9, 9, false),
     isPost94: isPatchAtLeast(stage, 9, 4, true),
     isFallback: false,
     trees,
@@ -1530,6 +1607,7 @@ function createS8DefaultSlotLoadout(slot, stage, champ, schema) {
   const activeForm = String(champ?.active_form || '');
   const isPost84 = Boolean(schema.isPost84);
   const isPost86 = Boolean(schema.isPost86);
+  const isPost87 = Boolean(schema.isPost87);
 
   let spells = ['Flash', 'Teleport'];
   let primaryTreeId = 'SORCERY';
@@ -1597,9 +1675,9 @@ function createS8DefaultSlotLoadout(slot, stage, champ, schema) {
     if (S8_KLEPTO_TOPS.has(cid)) {
       primaryTreeId = 'INSPIRATION';
       keystoneId = 'kleptomancy';
-      primaryMinors = ['magical_footwear', 'biscuit_delivery', 'time_warp_tonic'];
+      primaryMinors = ['magical_footwear', 'biscuit_delivery', isPost84 ? 'time_warp_tonic' : 'cosmic_insight'];
       secondaryTreeId = 'RESOLVE';
-      secondaryMinors = [isPost84 ? 'bone_plating' : 'demolish', 'chrysalis'];
+      secondaryMinors = [isPost84 ? 'bone_plating' : 'demolish', isPost87 ? 'chrysalis' : 'conditioning'];
     } else if (
       S8_CONQUEROR_BRUISERS.has(cid) ||
       tacticalClass.includes('fighter') ||
@@ -1610,13 +1688,13 @@ function createS8DefaultSlotLoadout(slot, stage, champ, schema) {
       keystoneId = isPost86 ? 'conqueror' : 'press_the_attack';
       primaryMinors = ['triumph', 'legend_alacrity', 'coup_de_grace'];
       secondaryTreeId = 'RESOLVE';
-      secondaryMinors = [isPost84 ? 'bone_plating' : 'demolish', 'chrysalis'];
+      secondaryMinors = [isPost84 ? 'bone_plating' : 'demolish', isPost87 ? 'chrysalis' : 'conditioning'];
     } else if (TANK_TOPS.has(cid) || cid === 'Ornn' || tacticalClass.includes('tank') || activeForm.includes('坦克')) {
       primaryTreeId = 'RESOLVE';
       keystoneId = 'grasp_of_the_undying';
       primaryMinors = ['demolish', 'conditioning', 'overgrowth'];
       secondaryTreeId = 'INSPIRATION';
-      secondaryMinors = ['magical_footwear', 'time_warp_tonic'];
+      secondaryMinors = ['magical_footwear', isPost84 ? 'time_warp_tonic' : 'cosmic_insight'];
     } else if (S8_PHASE_RUSH_MAGES.has(cid)) {
       primaryTreeId = 'SORCERY';
       keystoneId = 'phase_rush';
@@ -1634,7 +1712,7 @@ function createS8DefaultSlotLoadout(slot, stage, champ, schema) {
       keystoneId = isPost86 ? 'conqueror' : 'press_the_attack';
       primaryMinors = ['triumph', 'legend_alacrity', 'coup_de_grace'];
       secondaryTreeId = 'RESOLVE';
-      secondaryMinors = [isPost84 ? 'bone_plating' : 'demolish', 'chrysalis'];
+      secondaryMinors = [isPost84 ? 'bone_plating' : 'demolish', isPost87 ? 'chrysalis' : 'conditioning'];
     }
   } else if (role === 'Mid') {
     if (IGNITE_MIDS.has(cid) || cid === 'Irelia' || cid === 'Ekko' || tacticalClass.includes('assassin')) {
@@ -1644,7 +1722,7 @@ function createS8DefaultSlotLoadout(slot, stage, champ, schema) {
         keystoneId = 'conqueror';
         primaryMinors = ['triumph', 'legend_alacrity', 'coup_de_grace'];
         secondaryTreeId = 'RESOLVE';
-        secondaryMinors = [isPost84 ? 'bone_plating' : 'demolish', 'chrysalis'];
+        secondaryMinors = [isPost84 ? 'bone_plating' : 'demolish', isPost87 ? 'chrysalis' : 'conditioning'];
       } else {
         primaryTreeId = 'DOMINATION';
         keystoneId = 'electrocute';
@@ -1693,14 +1771,14 @@ function createS8DefaultSlotLoadout(slot, stage, champ, schema) {
       spells = ['Flash', 'Exhaust'];
       primaryTreeId = 'RESOLVE';
       keystoneId = 'guardian';
-      primaryMinors = ['font_of_life', 'second_wind', 'revitalize'];
+      primaryMinors = ['font_of_life', isPost87 ? 'second_wind' : 'conditioning', 'revitalize'];
       secondaryTreeId = 'INSPIRATION';
       secondaryMinors = ['biscuit_delivery', 'cosmic_insight'];
     } else {
       spells = ['Flash', 'Ignite'];
       primaryTreeId = 'RESOLVE';
       keystoneId = 'aftershock';
-      primaryMinors = [isPost84 ? 'bone_plating' : 'font_of_life', 'second_wind', 'unflinching'];
+      primaryMinors = [isPost84 ? 'bone_plating' : 'font_of_life', isPost87 ? 'second_wind' : 'conditioning', isPost84 ? 'unflinching' : 'second_wind'];
       secondaryTreeId = 'INSPIRATION';
       secondaryMinors = ['hextech_flashtraption', 'cosmic_insight'];
     }
@@ -2536,4 +2614,140 @@ export function formatSlotLoadoutDirective(loadout, stage) {
   const masteryPart = `${labels.primaryTree?.nameCn || ''}·${labels.keystone?.nameCn || ''} / ${labels.secondaryTree?.nameCn || ''}`;
   const runePart = labels.runePage?.nameCn ? ` · ${labels.runePage.nameCn}` : '';
   return `[技能: ${spellPart}｜天赋符文: ${masteryPart}${runePart}]`;
+}
+
+/**
+ * AI 配装协议只允许修改符文/天赋，不包含召唤师技能或其他棋盘状态。
+ */
+export function getRuneProposalRequirements(stage) {
+  const schema = getLoadoutSchemaForStage(stage);
+  const reforged = isReforgedSchema(schema);
+  const fields = ['primaryTreeId', 'keystoneId', 'secondaryTreeId'];
+  if (reforged) fields.push('primaryMinors', 'secondaryMinors');
+  else fields.push('runePageId');
+  if (schema.hasStatShards) fields.push('statShards');
+  return { schema, reforged, fields };
+}
+
+function pickRuneProposalFields(loadout, requirements) {
+  const { reforged, schema } = requirements;
+  const result = {
+    primaryTreeId: loadout?.primaryTreeId || loadout?.runes?.primaryTree || '',
+    keystoneId: loadout?.keystoneId || loadout?.runes?.keystone || '',
+    secondaryTreeId: loadout?.secondaryTreeId || loadout?.runes?.secondaryTree || '',
+  };
+  if (reforged) {
+    result.primaryMinors = [...(loadout?.primaryMinors || loadout?.runes?.primaryMinors || [])];
+    result.secondaryMinors = [...(loadout?.secondaryMinors || loadout?.runes?.secondaryMinors || [])];
+    if (schema.hasStatShards) result.statShards = [...(loadout?.statShards || loadout?.runes?.statShards || [])];
+  } else {
+    result.runePageId = loadout?.runePageId || '';
+  }
+  return result;
+}
+
+function proposalIsStringArray(value, length) {
+  return Array.isArray(value)
+    && value.length === length
+    && value.every((item) => typeof item === 'string' && item.length > 0 && item.length <= 64);
+}
+
+/**
+ * 严格校验并应用 AI 的符文/天赋建议。
+ * 调用者负责确认目标只能是当前选中的己方选手；本函数再次校验完整字段、当期合法性与实际生效结果。
+ */
+export function applyTacticalRuneProposal(board, side, slotIdx, patch) {
+  const slot = getSlotOrNull(board, side, slotIdx);
+  if (!slot) return { ok: false, error: '找不到当前选手。' };
+  if (!slot.lockedChampId) return { ok: false, error: '当前选手尚未锁定英雄，不能应用配装。' };
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    return { ok: false, error: 'AI 配装建议格式无效。' };
+  }
+  const stage = board.stagePool?.stage;
+  const requirements = getRuneProposalRequirements(stage);
+  const { schema, reforged, fields } = requirements;
+  const unknownFields = Object.keys(patch).filter((key) => !fields.includes(key));
+  if (unknownFields.length) {
+    return {
+      ok: false,
+      error: `AI 建议包含无权调整的字段：${unknownFields.join('、')}。只能调整当前选手的符文/天赋。`,
+    };
+  }
+  const missingFields = fields.filter((key) => !Object.hasOwn(patch, key));
+  if (missingFields.length) {
+    return { ok: false, error: `AI 建议字段不完整，缺少：${missingFields.join('、')}。` };
+  }
+  for (const key of ['primaryTreeId', 'keystoneId', 'secondaryTreeId']) {
+    if (typeof patch[key] !== 'string' || !patch[key] || patch[key].length > 64) {
+      return { ok: false, error: `AI 建议中的 ${key} 无效。` };
+    }
+  }
+  const trees = schema.trees || [];
+  const primaryTree = trees.find((tree) => tree.id === patch.primaryTreeId);
+  const secondaryTree = trees.find((tree) => tree.id === patch.secondaryTreeId);
+  if (!primaryTree || !secondaryTree) return { ok: false, error: 'AI 建议使用了当前赛季不存在的符文系。' };
+  if (primaryTree.id === secondaryTree.id) return { ok: false, error: '主系和副系不能相同。' };
+  if (!primaryTree.keystones.some((keystone) => keystone.id === patch.keystoneId)) {
+    return { ok: false, error: 'AI 建议的基石不属于所选主系。' };
+  }
+
+  if (reforged) {
+    const primaryRows = primaryTree.minorRows || [];
+    if (!proposalIsStringArray(patch.primaryMinors, primaryRows.length)) {
+      return { ok: false, error: 'AI 建议的主系小符文数量或格式无效。' };
+    }
+    for (let rowIdx = 0; rowIdx < primaryRows.length; rowIdx += 1) {
+      if (!primaryRows[rowIdx].some((rune) => rune.id === patch.primaryMinors[rowIdx])) {
+        return { ok: false, error: `AI 建议的主系第 ${rowIdx + 1} 行小符文不合法。` };
+      }
+    }
+    if (!proposalIsStringArray(patch.secondaryMinors, 2) || new Set(patch.secondaryMinors).size !== 2) {
+      return { ok: false, error: 'AI 建议的副系必须选择两枚不同的小符文。' };
+    }
+    const secondaryRows = secondaryTree.minorRows || [];
+    const selectedRows = patch.secondaryMinors.map((id) => secondaryRows.findIndex((row) => row.some((rune) => rune.id === id)));
+    if (selectedRows.includes(-1) || new Set(selectedRows).size !== 2) {
+      return { ok: false, error: 'AI 建议的副系小符文必须来自不同的合法行。' };
+    }
+    if (schema.hasStatShards) {
+      if (!proposalIsStringArray(patch.statShards, 3)) {
+        return { ok: false, error: 'AI 建议的属性碎片数量或格式无效。' };
+      }
+      for (let rowIdx = 0; rowIdx < 3; rowIdx += 1) {
+        if (!S9_STAT_SHARD_ROWS[rowIdx].options.some((option) => option.id === patch.statShards[rowIdx])) {
+          return { ok: false, error: `AI 建议的第 ${rowIdx + 1} 行属性碎片不合法。` };
+        }
+      }
+    }
+  } else if (!schema.runePages.some((page) => page.id === patch.runePageId)) {
+    return { ok: false, error: 'AI 建议的经典符文页不存在于当前赛季。' };
+  }
+
+  const champ = slot.lockedChampId ? board.stagePool?.byId?.[slot.lockedChampId] : null;
+  const before = structuredClone(slot.loadout || createDefaultSlotLoadout(slot, stage, champ));
+  const draftBoard = {
+    stagePool: board.stagePool,
+    slots: {
+      ...board.slots,
+      [side]: board.slots[side].map((item, idx) => (idx === slotIdx ? { ...slot, loadout: structuredClone(before) } : item)),
+    },
+  };
+  const applied = updateSlotRuneConfig(draftBoard, side, slotIdx, patch);
+  if (!applied) return { ok: false, error: 'AI 建议无法应用到当前选手。' };
+  const actual = pickRuneProposalFields(applied, requirements);
+  const desired = Object.fromEntries(fields.map((key) => [key, patch[key]]));
+  if (JSON.stringify(actual) !== JSON.stringify(desired)) {
+    return { ok: false, error: 'AI 建议不符合当前赛季的符文规则，未修改当前选手。' };
+  }
+  if (JSON.stringify(applied.spells) !== JSON.stringify(before.spells)) {
+    return { ok: false, error: 'AI 建议不得修改召唤师技能。' };
+  }
+  if (JSON.stringify(pickRuneProposalFields(before, requirements)) === JSON.stringify(actual)) {
+    return { ok: false, error: 'AI 建议与当前选手的符文配置相同，无需应用。' };
+  }
+
+  slot.loadout = applied;
+  const fullSummary = formatSlotLoadoutSummary(applied, stage);
+  const runeSummary = fullSummary.split(' · ').slice(1).join(' · ');
+  return { ok: true, before, after: applied, summary: fullSummary, runeSummary };
 }

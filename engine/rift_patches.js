@@ -309,7 +309,14 @@ function computeRealmPatchDate(realm, patch, krDate) {
     if (TR_DATE_OVERRIDES[patch]) return TR_DATE_OVERRIDES[patch];
     let candidate = shiftIsoDate(krDate, isMicroB ? 3 : 7);
     const ord = patchOrd(patch);
-    const lockWin = LOCKED_TOURNAMENT_PATCH_WINDOWS.find(w => candidate >= w.from && candidate <= w.to && ord > w.patchOrd);
+    const lockWin = LOCKED_TOURNAMENT_PATCH_WINDOWS.find((w) => {
+      if (ord <= w.patchOrd) return false;
+      const lockPatchKrDate = datesByPatch.get(w.patch);
+      const lockPatchTrDate = TR_DATE_OVERRIDES[w.patch]
+        || (lockPatchKrDate ? shiftIsoDate(lockPatchKrDate, w.patch.endsWith('b') ? 3 : 7) : w.from);
+      const windowStart = lockPatchTrDate < w.from ? lockPatchTrDate : w.from;
+      return candidate >= windowStart && candidate <= w.to;
+    });
     if (lockWin) candidate = shiftIsoDate(lockWin.to, 1);
     return candidate;
   }

@@ -110,6 +110,35 @@ export function classifyAudioEntry(entryPath) {
   return 'bp';
 }
 
+function describeAudioPath(rawPath, directory = false) {
+  const path = String(rawPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  const segments = path.split('/').filter(Boolean);
+  const fileName = segments.at(-1) || '';
+  const isDirectory = directory || path.endsWith('/');
+  const ignored = isDirectory || segments.includes('__MACOSX') || fileName.startsWith('._');
+  return { path, fileName, isDirectory, mimeType: ignored ? '' : getAudioMimeType(fileName) };
+}
+
+function audioEntry({ path, fileName, mimeType }, blob, size) {
+  return { path, fileName, ...parseTrackMetadata(fileName), mimeType, category: classifyAudioEntry(path), blob, size };
+}
+
+// Snapshot live FileLists before the input is reset. Only inspect metadata: the
+// original File is the playback source, even for files larger than ZIP limits.
+export async function parseAudioFiles(files, { signal } = {}) {
+  const selected = Array.from(files ?? []);
+  const entries = [];
+  for (let i = 0; i < selected.length; i++) {
+    if (i && i % 256 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+    throwIfAborted(signal);
+    const file = selected[i];
+    const info = describeAudioPath(file?.webkitRelativePath || file?.name);
+    if (!info.mimeType || !Number.isSafeInteger(file.size) || file.size <= 0) continue;
+    entries.push(audioEntry(info, file, file.size));
+  }
+  return { entries, skippedCount: selected.length - entries.length, skippedEncrypted: [], skippedUnsupported: [] };
+}
+
 // A browser File stays on disk. Limits bound work and retained decoded Blob data.
 // On replacement, old and new libraries intentionally coexist until commit.
 const MiB = 1024 * 1024;
@@ -270,11 +299,8 @@ function parseDirectory({ bytes, count, start }, limits) {
     checkExtraFields(view, nameEnd, nameEnd + extraLength);
 
     const name = bytes.subarray(nameStart, nameEnd);
-    const path = decodeZipEntryName(name, flags).replace(/\\/g, '/').replace(/^\/+/, '');
-    const segments = path.split('/').filter(Boolean);
-    const fileName = segments.at(-1) || '';
-    const ignored = path.endsWith('/') || Boolean(attrs & 0x10) || segments.includes('__MACOSX') || fileName.startsWith('._');
-    const mimeType = ignored ? '' : getAudioMimeType(fileName);
+    const info = describeAudioPath(decodeZipEntryName(name, flags), Boolean(attrs & 0x10));
+    const { fileName, mimeType } = info;
     const encrypted = Boolean(flags & ENCRYPTED_FLAGS);
     const supported = method === 0 || method === 8;
     if (!encrypted && method === 0 && (compressedSize !== size || flags & 0x0006)) throw new Error(`ZIP Stored 记录长度或标记不一致（${fileName}）。`);
@@ -282,7 +308,7 @@ function parseDirectory({ bytes, count, start }, limits) {
     totalBytes += size;
     if (totalBytes > limits.maxTotalBytes) throw new Error(`ZIP 累计解压体积超出安全上限（${fileName}）。`);
     if (mimeType && ++audioCount > limits.maxAudioEntries) throw new Error(`ZIP 内音频文件数量超过安全上限（最多支持 ${limits.maxAudioEntries} 首）。`);
-    records.push({ flags, method, crc, compressedSize, size, localOffset, name, path, fileName, mimeType, encrypted, supported });
+    records.push({ flags, method, crc, compressedSize, size, localOffset, name, ...info, encrypted, supported });
   }
   if (cursor !== bytes.length) throw new Error('ZIP 中央目录记录数与目录长度不一致。');
   return records;
@@ -409,14 +435,14 @@ export async function parseAudioZipArchive(input, options = {}) {
   const skippedEncrypted = [];
   const skippedUnsupported = [];
   for (const record of records) {
-    const { fileName, path, mimeType, size, encrypted, supported } = record;
+    const { fileName, mimeType, size, encrypted, supported } = record;
     if (encrypted || !supported) {
       // Unsupported payloads are never imported; their record boundaries are still validated.
       if (mimeType) (encrypted ? skippedEncrypted : skippedUnsupported).push(fileName);
       continue;
     }
     const blob = await validatePayload(source, record, signal);
-    if (blob) entries.push({ path, fileName, ...parseTrackMetadata(fileName), mimeType, category: classifyAudioEntry(path), blob, size });
+    if (blob) entries.push(audioEntry(record, blob, size));
   }
   throwIfAborted(signal);
   return {
@@ -425,5 +451,6 @@ export async function parseAudioZipArchive(input, options = {}) {
     bpEntries: entries.filter((entry) => entry.category === 'bp'),
     skippedEncrypted,
     skippedUnsupported,
+    skippedCount: records.filter(record => !record.isDirectory).length - entries.length,
   };
 }

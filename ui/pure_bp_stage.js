@@ -23,6 +23,7 @@ export class PureBPStage extends LoLClientBPApp {
     this.onToggleTacticalBoard = options.onToggleTacticalBoard;
     this.onVisibilityChange = options.onVisibilityChange;
     this.onMatchLifecycleChange = options.onMatchLifecycleChange;
+    this.onTacticalContextChange = options.onTacticalContextChange;
     this.onSeriesComplete = options.onSeriesComplete;
     this.onSettingsChange = options.onSettingsChange;
     this.director = null;
@@ -81,8 +82,11 @@ export class PureBPStage extends LoLClientBPApp {
     this.searchComposing = false;
     this.pendingCoachRender = false;
     this.exportDirectiveDraft = null;
-    this.exportExtraNote = '';
-    this.exportEndingMode = 'STOP_AT_HANDSHAKE';
+    this.exportCommentaryDraft = null;
+    this.exportBpNote = '';
+    this.exportCommentaryNote = '';
+    this.exportBpEndingMode = 'STOP_AT_HANDSHAKE';
+    this.exportCommentaryEndingMode = 'STOP_AT_HANDSHAKE';
     this.exportViewMode = this.board.povConfig?.enabled ? 'MATCH' : 'COMMENTARY';
     this.ensureOverlay();
     this.overlayEl.classList.remove('mc-hidden');
@@ -242,6 +246,7 @@ export class PureBPStage extends LoLClientBPApp {
       this.settings.povConfig.side = assignment.povSide;
     }
     this.#mountGameBoard(this.currentStage, true);
+    this.onTacticalContextChange?.();
     return assignment;
   }
 

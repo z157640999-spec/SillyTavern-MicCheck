@@ -14,6 +14,7 @@ import {
   ROLES,
   ROLE_LABELS_CN,
   createBPBoardState,
+  getControllerForSide,
   getCurrentTurn,
   isChampionSelectable,
   toggleHoverSelection,
@@ -28,8 +29,10 @@ import {
   requestOpponentFinalSwap,
   computeSmartFallbackMove,
 } from '../engine/opponent_ai_client.js';
-import { buildTavernBPDirective } from '../engine/directive_builder.js';
+import { buildTavernBPDirective, buildTavernCommentaryDirective } from '../engine/directive_builder.js';
+import { listCommentaryDeskOptions } from '../engine/caster_commentary.js';
 import {
+  applyTacticalRuneProposal,
   ensureBoardLoadouts,
   getSummonerSpellsForStage,
   resetSlotLoadout,
@@ -100,9 +103,17 @@ export class LoLClientBPApp {
     this.setupDraft = null;
     this.aiBusy = false;
     this.aiError = '';
-    this.exportEndingMode = 'STOP_AT_HANDSHAKE';
+    this.exportStep = 'BP'; // 'BP' | 'COMMENTARY'
+    this.exportCommentarySkipped = false;
+    this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.exportBpEndingMode = 'STOP_AT_HANDSHAKE';
+    this.exportCommentaryEndingMode = 'STOP_AT_HANDSHAKE';
+    this.exportBpNote = '';
+    this.exportCommentaryNote = '';
     this.exportViewMode = 'MATCH';
-    this.exportExtraNote = '';
+    this.exportCommentaryMode = 'AUTO';
+    this.exportCommentaryVariant = 0;
     this.fetchedModels = [];
     this.matchEpoch = 0;
 
@@ -155,8 +166,34 @@ export class LoLClientBPApp {
     this.coachRequest = null;
   }
 
+  // 兼容旧调用：未指定步骤时读写当前步骤的收尾模式/备注，两段正文实际分别保存。
+  get exportEndingMode() {
+    return this.exportStep === 'COMMENTARY' ? this.exportCommentaryEndingMode : this.exportBpEndingMode;
+  }
+
+  set exportEndingMode(value) {
+    if (this.exportStep === 'COMMENTARY') this.exportCommentaryEndingMode = value;
+    else this.exportBpEndingMode = value;
+  }
+
+  get exportExtraNote() {
+    return this.exportStep === 'COMMENTARY' ? this.exportCommentaryNote : this.exportBpNote;
+  }
+
+  set exportExtraNote(value) {
+    if (this.exportStep === 'COMMENTARY') this.exportCommentaryNote = value;
+    else this.exportBpNote = value;
+  }
+
   initNewGame(triggerAiIfFirst = true) {
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.exportBpEndingMode = 'STOP_AT_HANDSHAKE';
+    this.exportCommentaryEndingMode = 'STOP_AT_HANDSHAKE';
+    this.exportBpNote = '';
+    this.exportCommentaryNote = '';
+    this.exportCommentaryMode = 'AUTO';
+    this.exportCommentaryVariant = 0;
     this.abortCoachRequest();
     this.matchEpoch += 1;
     this.aiBusy = false;
@@ -396,14 +433,19 @@ export class LoLClientBPApp {
     } else {
       swapSideChampions(this.board, this.board.userSide, this.swapSourceIndex, slotIdx);
       this.swapSourceIndex = null;
+      this.onTacticalContextChange?.();
     }
     this.render();
   }
 
   handleFinishAndOpenExport() {
+    this.exportStep = 'BP';
+    this.exportCommentarySkipped = false;
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
     completeBPBoard(this.board);
     this.activeModal = 'EXPORT';
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -440,6 +482,7 @@ export class LoLClientBPApp {
     const ctx = this.resolvePrepContext();
     if (!ctx.showSideTabs) return;
     this.prepSide = side;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -447,6 +490,7 @@ export class LoLClientBPApp {
     const idx = Number(slotIdx);
     if (!Number.isInteger(idx) || idx < 0 || idx >= ROLES.length) return;
     this.prepSlotIdx = idx;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -460,6 +504,8 @@ export class LoLClientBPApp {
     if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
     if (!setSlotSummonerSpell(this.board, ctx.activeSide, ctx.slotIdx, ctx.spellKey, spellId)) return;
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -468,6 +514,8 @@ export class LoLClientBPApp {
     if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
     swapSlotSummonerSpells(this.board, ctx.activeSide, ctx.slotIdx);
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -476,6 +524,8 @@ export class LoLClientBPApp {
     if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
     updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, { primaryTreeId: treeId });
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -484,6 +534,8 @@ export class LoLClientBPApp {
     if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
     updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, { keystoneId });
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -492,6 +544,8 @@ export class LoLClientBPApp {
     if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
     updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, { secondaryTreeId: treeId });
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -500,6 +554,8 @@ export class LoLClientBPApp {
     if (!ctx.canEdit || !this.canSwapSide(ctx.activeSide)) return;
     updateSlotRuneConfig(this.board, ctx.activeSide, ctx.slotIdx, { runePageId });
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -510,6 +566,8 @@ export class LoLClientBPApp {
       primaryMinor: { row: Number(rowIdx), runeId },
     });
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -520,6 +578,8 @@ export class LoLClientBPApp {
       secondaryMinor: { row: Number(rowIdx), runeId },
     });
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -531,6 +591,8 @@ export class LoLClientBPApp {
       statShardId: shardId,
     });
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
     this.render();
   }
 
@@ -540,7 +602,152 @@ export class LoLClientBPApp {
     const idx = Number.isInteger(slotIdxOverride) ? slotIdxOverride : ctx.slotIdx;
     resetSlotLoadout(this.board, ctx.activeSide, idx);
     this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
     this.render();
+  }
+
+  /**
+   * 战术板 AI 只能读取己方五人的当前符文，并只允许调整整备台当前选中的己方选手。
+   * 敌方符文配置不会进入这个上下文对象。
+   */
+  getTacticalLoadoutAccess() {
+    if (!this.board?.slots) return null;
+    const board = this.board;
+    const prep = this.resolvePrepContext();
+    const humanSides = ['BLUE', 'RED'].filter((side) => getControllerForSide(board, side) === 'HUMAN');
+    // 对 AI 时只有玩家自己的人类队伍可作为“己方”；本地双人模式只认当前整备台正在查看的一侧。
+    // 双 AI / 观战模式没有“己方”，不向模型提供任何队伍的符文配置。
+    const ownSide = humanSides.length === 1
+      ? humanSides[0]
+      : (humanSides.length > 1 ? (prep.activeSide || board.userSide) : null);
+    if (!ownSide) return { side: null, sideCn: '', ownTeamRunes: [], target: null, scopeKey: '' };
+    const sideCn = ownSide === 'BLUE' ? '蓝方' : '红方';
+    const stage = board.stagePool?.stage;
+    const serializeSlot = (slot, slotIndex) => {
+      const champ = slot?.lockedChampId ? board.stagePool?.byId?.[slot.lockedChampId] : null;
+      const loadout = slot?.loadout || null;
+      const labels = loadout ? resolveLoadoutLabels(loadout, stage) : null;
+      if (!labels) {
+        return {
+          slotIndex,
+          role: slot?.assignedRole || ROLES[slotIndex] || '',
+          roleCn: ROLE_LABELS_CN[slot?.assignedRole] || slot?.assignedRole || '',
+          ign: slot?.ign || '',
+          champId: slot?.lockedChampId || '',
+          champName: champ?.name_cn || '',
+          configured: false,
+          runeConfig: null,
+          runeLabel: '',
+        };
+      }
+      const reforged = labels.schema.systemType === 'runes_s8' || labels.schema.systemType === 'runes_s9';
+      const runeConfig = {
+        primaryTreeId: loadout.primaryTreeId || loadout.runes?.primaryTree || '',
+        keystoneId: loadout.keystoneId || loadout.runes?.keystone || '',
+        secondaryTreeId: loadout.secondaryTreeId || loadout.runes?.secondaryTree || '',
+      };
+      if (reforged) {
+        runeConfig.primaryMinors = [...(loadout.primaryMinors || loadout.runes?.primaryMinors || [])];
+        runeConfig.secondaryMinors = [...(loadout.secondaryMinors || loadout.runes?.secondaryMinors || [])];
+        if (labels.schema.hasStatShards) {
+          runeConfig.statShards = [...(loadout.statShards || loadout.runes?.statShards || [])];
+        }
+      } else {
+        runeConfig.runePageId = loadout.runePageId || '';
+      }
+      const primaryMinors = labels.primaryMinors.map((rune) => rune.nameCn).filter(Boolean).join('/');
+      const secondaryMinors = labels.secondaryMinors.map((rune) => rune.nameCn).filter(Boolean).join('/');
+      let runeLabel = reforged
+        ? `${labels.primaryTree?.nameCn || ''}·${labels.keystone?.nameCn || ''}${primaryMinors ? `（${primaryMinors}）` : ''} / ${labels.secondaryTree?.nameCn || ''}${secondaryMinors ? `（${secondaryMinors}）` : ''}`
+        : `${labels.primaryTree?.nameCn || ''}·${labels.keystone?.nameCn || ''} / ${labels.secondaryTree?.nameCn || ''}${labels.runePage?.nameCn ? ` · ${labels.runePage.nameCn}` : ''}`;
+      if (labels.schema.hasStatShards && labels.statShards?.length === 3) {
+        runeLabel += ` · 碎片 ${labels.statShards.map((shard) => shard.nameCn).join('/')}`;
+      }
+      return {
+        slotIndex,
+        role: slot?.assignedRole || ROLES[slotIndex] || '',
+        roleCn: ROLE_LABELS_CN[slot?.assignedRole] || slot?.assignedRole || '',
+        ign: slot?.ign || '',
+        champId: slot?.lockedChampId || '',
+        champName: champ?.name_cn || '',
+        configured: true,
+        runeConfig,
+        runeLabel,
+      };
+    };
+    const ownTeamRunes = (board.slots[ownSide] || []).map(serializeSlot);
+    let target = null;
+    if (prep.activeSide === ownSide) {
+      const slot = board.slots[ownSide]?.[prep.slotIdx];
+      const metrics = slot ? serializeSlot(slot, prep.slotIdx) : null;
+      let reason = '';
+      if (board.phase !== 'SWAP') {
+        reason = board.phase === 'COMPLETE' ? 'BP 已确认，整备已锁定' : '只有在分路交换整备阶段可以调整选手天赋';
+      } else if (!prep.canEdit) {
+        reason = '当前整备台不可编辑（可能正在等待 AI 行动）';
+      } else if (!slot) {
+        reason = '找不到当前选中的己方选手';
+      } else if (!slot.lockedChampId) {
+        reason = '当前选手尚未锁定英雄';
+      } else if (!metrics?.configured) {
+        reason = '当前选手尚未进入整备';
+      }
+      target = metrics ? {
+        side: ownSide,
+        sideCn,
+        slotIndex: prep.slotIdx,
+        role: metrics.role,
+        roleCn: metrics.roleCn,
+        ign: metrics.ign,
+        champId: metrics.champId,
+        champName: metrics.champName,
+        phase: board.phase,
+        editable: !reason,
+        reason,
+        runeConfig: metrics.runeConfig,
+        runeSignature: metrics.configured ? JSON.stringify(metrics.runeConfig) : '',
+      } : null;
+    }
+    return {
+      side: ownSide,
+      sideCn,
+      ownTeamRunes,
+      target,
+      scopeKey: `${ownSide}:${humanSides.length > 1 ? 'DUAL' : 'HUMAN'}`,
+    };
+  }
+
+  applyTacticalLoadoutProposal({ target = null, patch = null } = {}) {
+    if (!this.board) throw new Error('没有进行中的 BP 对局。');
+    const access = this.getTacticalLoadoutAccess();
+    const current = access?.target;
+    if (!current?.editable) throw new Error(current?.reason || '当前不在可调整的整备阶段。');
+    if (
+      !target
+      || target.side !== current.side
+      || target.slotIndex !== current.slotIndex
+      || target.role !== current.role
+      || target.ign !== current.ign
+      || target.champId !== current.champId
+      || target.phase !== current.phase
+    ) {
+      throw new Error('当前选择的己方选手或阶段已变化，请重新让 AI 生成配装建议。');
+    }
+    if (target.runeSignature !== current.runeSignature) {
+      throw new Error('当前选手的符文配置已变化，请重新让 AI 生成配装建议。');
+    }
+    const result = applyTacticalRuneProposal(this.board, current.side, current.slotIndex, patch);
+    if (!result?.ok) throw new Error(result?.error || 'AI 配装建议未能应用。');
+    this.exportDirectiveDraft = null;
+    this.exportCommentaryDraft = null;
+    this.onTacticalContextChange?.();
+    this.render();
+    return {
+      ok: true,
+      summary: result.runeSummary || result.summary || '已应用配装建议',
+      target: current,
+    };
   }
 
   renderPrepWorkbenchHtml() {
@@ -609,8 +816,8 @@ export class LoLClientBPApp {
       : isReadOnly
         ? '<span class="mc-prep-status-tag is-readonly">观战只读总览</span>'
         : '<span class="mc-prep-status-tag is-live">整备中 · 实时同步指令</span>';
-    const playerLoadoutBrief = labels
-      ? `${labels.spellD?.nameCn || ''} + ${labels.spellF?.nameCn || ''} · ${labels.keystone?.nameCn || ''}`
+    const playerLoadoutBriefHtml = labels
+      ? `<span class="mc-slot-loadout-spells">${spellIcon(labels.spellD)}${spellIcon(labels.spellF)}</span><span class="mc-slot-loadout-sep">·</span><span>${escapeHtml(labels.keystone?.nameCn || '')}</span>`
       : '尚未配置符文';
 
     return `
@@ -634,7 +841,7 @@ export class LoLClientBPApp {
               ${activeChamp ? `<img class="mc-prep-player-ava" src="${escapeHtml(activeChamp.icon_url)}" alt="${escapeHtml(activeChamp.name_cn)}" />` : ''}
               <div>
                 <div class="mc-prep-player-name">[${escapeHtml(ROLE_LABELS_CN[activeSlot.assignedRole])}] ${escapeHtml(activeSlot.ign)} · <strong>${escapeHtml(activeChamp ? activeChamp.name_cn : '未锁定')}</strong></div>
-                <div class="mc-prep-player-summary">${escapeHtml(playerLoadoutBrief)}</div>
+                <div class="mc-prep-player-summary">${playerLoadoutBriefHtml}</div>
               </div>
             </div>
             ${
@@ -677,10 +884,26 @@ export class LoLClientBPApp {
   // ==================== 指令预览与手动导出 ====================
   getCurrentDirectiveText() {
     return this.exportDirectiveDraft ?? buildTavernBPDirective(this.board, {
-      endingMode: this.exportEndingMode,
+      endingMode: this.exportBpEndingMode,
       viewMode: this.exportViewMode,
-      extraContextNote: this.exportExtraNote,
+      extraContextNote: this.exportBpNote,
     });
+  }
+
+  getCurrentCommentaryDirectiveText() {
+    return this.exportCommentaryDraft ?? buildTavernCommentaryDirective(this.board, {
+      endingMode: this.exportCommentaryEndingMode,
+      previousBpEndingMode: this.exportBpEndingMode,
+      commentaryMode: this.exportCommentaryMode,
+      commentaryVariant: this.exportCommentaryVariant,
+      extraContextNote: this.exportCommentaryNote,
+    });
+  }
+
+  getActiveExportText() {
+    return this.exportStep === 'COMMENTARY'
+      ? this.getCurrentCommentaryDirectiveText()
+      : this.getCurrentDirectiveText();
   }
 
   isTurnHuman(turn) { return Boolean(turn && turn.side === this.board.userSide); }
@@ -806,7 +1029,7 @@ export class LoLClientBPApp {
 
       const items = [];
       orderedIndices.forEach((idx) => {
-        if (is10Ban && ((side === 'BLUE' && idx === 3) || (side === 'RED' && idx === 1))) {
+        if (is10Ban && ((side === 'BLUE' && idx === 3) || (side === 'RED' && idx === 2))) {
           items.push(`<div class="mc-ban-divider"></div>`);
         }
         const cid = bans[idx];
@@ -838,9 +1061,10 @@ export class LoLClientBPApp {
           const loadoutLabels = isPrepPhase && revealRoles && slot.loadout
             ? resolveLoadoutLabels(slot.loadout, stage)
             : null;
+          const renderMiniSpellIcon = (sp) => `<span class="mc-slot-spell-ico" style="--spell:${escapeHtml(sp.color)}" title="${escapeHtml(sp.nameCn)}" aria-label="${escapeHtml(sp.nameCn)}">${prepIcon(sp.id)}</span>`;
           const loadoutMiniHtml = loadoutLabels
             ? `<div class="mc-slot-loadout-mini" title="${escapeHtml(prepSummary(loadoutLabels))}">
-                <span>${escapeHtml(loadoutLabels.spellD.nameCn)} + ${escapeHtml(loadoutLabels.spellF.nameCn)}</span>
+                <span class="mc-slot-loadout-spells">${renderMiniSpellIcon(loadoutLabels.spellD)}${renderMiniSpellIcon(loadoutLabels.spellF)}</span>
                 <span class="mc-slot-loadout-sep">·</span>
                 <span class="mc-slot-loadout-ks">${escapeHtml(loadoutLabels.keystone?.nameCn || '')}</span>
               </div>`
@@ -1117,44 +1341,106 @@ export class LoLClientBPApp {
     }
 
     if (this.activeModal === 'EXPORT') {
-      const directiveText = this.getCurrentDirectiveText();
+      const isCommentaryStep = this.exportStep === 'COMMENTARY';
+      const directiveText = this.getActiveExportText();
+      const commentaryOptions = listCommentaryDeskOptions(this.board);
+      const selectedCommentaryMode = commentaryOptions.some((opt) => opt.id === this.exportCommentaryMode)
+        ? this.exportCommentaryMode
+        : commentaryOptions[0]?.id || 'AUTO';
+
+      const stepTabsHtml = `
+        <div class="mc-export-steps" role="tablist" aria-label="BP 与开局前解说两段正文指令" style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+          <button type="button" role="tab" class="mc-tool-btn ${!isCommentaryStep ? 'is-pick-ready' : ''}" data-export-step="BP" aria-selected="${!isCommentaryStep}">① BP 正文指令</button>
+          <span style="color:var(--mc-gold-dim,#94a3b8);font-size:12px;">→</span>
+          <button type="button" role="tab" class="mc-tool-btn ${isCommentaryStep ? 'is-pick-ready' : ''}" data-export-step="COMMENTARY" aria-selected="${isCommentaryStep}">② BP 后·开局前解说脚本（接在后面 · 可跳过）</button>
+          ${this.exportCommentarySkipped ? '<span style="font-size:11.5px;color:#94a3b8;margin-left:auto;">已跳过解说脚本（点击上方②可随时重新打开）</span>' : ''}
+        </div>
+      `;
+
+      const controlsHtml = !isCommentaryStep
+        ? `
+          <div class="mc-grid-2">
+            <div class="mc-field-box">
+              <label>正文收尾节点控制</label>
+              <select id="mc-export-ending" class="mc-select">
+                <option value="STOP_AT_HANDSHAKE" ${this.exportBpEndingMode === 'STOP_AT_HANDSHAKE' ? 'selected' : ''}>停在教练握手退场（方便下一轮接解说正文）</option>
+                <option value="TRANSITION_TO_GAME_START" ${this.exportBpEndingMode === 'TRANSITION_TO_GAME_START' ? 'selected' : ''}>描写完 BP 全过程后顺势切入比赛开局</option>
+              </select>
+            </div>
+            <div class="mc-field-box">
+              <label for="mc-export-note">补充本局剧情情境备注（可选，如“BO5生死局2:2”）</label>
+              <input id="mc-export-note" class="mc-input" type="text" placeholder="例如：S7鸟巢半决赛决胜局，全场山呼海啸..." value="${escapeHtml(this.exportBpNote)}" />
+            </div>
+          </div>
+
+          <div class="mc-field-box">
+            <label for="mc-export-view">正文叙事视角</label>
+            <select id="mc-export-view" class="mc-select">
+              ${[['MATCH', '对局指定视角'], ['AUDIENCE', '台下观众'], ['COMMENTARY', '赛事解说全知']].map(([id, label]) => `<option value="${id}" ${this.exportViewMode === id ? 'selected' : ''}>${label}</option>`).join('')}
+            </select>
+          </div>
+        `
+        : `
+          <div class="mc-grid-2">
+            <div class="mc-field-box">
+              <label for="mc-export-commentary-mode">解说席编排（接在 BP 正文后独立发送）</label>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <select id="mc-export-commentary-mode" class="mc-select" style="flex:1;">
+                  ${commentaryOptions.map((opt) => `<option value="${escapeHtml(opt.id)}" ${selectedCommentaryMode === opt.id ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
+                </select>
+                <button type="button" id="mc-export-reroll-casters" class="mc-tool-btn" style="white-space:nowrap;">🎲 换一组当期解说搭档</button>
+              </div>
+            </div>
+            <div class="mc-field-box">
+              <label>解说点评收尾方式</label>
+              <select id="mc-export-ending" class="mc-select">
+                <option value="STOP_AT_HANDSHAKE" ${this.exportCommentaryEndingMode === 'STOP_AT_HANDSHAKE' ? 'selected' : ''}>解说席总结后留悬念收尾（不推进开局）</option>
+                <option value="TRANSITION_TO_GAME_START" ${this.exportCommentaryEndingMode === 'TRANSITION_TO_GAME_START' ? 'selected' : ''}>解说席点评完顺势切入召唤师峡谷开局</option>
+              </select>
+            </div>
+          </div>
+          <div class="mc-field-box">
+            <label for="mc-export-commentary-note">解说本段补充情境备注（可选，独立于 BP 备注）</label>
+            <input id="mc-export-commentary-note" class="mc-input" type="text" placeholder="例如：先点出关键对位，再为决胜局埋下悬念..." value="${escapeHtml(this.exportCommentaryNote)}" />
+            <small style="color:#94a3b8;font-size:11.5px;">当前第一步收尾：${this.exportBpEndingMode === 'TRANSITION_TO_GAME_START' ? '已切入开局。本段会自动承接，不会倒回握手' : '停在教练握手退场。本段会紧接握手退场' }。两段收尾设置相互独立，均可预览后修改。</small>
+          </div>
+        `;
+
+      const footHtml = !isCommentaryStep
+        ? `
+          <small role="status" id="mc-export-copy-status">第一步：先复制粘贴 BP 正文指令到酒馆；发完后再点右侧生成解说脚本（或直接跳过）。</small>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="mc-tool-btn" id="mc-export-skip-commentary">⏭️ 跳过解说</button>
+            <button type="button" class="mc-tool-btn" id="mc-export-next-commentary">🎙️ 下一步：解说脚本 →</button>
+            <button type="button" class="mc-lock-btn is-gold-cta" id="mc-copy-directive">📋 复制 BP 指令</button>
+          </div>
+        `
+        : `
+          <small role="status" id="mc-export-copy-status">第二步（可选）：接在上一轮 BP 正文之后粘贴发送给酒馆；不需要可直接跳过。</small>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="mc-tool-btn" id="mc-export-back-bp">← 返回 BP 正文</button>
+            <button type="button" class="mc-tool-btn" id="mc-export-skip-commentary">⏭️ 跳过解说</button>
+            <button type="button" class="mc-lock-btn is-gold-cta" id="mc-copy-directive">📋 复制解说脚本</button>
+          </div>
+        `;
 
       return `
         <div class="mc-submodal">
           <div class="mc-submodal-card">
             <div class="mc-submodal-head">
-              <span>📜 生成酒馆角色卡「赛场 BP 画面正文描写指令」</span>
+              <span>${isCommentaryStep ? '🎙️ 第二步：BP 后·开局前解说席点评正文脚本（接在 BP 正文后 · 可跳过）' : '📜 第一步：生成酒馆角色卡「赛场 BP 画面正文描写指令」'}</span>
               <button class="mc-tool-btn" data-close-modal="1">✕ 返回棋盘</button>
             </div>
             <div class="mc-submodal-body">
-              <div class="mc-grid-2">
-                <div class="mc-field-box">
-                  <label>正文收尾节点控制</label>
-                  <select id="mc-export-ending" class="mc-select">
-                    <option value="STOP_AT_HANDSHAKE" ${this.exportEndingMode === 'STOP_AT_HANDSHAKE' ? 'selected' : ''}>停在教练握手退场（让卡专注把整场 BP 画面写透）</option>
-                    <option value="TRANSITION_TO_GAME_START" ${this.exportEndingMode === 'TRANSITION_TO_GAME_START' ? 'selected' : ''}>描写完 BP 全过程后顺势切入比赛开局</option>
-                  </select>
-                </div>
-                <div class="mc-field-box">
-                  <label>补充本局剧情情境备注（可选，如“BO5生死局2:2”）</label>
-                  <input id="mc-export-note" class="mc-input" type="text" placeholder="例如：S7鸟巢半决赛决胜局，全场山呼海啸..." value="${escapeHtml(this.exportExtraNote)}" />
-                </div>
-              </div>
-
+              ${stepTabsHtml}
+              ${controlsHtml}
               <div class="mc-field-box">
-                <label for="mc-export-view">正文叙事视角</label>
-                <select id="mc-export-view" class="mc-select">
-                  ${[['MATCH', '对局指定视角'], ['AUDIENCE', '台下观众'], ['COMMENTARY', '赛事解说全知']].map(([id, label]) => `<option value="${id}" ${this.exportViewMode === id ? 'selected' : ''}>${label}</option>`).join('')}
-                </select>
-              </div>
-              <div class="mc-field-box">
-                <label for="mc-directive-preview">BP 正文指令预览（复制前可编辑）</label>
+                <label for="mc-directive-preview">${isCommentaryStep ? '解说正文脚本预览（独立接在 BP 正文后发送，复制前可编辑）' : 'BP 正文指令预览（复制前可编辑）'}</label>
                 <textarea id="mc-directive-preview" class="mc-textarea" style="min-height:290px;">\n${escapeHtml(directiveText)}</textarea>
               </div>
             </div>
             <div class="mc-submodal-foot">
-              <small role="status" id="mc-export-copy-status">复制后请手动粘贴进酒馆或你的剧情插件。</small>
-              <button type="button" class="mc-lock-btn is-gold-cta" id="mc-copy-directive">📋 复制指令</button>
+              ${footHtml}
             </div>
           </div>
         </div>
@@ -1294,35 +1580,111 @@ export class LoLClientBPApp {
 
     root.querySelector('#mc-scout-to-edit')?.addEventListener('click', () => this.openSetup());
 
-    // EXPORT 弹窗事件
-    const confirmOverwriteDirective = () => this.exportDirectiveDraft == null
-      || globalThis.confirm?.('你已手动编辑过指令文本，切换选项将重新生成并覆盖修改，是否继续？') === true;
+    // EXPORT 弹窗事件（两步接续：BP 正文指令 → 可选 BP 后、开局前解说脚本，支持一键跳过）
+    const confirmOverwriteActiveDraft = () => {
+      const currentDraft = this.exportStep === 'COMMENTARY' ? this.exportCommentaryDraft : this.exportDirectiveDraft;
+      return currentDraft == null
+        || globalThis.confirm?.('你已手动编辑过当前指令文本，切换选项将重新生成并覆盖修改，是否继续？') === true;
+    };
+    root.querySelectorAll('[data-export-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextStep = btn.dataset.exportStep === 'COMMENTARY' ? 'COMMENTARY' : 'BP';
+        if (nextStep === this.exportStep) return;
+        this.exportStep = nextStep;
+        if (nextStep === 'COMMENTARY') this.exportCommentarySkipped = false;
+        this.render();
+      });
+    });
+    root.querySelector('#mc-export-next-commentary')?.addEventListener('click', () => {
+      this.exportStep = 'COMMENTARY';
+      this.exportCommentarySkipped = false;
+      this.render();
+    });
+    root.querySelector('#mc-export-back-bp')?.addEventListener('click', () => {
+      this.exportStep = 'BP';
+      this.render();
+    });
+    root.querySelector('#mc-export-skip-commentary')?.addEventListener('click', () => {
+      this.exportCommentarySkipped = true;
+      this.exportStep = 'BP';
+      this.activeModal = null;
+      this.render();
+    });
     root.querySelector('#mc-export-ending')?.addEventListener('change', (e) => {
-      if (!confirmOverwriteDirective()) { e.target.value = this.exportEndingMode; return; }
-      this.exportEndingMode = e.target.value;
-      this.exportDirectiveDraft = null;
+      const previous = this.exportEndingMode;
+      const next = e.target.value;
+      if (next === previous) return;
+      if (this.exportStep === 'BP' && this.exportCommentaryDraft != null) {
+        // 第一步的收尾模式直接决定第二步的承接语；旧解说草稿不能继续保留不一致的握手/开局描述。
+        const hasBpDraft = this.exportDirectiveDraft != null;
+        const message = hasBpDraft
+          ? '修改 BP 收尾模式会覆盖已手动编辑的 BP 正文和第二步解说草稿，是否继续？'
+          : '修改 BP 收尾模式会让已手动编辑的第二步解说草稿失效，是否继续？';
+        if (globalThis.confirm?.(message) !== true) { e.target.value = previous; return; }
+        this.exportBpEndingMode = next;
+        this.exportDirectiveDraft = null;
+        this.exportCommentaryDraft = null;
+        this.render();
+        return;
+      }
+      if (!confirmOverwriteActiveDraft()) { e.target.value = previous; return; }
+      if (this.exportStep === 'COMMENTARY') {
+        this.exportCommentaryEndingMode = next;
+        this.exportCommentaryDraft = null;
+      } else {
+        this.exportBpEndingMode = next;
+        this.exportDirectiveDraft = null;
+      }
       this.render();
     });
     root.querySelector('#mc-export-view')?.addEventListener('change', (event) => {
-      if (!confirmOverwriteDirective()) { event.target.value = this.exportViewMode; return; }
+      if (!confirmOverwriteActiveDraft()) { event.target.value = this.exportViewMode; return; }
       this.exportViewMode = event.target.value;
       this.exportDirectiveDraft = null;
       this.render();
     });
+    root.querySelector('#mc-export-commentary-mode')?.addEventListener('change', (event) => {
+      if (!confirmOverwriteActiveDraft()) { event.target.value = this.exportCommentaryMode; return; }
+      this.exportCommentaryMode = event.target.value;
+      this.exportCommentaryDraft = null;
+      this.render();
+    });
+    root.querySelector('#mc-export-reroll-casters')?.addEventListener('click', () => {
+      if (!confirmOverwriteActiveDraft()) return;
+      this.exportCommentaryVariant = (Number(this.exportCommentaryVariant) || 0) + 1;
+      this.exportCommentaryDraft = null;
+      this.render();
+    });
     root.querySelector('#mc-export-note')?.addEventListener('input', (e) => {
-      this.exportExtraNote = e.target.value;
+      this.exportBpNote = e.target.value;
       const preview = root.querySelector('#mc-directive-preview');
-      if (preview && this.exportDirectiveDraft == null) preview.value = this.getCurrentDirectiveText();
+      if (preview && this.exportStep === 'BP' && this.exportDirectiveDraft == null) {
+        preview.value = this.getCurrentDirectiveText();
+      }
+    });
+    root.querySelector('#mc-export-commentary-note')?.addEventListener('input', (e) => {
+      this.exportCommentaryNote = e.target.value;
+      const preview = root.querySelector('#mc-directive-preview');
+      if (preview && this.exportStep === 'COMMENTARY' && this.exportCommentaryDraft == null) {
+        preview.value = this.getCurrentCommentaryDirectiveText();
+      }
     });
     root.querySelector('#mc-directive-preview')?.addEventListener('input', (e) => {
-      this.exportDirectiveDraft = e.target.value;
+      if (this.exportStep === 'COMMENTARY') this.exportCommentaryDraft = e.target.value;
+      else this.exportDirectiveDraft = e.target.value;
     });
     root.querySelector('#mc-copy-directive')?.addEventListener('click', async () => {
       const preview = root.querySelector('#mc-directive-preview');
       const status = root.querySelector('#mc-export-copy-status');
-      const copied = await copyText(this.getCurrentDirectiveText());
+      const copied = await copyText(this.getActiveExportText());
       if (!copied) preview?.select();
-      if (status) status.textContent = copied ? '已复制，请手动粘贴。' : '自动复制失败，已选中文本，请手动复制。';
+      if (status) {
+        status.textContent = copied
+          ? (this.exportStep === 'COMMENTARY'
+              ? '已复制解说脚本，请接在上一轮 BP 正文后手动粘贴。'
+              : '已复制，请手动粘贴。')
+          : '自动复制失败，已选中文本，请手动复制。';
+      }
     });
 
     bindLegacySetup.call(this, root);

@@ -9,7 +9,7 @@
  */
 
 import { copyText, escapeHtml as esc } from './client_util.js';
-import { TACTICAL_CHANNELS, fetchTacticalModelList, requestTacticalReply } from '../engine/tactical_board_client.js';
+import { TACTICAL_CHANNELS, fetchTacticalModelList, parseLoadoutProposal, requestTacticalReply, summarizeLoadoutProposalChanges } from '../engine/tactical_board_client.js';
 import {
   appendReserveMessage,
   clearReserveSessionMessages,
@@ -52,6 +52,29 @@ export function formatTacticalMessageHtml(rawText) {
     .join('');
 }
 
+function sameLoadoutTargetIdentity(a, b) {
+  return Boolean(
+    a && b
+    && a.side === b.side
+    && a.slotIndex === b.slotIndex
+    && a.role === b.role
+    && a.ign === b.ign
+    && a.champId === b.champId
+    && a.phase === b.phase,
+  );
+}
+
+function canApplyLoadoutProposal(proposal, currentTarget) {
+  return Boolean(
+    proposal?.patch
+    && !proposal.error
+    && proposal.target?.editable
+    && currentTarget?.editable
+    && sameLoadoutTargetIdentity(proposal.target, currentTarget)
+    && proposal.target.runeSignature === currentTarget.runeSignature,
+  );
+}
+
 function formatShortTime(ts) {
   const n = Number(ts);
   if (!Number.isFinite(n) || n <= 0) return '';
@@ -80,6 +103,7 @@ function bpResetNoticeForReason(reason) {
   if (reason === 'series_finished') return '🔄 本场系列赛已结束，已自动开启新的 BP 对话';
   if (reason === 'stage_closed') return '🔄 已退出 BP 舞台，战局对话已自动清空';
   if (reason === 'match_started') return '🔄 新战局已开启，已自动开启新的 BP 对话';
+  if (reason === 'tactical_scope_changed') return '🔄 己方队伍已切换，上一队伍的符文对话已清空，已开启新的 BP 对话';
   return '🔄 上一战局已结束，已自动开启新的 BP 对话';
 }
 
@@ -88,6 +112,7 @@ export class TacticalBoard {
     getContextSnapshot = () => null,
     getApiState = () => ({ apiChannels: {}, enableChannelB: false, tacticalApiConfig: null }),
     onTacticalApiChange = null,
+    applyLoadoutSuggestion = null,
     initialChannel = 'AUTO',
     storage = null,
     defaultMountRoot = null,
@@ -97,6 +122,7 @@ export class TacticalBoard {
     this.getContextSnapshot = getContextSnapshot;
     this.getApiState = getApiState;
     this.onTacticalApiChange = onTacticalApiChange;
+    this.applyLoadoutSuggestion = applyLoadoutSuggestion;
     this.storage = storage;
     this.defaultMountRoot = defaultMountRoot;
     this.requestReply = requestReply;
@@ -126,6 +152,7 @@ export class TacticalBoard {
 
     // 模式 1：战局 BP 分析（纯内存，随战局结束自动清空）
     this.bpMessages = [];
+    this.bpScopeKey = '';
     this.bpDraftText = '';
     this.bpNotice = '';
     this.bpError = '';
@@ -249,17 +276,14 @@ export class TacticalBoard {
     this.onTacticalApiChange?.(nextPatch);
   }
 
-  #persistReserveStore() {
-    let remote = null;
-    try {
-      remote = readReserveStore(this.storage);
-    } catch {
-      remote = null;
-    }
-    let candidate = this.reserveStore;
-    if (remote && !reserveStoresEqual(remote, this.reserveStorageBaseline)) {
-      candidate = mergeReserveStores(this.reserveStorageBaseline, this.reserveStore, remote);
-    }
+  #mergedReserveStore() {
+    const remote = readReserveStore(this.storage);
+    return remote && !reserveStoresEqual(remote, this.reserveStorageBaseline)
+      ? mergeReserveStores(this.reserveStorageBaseline, this.reserveStore, remote)
+      : this.reserveStore;
+  }
+
+  #persistReserveStore(candidate = this.#mergedReserveStore()) {
     const saved = saveReserveStore(this.storage, candidate);
     this.reserveStore = candidate;
     if (saved) {
@@ -551,6 +575,14 @@ export class TacticalBoard {
       this.bpDraftText = '';
       this.bpError = '';
       this.bpNotice = '';
+      const scopeSnapshot = this.getContextSnapshot?.('bp') ?? null;
+      const scopeKey = scopeSnapshot?.tacticalScopeKey || '';
+      if (this.bpScopeKey && scopeKey && this.bpScopeKey !== scopeKey) {
+        this.bpScopeKey = scopeKey;
+        this.resetBpSession({ reason: 'tactical_scope_changed', switchToBp: true });
+      } else if (scopeKey) {
+        this.bpScopeKey = scopeKey;
+      }
     } else {
       this.reserveDraftText = '';
       this.reserveError = '';
@@ -566,7 +598,6 @@ export class TacticalBoard {
 
     let targetSessionId = null;
     let targetUserMessageId = '';
-    let userMessagePersisted = false;
     let historyForRequest = [];
     if (isBp) {
       this.bpMessages.push(userMsg);
@@ -576,11 +607,17 @@ export class TacticalBoard {
       const active = this.getActiveReserveSession();
       targetSessionId = active.id;
       this.reserveStore = appendReserveMessage(this.reserveStore, targetSessionId, userMsg);
-      userMessagePersisted = this.#persistReserveStore();
+      this.#persistReserveStore();
       const updated = this.reserveStore.sessions.find((s) => s.id === targetSessionId);
-      const appended = updated?.messages?.find((m) => m.id === userMsg.id || m.id.startsWith(`${userMsg.id}::`));
-      targetUserMessageId = appended?.id || '';
-      historyForRequest = [...(updated?.messages || [userMsg])];
+      const appended = updated?.messages.find((m) => m.id === userMsg.id || m.id.startsWith(`${userMsg.id}::`));
+      if (!appended) {
+        this.reserveDraftText = text;
+        this.reserveError = '该会话已被另一页删除，提问未发送。请确认当前会话后重试。';
+        this.render();
+        return null;
+      }
+      targetUserMessageId = appended.id;
+      historyForRequest = [...updated.messages];
       this.reserveBusy = true;
     }
 
@@ -605,36 +642,46 @@ export class TacticalBoard {
       });
       const currentCtrl = isBp ? this.bpAbortController : this.reserveAbortController;
       if (currentCtrl !== controller || controller.signal.aborted) return null;
+      let replyText = reply.text;
+      let loadoutProposal = null;
+      if (isBp && this.includeContext && snapshot?.loadoutActionTarget) {
+        const parsed = parseLoadoutProposal(reply.text);
+        if (parsed.found) {
+          replyText = parsed.cleanText || '已生成当前选手的配装建议，请核对后应用。';
+          const target = structuredClone(snapshot.loadoutActionTarget);
+          loadoutProposal = {
+            target,
+            patch: parsed.patch,
+            previewLines: parsed.patch
+              ? summarizeLoadoutProposalChanges(target.runeConfig, parsed.patch, snapshot.loadoutActionSchema)
+              : [],
+            error: parsed.error || (!target.editable ? `当前不可应用：${target.reason || '当前不在可整备阶段'}` : ''),
+            applied: false,
+            applying: false,
+            result: '',
+          };
+        }
+      }
       const assistantMsg = {
         id: `${this.instanceId}_msg_${++this.msgSeq}`,
         role: 'assistant',
-        text: reply.text,
+        text: replyText,
         channelLabel: reply.channelLabel || reply.channel || '',
         createdAt: Date.now(),
+        ...(loadoutProposal ? { loadoutProposal } : {}),
       };
       if (isBp) {
         this.bpMessages.push(assistantMsg);
       } else {
-        const currentRemote = readReserveStore(this.storage);
-        const remoteTarget = currentRemote?.sessions?.find((s) => s.id === targetSessionId);
-        const targetWasPersisted = this.reserveStorageBaseline.sessions.some((s) => s.id === targetSessionId);
-        // 写满/配额不足时提问只在本页，远端不会出现它的消息 ID；这不是删除证据。
-        // 新建会话从未成功写入过的，远端缺少它同样不是删除证据。
-        // 反之，若已存在/已写入的会话或提问在远端消失，则遵守另一页的删除。
-        const requestStillExists = !currentRemote || Boolean(remoteTarget && (!targetUserMessageId
-          || !userMessagePersisted
-          || remoteTarget.messages.some((m) => m.id === targetUserMessageId)))
-          || (!userMessagePersisted && !targetWasPersisted && !remoteTarget);
-        if (!requestStillExists) {
-          // 另一页已删除该会话或清空其消息：迟到回答不应让旧提问或整个会话复活。
-          this.#persistReserveStore();
+        // 置顶/改名可能已在配额恢复后补写提问。先按最新基线合并，再判断原问题是否仍在。
+        const merged = this.#mergedReserveStore();
+        const target = merged.sessions.find((s) => s.id === targetSessionId);
+        if (!target?.messages.some((m) => m.id === targetUserMessageId)) {
+          this.#persistReserveStore(merged);
           this.reserveError = '该会话已被另一页删除或清空，本次迟到回复未写入。';
           return null;
         }
-        if (this.reserveStore.sessions.some((s) => s.id === targetSessionId)) {
-          this.reserveStore = appendReserveMessage(this.reserveStore, targetSessionId, assistantMsg);
-          this.#persistReserveStore();
-        }
+        this.#persistReserveStore(appendReserveMessage(merged, targetSessionId, assistantMsg));
       }
       return assistantMsg;
     } catch (err) {
@@ -658,6 +705,41 @@ export class TacticalBoard {
         this.render();
       }
     }
+  }
+
+  async applyLoadoutProposal(messageId) {
+    const message = this.bpMessages.find((item) => item.id === messageId);
+    const proposal = message?.loadoutProposal;
+    if (!message || !proposal || proposal.applied || proposal.applying || proposal.error || !proposal.patch) return false;
+    if (typeof this.applyLoadoutSuggestion !== 'function') {
+      proposal.error = '当前环境不支持应用配装建议。';
+      this.render();
+      return false;
+    }
+    const current = this.getContextSnapshot?.('bp') ?? null;
+    if (!canApplyLoadoutProposal(proposal, current?.loadoutActionTarget)) {
+      proposal.error = '当前选择的选手、符文配置或整备阶段已变化，请重新让 AI 生成建议。';
+      this.render();
+      return false;
+    }
+    proposal.applying = true;
+    proposal.error = '';
+    this.render();
+    try {
+      const result = await this.applyLoadoutSuggestion({
+        target: structuredClone(proposal.target),
+        patch: structuredClone(proposal.patch),
+      });
+      if (!result?.ok) throw new Error(result?.error || '应用配装建议失败。');
+      proposal.applied = true;
+      proposal.result = result.summary || '已应用到当前选手';
+    } catch (err) {
+      proposal.error = err?.message || '应用配装建议失败。';
+    } finally {
+      proposal.applying = false;
+      this.render();
+    }
+    return proposal.applied;
   }
 
   #startDrag(event) {
@@ -827,6 +909,44 @@ export class TacticalBoard {
     </div>${drawerHtml}`;
   }
 
+  #renderLoadoutProposalCard(message, snapshot, isBpMode) {
+    const proposal = message?.loadoutProposal;
+    if (!proposal?.target) return '';
+    const target = proposal.target;
+    const targetLine = `${target.side === 'BLUE' ? '蓝方' : '红方'} · ${target.roleCn || target.role} ${target.ign}${target.champName ? ` · ${target.champName}` : ''}`;
+    const current = isBpMode ? snapshot?.loadoutActionTarget : null;
+    const identityMatches = Boolean(current && sameLoadoutTargetIdentity(target, current));
+    const signatureMatches = identityMatches && target.runeSignature === current.runeSignature;
+    let status = '';
+    let action = '';
+    if (proposal.applied) {
+      status = `<div class="mc-tb-loadout-status is-success">✅ 已应用：${esc(proposal.result || '当前选手的符文已更新')}</div>`;
+    } else if (proposal.error) {
+      status = `<div class="mc-tb-loadout-status is-error">⚠️ ${esc(proposal.error)}</div>`;
+    } else if (!identityMatches || !current?.editable) {
+      status = `<div class="mc-tb-loadout-status is-muted">当前选手或整备阶段已变化，这条建议未应用。请重新让 AI 生成建议。</div>`;
+    } else if (!signatureMatches) {
+      status = `<div class="mc-tb-loadout-status is-muted">当前选手的符文配置已变化，这条建议未应用。请重新让 AI 生成建议。</div>`;
+    } else if (proposal.applying) {
+      action = '<button type="button" class="mc-tb-loadout-apply" disabled>⏳ 正在校验并应用…</button>';
+    } else if (proposal.patch && typeof this.applyLoadoutSuggestion === 'function') {
+      action = `<button type="button" class="mc-tb-loadout-apply" data-tb-apply-loadout="${esc(message.id)}">✨ 应用到当前选手</button>`;
+    } else {
+      status = '<div class="mc-tb-loadout-status is-error">⚠️ 当前环境不支持应用配装建议。</div>';
+    }
+    const previewLines = Array.isArray(proposal.previewLines) ? proposal.previewLines : [];
+    const preview = previewLines.length
+      ? `<div class="mc-tb-loadout-preview-title">改前 → 改后</div><ul class="mc-tb-loadout-preview">${previewLines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`
+      : '';
+    return `<div class="mc-tb-loadout-card ${proposal.applied ? 'is-applied' : ''}" data-tb-loadout-proposal="${esc(message.id)}">
+      <div class="mc-tb-loadout-title">✨ AI 配装建议（仅当前选手）</div>
+      <div class="mc-tb-loadout-target">目标：${esc(targetLine)}</div>
+      <div class="mc-tb-loadout-scope">仅允许调整该选手的符文/天赋；不会修改召唤师技能、其他选手、敌方或棋盘。</div>
+      ${preview}
+      ${status}${action}
+    </div>`;
+  }
+
   render() {
     if (!this.rootEl) return;
     const prevWin = this.rootEl.querySelector?.('[data-tb-window]');
@@ -881,6 +1001,7 @@ export class TacticalBoard {
               <button type="button" class="mc-tb-mini-btn" data-tb-copy-msg="${esc(msg.id)}">${copyLabel}</button>
             </div>
             <div class="mc-tb-msg-body">${formatTacticalMessageHtml(msg.text)}</div>
+            ${this.#renderLoadoutProposalCard(msg, snapshot, isBpMode)}
           </article>`;
         }).join('')
       : `<div class="mc-tb-empty">
@@ -1106,6 +1227,13 @@ export class TacticalBoard {
       btn.addEventListener('click', () => {
         const prompt = btn.dataset?.tbQuickPrompt || btn.getAttribute?.('data-tb-quick-prompt') || '';
         if (prompt) this.sendMessage(prompt);
+      });
+    });
+
+    this.rootEl.querySelectorAll?.('[data-tb-apply-loadout]')?.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset?.tbApplyLoadout || btn.getAttribute?.('data-tb-apply-loadout') || '';
+        if (id) this.applyLoadoutProposal(id);
       });
     });
 

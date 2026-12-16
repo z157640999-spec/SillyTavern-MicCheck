@@ -188,6 +188,7 @@ export class AppShell {
       onToggleTacticalBoard: () => this.toggleTacticalBoard(),
       onVisibilityChange: () => this.syncTacticalBoardVisibility(),
       onMatchLifecycleChange: (event) => this.handleBpLifecycleChange(event),
+      onTacticalContextChange: () => this.syncTacticalBoardContext(),
       onSettingsChange: (patchObj) => {
         if (patchObj && typeof patchObj === 'object') {
           Object.assign(this.config, patchObj);
@@ -218,6 +219,7 @@ export class AppShell {
         },
       }),
       onTacticalApiChange: (patch) => this.updateTacticalBoardApi(patch),
+      applyLoadoutSuggestion: (proposal) => this.pure.applyTacticalLoadoutProposal(proposal),
       initialChannel: this.config.tacticalBoardApi?.channel || 'AUTO',
       storage: this.storage,
       defaultMountRoot: mountRoot,
@@ -428,9 +430,22 @@ export class AppShell {
     if (!event || !this.tacticalBoard) return;
     if (event.type === 'start') {
       this.tacticalBoard.resetBpSession?.({ reason: event.reason || 'match_started', switchToBp: true });
+      this.tacticalBoard.bpScopeKey = this.pure.getTacticalLoadoutAccess?.()?.scopeKey || '';
     } else if (event.type === 'game_finished' || event.type === 'close') {
       this.tacticalBoard.resetBpSession?.({ reason: event.reason || event.type });
     }
+  }
+
+  syncTacticalBoardContext() {
+    if (!this.tacticalBoard) return;
+    const key = this.pure.getTacticalLoadoutAccess?.()?.scopeKey || '';
+    const previous = this.tacticalBoard.bpScopeKey || '';
+    // 本地双人模式切换正在查看的队伍后，上一队回答中的符文描述不能继续作为另一队的历史发给模型。
+    if (previous && key && previous !== key && (this.tacticalBoard.bpMessages?.length || 0) > 0) {
+      this.tacticalBoard.resetBpSession?.({ reason: 'tactical_scope_changed', switchToBp: true });
+    }
+    this.tacticalBoard.bpScopeKey = key || this.tacticalBoard.bpScopeKey || '';
+    if (this.tacticalBoard.isOpen) this.tacticalBoard.render?.();
   }
 
   #getViewportSize() {

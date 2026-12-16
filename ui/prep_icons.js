@@ -31,11 +31,11 @@ const MINOR_IDS = [
   'transcendence', 'celerity', 'absolute_focus',
   'scorch', 'waterwalking', 'gathering_storm',
   'demolish', 'font_of_life', 'bone_plating', 'shield_bash',
-  'conditioning', 'second_wind', 'chrysalis',
+  'iron_skin', 'mirror_shell', 'conditioning', 'second_wind', 'chrysalis',
   'overgrowth', 'revitalize', 'unflinching',
   'hextech_flashtraption', 'magical_footwear', 'perfect_timing',
   'futures_market', 'minion_dematerializer', 'biscuit_delivery',
-  'cosmic_insight', 'approach_velocity', 'time_warp_tonic',
+  'cosmic_insight', 'approach_velocity', 'celestial_body', 'time_warp_tonic',
 ];
 
 const SHARD_IDS = [

@@ -5,7 +5,7 @@
  * 3. 16 首英雄联盟主题曲库：日历切换至比赛日时自动随机播放，进入 BP 时自动切回 BP 音乐。
  */
 
-import { parseAudioZipArchive } from './audio_zip_import.js';
+import { parseAudioFiles, parseAudioZipArchive } from './audio_zip_import.js';
 
 let sharedCtx = null;
 let globalSoundEnabled = true;
@@ -959,13 +959,15 @@ export function stopAnthem({ immediate = false } = {}) {
 }
 
 export function getImportedAudioPools() {
+  const allTracks = [...importedPools.theme, ...importedPools.bp];
   return {
     archiveName: importedPools.archiveName,
     themeTracks: [...importedPools.theme],
     bpTracks: [...importedPools.bp],
     themeCount: importedPools.theme.length,
     bpCount: importedPools.bp.length,
-    totalCount: importedPools.theme.length + importedPools.bp.length,
+    totalCount: allTracks.length,
+    totalBytes: allTracks.reduce((sum, track) => sum + (Number.isSafeInteger(track.size) ? track.size : 0), 0),
   };
 }
 
@@ -995,47 +997,144 @@ export function clearImportedAudioPools() {
   swapImportedPools(emptyImportedPools());
 }
 
-export async function importAudioZipArchive(zipInput, { archiveName = '' } = {}) {
+function normalizeAudioFileName(fileName) {
+  return String(fileName || '').trim().normalize('NFC').toLowerCase();
+}
+
+function makeAudioTrackKey(category, fileName, size) {
+  if (!Number.isSafeInteger(size) || size <= 0) return '';
+  return `${category}\u0000${normalizeAudioFileName(fileName)}\u0000${size}`;
+}
+
+function trackKey(track) {
+  return makeAudioTrackKey(track?.category, track?.fileName, track?.size);
+}
+
+function nextImportedTrackId(pool, category) {
+  const prefix = category === 'bp' ? 'ZIP_BP' : 'ZIP_THEME';
+  const used = new Set(pool.map((track) => track.id));
+  let seq = pool.length + 1;
+  let id = `${prefix}_${String(seq).padStart(2, '0')}`;
+  while (used.has(id)) {
+    seq += 1;
+    id = `${prefix}_${String(seq).padStart(2, '0')}`;
+  }
+  return id;
+}
+
+function mergeArchiveLabel(existing, nextName) {
+  const name = String(nextName || '').trim();
+  if (!existing) return name;
+  if (!name || existing.split(' + ').includes(name)) return existing;
+  return `${existing} + ${name}`;
+}
+
+async function importAudioLibrary(parse, {
+  archiveName = '',
+  append = false,
+  fallbackArchiveName = '本地音乐',
+  sourceKind = '本地音频',
+  sourceLabel = '本地音频导入',
+} = {}) {
   const previous = pendingAudioImport;
   const controller = new AbortController();
   pendingAudioImport = controller;
   previous?.abort();
   const { signal } = controller;
   const stagedUrls = [];
+  const playingBpBefore = bgmState.active && bgmState.currentTrack?.isImportedPool ? bgmState.currentTrack : null;
+  const playingThemeBefore = anthemState.active && anthemState.current?.isImportedPool ? anthemState.current : null;
   try {
-    const parsed = await parseAudioZipArchive(zipInput, { signal });
+    const parsed = await parse(signal);
     signal.throwIfAborted();
     if (!parsed.entries.length) {
-      throw new Error('压缩包内未找到支持的非空音频文件（.mp3 / .flac / .wav / .ogg / .m4a / .aac / .opus）。');
+      throw new Error(`${sourceKind}内未找到支持的非空音频文件（.mp3 / .flac / .wav / .ogg / .m4a / .aac / .opus）。`);
     }
-    const staged = emptyImportedPools();
-    staged.archiveName = String(archiveName || zipInput?.name || '游戏音乐.zip');
+    const current = importedPools;
+    const existingKeys = new Set();
+    if (append) {
+      for (const track of [...current.theme, ...current.bp]) {
+        const key = trackKey(track);
+        if (key) existingKeys.add(key);
+      }
+    }
+
+    const staged = append
+      ? {
+          archiveName: current.archiveName,
+          theme: [...current.theme],
+          bp: [...current.bp],
+          bpCursor: current.bpCursor,
+          themeCursor: current.themeCursor,
+          failedUrls: new Set(current.failedUrls),
+        }
+      : emptyImportedPools();
+    const batchKeys = new Set();
+    const addedByCategory = { theme: 0, bp: 0 };
+    let addedCount = 0;
+    let duplicateCount = 0;
+
     for (const entry of parsed.entries) {
       signal.throwIfAborted();
+      const key = makeAudioTrackKey(entry.category, entry.fileName, entry.size);
+      if ((append && existingKeys.has(key)) || batchKeys.has(key)) {
+        duplicateCount += 1;
+        continue;
+      }
+      batchKeys.add(key);
       const url = createManagedObjectUrl(entry.blob);
       if (!url) throw new Error(`无法创建本地音频链接（${entry.fileName}）。`);
       stagedUrls.push(url);
       const pool = staged[entry.category];
       const isBp = entry.category === 'bp';
       pool.push(Object.freeze({
-        id: `ZIP_${isBp ? 'BP' : 'THEME'}_${String(pool.length + 1).padStart(2, '0')}`,
+        id: nextImportedTrackId(pool, entry.category),
         title: entry.title || entry.fileName,
         artist: entry.artist || (isBp ? 'BP 专用曲' : '英雄联盟主题曲'),
-        ...(isBp ? { source: 'ZIP 批量导入 · BP 专用曲池' } : {}),
+        ...(isBp ? { source: `${sourceLabel} · BP 专用曲池` } : {}),
         fileName: entry.fileName,
         path: entry.path,
         mimeType: entry.mimeType,
         category: entry.category,
+        size: entry.size,
         isImportedPool: true,
         url,
       }));
+      addedByCategory[entry.category] += 1;
+      addedCount += 1;
     }
     signal.throwIfAborted();
-    const { wasPlayingBp, wasPlayingTheme } = swapImportedPools(staged);
+    const nextName = String(archiveName || fallbackArchiveName);
+    if (append) {
+      if (addedCount > 0) {
+        staged.archiveName = mergeArchiveLabel(staged.archiveName, nextName);
+        importedPools = staged;
+        // 旧音频的回调/循环标记是在旧曲池长度下创建的。若正在播放的曲池新增了曲目，
+        // 重新载入当前曲目，刷新曲池列表，避免单曲池永远 loop 或出错后停在 failed。
+        if (addedByCategory.bp > 0 && playingBpBefore && staged.bp.includes(playingBpBefore)) {
+          stopBpBgm({ immediate: true });
+          playImportedPoolTrack('bp', playingBpBefore, 0.24);
+        }
+        if (addedByCategory.theme > 0 && playingThemeBefore && staged.theme.includes(playingThemeBefore)) {
+          stopAnthem({ immediate: true });
+          playImportedPoolTrack('theme', playingThemeBefore, 0.26);
+        }
+      }
+    } else {
+      staged.archiveName = nextName;
+      const { wasPlayingBp, wasPlayingTheme } = swapImportedPools(staged);
+      if (wasPlayingBp && staged.bp.length) startBpBgm({ force: true });
+      else if (wasPlayingTheme && staged.theme.length) playRandomMatchDayAnthem({ force: true });
+    }
     stagedUrls.length = 0; // ownership transferred to importedPools
-    if (wasPlayingBp && staged.bp.length) startBpBgm({ force: true });
-    else if (wasPlayingTheme && staged.theme.length) playRandomMatchDayAnthem({ force: true });
-    return { ...getImportedAudioPools(), skippedEncrypted: parsed.skippedEncrypted, skippedUnsupported: parsed.skippedUnsupported };
+    return {
+      ...getImportedAudioPools(),
+      addedCount,
+      duplicateCount,
+      skippedCount: Number.isSafeInteger(parsed.skippedCount) ? parsed.skippedCount : 0,
+      skippedEncrypted: parsed.skippedEncrypted || [],
+      skippedUnsupported: parsed.skippedUnsupported || [],
+    };
   } catch (err) {
     for (const url of stagedUrls) revokeManagedObjectUrl(url);
     signal.throwIfAborted();
@@ -1043,6 +1142,35 @@ export async function importAudioZipArchive(zipInput, { archiveName = '' } = {})
   } finally {
     if (pendingAudioImport === controller) pendingAudioImport = null;
   }
+}
+
+export async function importAudioFiles(files, options = {}) {
+  const selected = Array.from(files ?? []);
+  const firstPath = selected[0]?.webkitRelativePath || selected[0]?.name || '';
+  const folderName = String(firstPath).includes('/') ? String(firstPath).split('/').filter(Boolean)[0] : '';
+  return importAudioLibrary(
+    (signal) => parseAudioFiles(selected, { signal }),
+    {
+      archiveName: options.archiveName || folderName || '本地音频',
+      append: options.append === true,
+      fallbackArchiveName: options.archiveName || folderName || '本地音频',
+      sourceKind: '所选文件夹或文件',
+      sourceLabel: '本地音频导入',
+    },
+  );
+}
+
+export async function importAudioZipArchive(zipInput, { archiveName = '', append = false } = {}) {
+  return importAudioLibrary(
+    (signal) => parseAudioZipArchive(zipInput, { signal }),
+    {
+      archiveName,
+      append: append === true,
+      fallbackArchiveName: zipInput?.name || '游戏音乐.zip',
+      sourceKind: '压缩包',
+      sourceLabel: 'ZIP 批量导入',
+    },
+  );
 }
 
 export function revokeAllUploadedAudio() {

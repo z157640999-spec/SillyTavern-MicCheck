@@ -23,6 +23,7 @@ import {
   getCurrentBpBgmTrack,
   getImportedAudioPools,
   getManagedObjectUrlCount,
+  importAudioFiles,
   importAudioZipArchive,
   isBpBgmPlaying,
   playNextAnthemTrack,
@@ -604,7 +605,11 @@ test('主设置页 UI 渲染一键导入 ZIP 入口与分类计数展示，BP �
   });
 
   assert.match(html, /一键导入音乐压缩包 \(\.zip\)/);
+  assert.match(html, /data-audio-folder-input/);
+  assert.match(html, /data-audio-files-input/);
+  assert.match(html, /data-audio-append/);
   assert.match(html, /已导入 16 首英雄联盟主题曲 \+ 10 首 BP 专用曲/);
+  assert.match(html, /MiB/);
 
   const pure = new PureBPStage({
     championsDict,
@@ -624,4 +629,170 @@ test('主设置页 UI 渲染一键导入 ZIP 入口与分类计数展示，BP �
   hidden = true;
   assert.doesNotMatch(pure.stageToolsPanelMarkup(), /id="mc-next-bp-bgm"/);
   assert.equal(pure.switchNextBpBgm(), null);
+});
+
+test('本地音乐文件夹/多选导入：不读取大文件字节，追加保留旧链接并自动去重', async (t) => {
+  let seq = 0;
+  let failNewUrl = false;
+  let urlCalls = 0;
+  const created = [];
+  const revoked = [];
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => {
+    urlCalls += 1;
+    if (failNewUrl && urlCalls === 2) return '';
+    const url = `blob:local-${++seq}`;
+    created.push(url);
+    return url;
+  };
+  URL.revokeObjectURL = (url) => { revoked.push(url); };
+  t.after(() => {
+    dispose();
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+  });
+  clearImportedAudioPools();
+  const MiB = 1024 * 1024;
+  const file = (name, path, size = 8) => ({ name, webkitRelativePath: path, size, type: 'audio/mpeg' });
+
+  const first = await importAudioFiles([
+    file('Face Off.mp3', '我的音乐包/bp/Face Off.mp3'),
+    file('Warriors.flac', '我的音乐包/主题曲/Warriors.flac'),
+  ], { append: false });
+  assert.equal(first.addedCount, 2);
+  assert.equal(first.duplicateCount, 0);
+  assert.equal(first.themeCount, 1);
+  assert.equal(first.bpCount, 1);
+  assert.equal(first.totalBytes, 16);
+  assert.equal(getManagedObjectUrlCount(), 2);
+  const oldBpUrl = getImportedAudioPools().bpTracks[0].url;
+  const oldThemeUrl = getImportedAudioPools().themeTracks[0].url;
+
+  const appended = await importAudioFiles([
+    file('Face Off.mp3', '另一路径/bp/Face Off.mp3'),
+    file('Legends Never Die.flac', '我的音乐包/主题曲/Legends Never Die.flac'),
+  ], { append: true });
+  assert.equal(appended.addedCount, 1);
+  assert.equal(appended.duplicateCount, 1);
+  assert.equal(appended.totalCount, 3);
+  assert.equal(appended.totalBytes, 24);
+  assert.equal(getManagedObjectUrlCount(), 3);
+  assert.deepEqual(revoked, [], '追加导入不得撤销仍在播放/保留的旧 ObjectURL');
+  assert.equal(getImportedAudioPools().bpTracks[0].url, oldBpUrl);
+  assert.equal(getImportedAudioPools().themeTracks[0].url, oldThemeUrl);
+
+  const duplicateOnly = await importAudioFiles([
+    file('Face Off.mp3', '第三份/bp/Face Off.mp3'),
+  ], { append: true, archiveName: '重复包' });
+  assert.equal(duplicateOnly.addedCount, 0);
+  assert.equal(duplicateOnly.duplicateCount, 1);
+  assert.equal(duplicateOnly.totalCount, 3);
+  assert.equal(getManagedObjectUrlCount(), 3);
+  assert.ok(!getImportedAudioPools().archiveName.includes('重复包'), '全重复导入不应改动来源记录');
+
+  const large = await importAudioFiles([
+    file('Lossless.flac', '我的音乐包/主题曲/Lossless.flac', 650 * MiB),
+  ], { append: true });
+  assert.equal(large.addedCount, 1);
+  assert.equal(large.totalBytes, 24 + 650 * MiB);
+  assert.equal(getImportedAudioPools().totalCount, 4, '本地文件不受 ZIP 单文件 64 MiB 或累计 256 MiB 的限制');
+
+  const beforeFailureUrls = [
+    ...getImportedAudioPools().themeTracks,
+    ...getImportedAudioPools().bpTracks,
+  ].map((track) => track.url);
+  failNewUrl = true;
+  urlCalls = 0;
+  await assert.rejects(() => importAudioFiles([
+    file('new1.mp3', 'x/bp/new1.mp3'),
+    file('new2.mp3', 'x/bp/new2.mp3'),
+  ], { append: true }), /无法创建本地音频链接/);
+  failNewUrl = false;
+  urlCalls = 0;
+  assert.equal(getImportedAudioPools().totalCount, 4, '失败导入不得改动原曲库');
+  assert.equal(getManagedObjectUrlCount(), 4, '失败导入创建的临时链接必须释放');
+  assert.ok(beforeFailureUrls.every((url) => !revoked.includes(url)), '失败导入不得释放原曲库链接');
+
+  const replaced = await importAudioFiles([
+    file('Only.mp3', '新包/bp/Only.mp3'),
+  ], { append: false, archiveName: '新包' });
+  assert.equal(replaced.totalCount, 1);
+  assert.equal(replaced.addedCount, 1);
+  assert.equal(replaced.archiveName, '新包');
+  assert.equal(getManagedObjectUrlCount(), 1);
+  assert.ok(revoked.includes(oldBpUrl) && revoked.includes(oldThemeUrl), '替换整个库才释放旧链接');
+
+  const zip = buildTestZip([
+    { name: 'bp/A.mp3', data: 'abcd' },
+    { name: 'bp/B.mp3', data: 'efgh' },
+  ]);
+  const zipFirst = await importAudioZipArchive(zip, { archiveName: 'zipA.zip', append: false });
+  assert.equal(zipFirst.totalCount, 2);
+  const zipSecond = await importAudioZipArchive(buildTestZip([
+    { name: 'bp/A.mp3', data: 'abcd' },
+    { name: 'bp/C.mp3', data: 'ijkl' },
+  ]), { archiveName: 'zipB.zip', append: true });
+  assert.equal(zipSecond.addedCount, 1);
+  assert.equal(zipSecond.duplicateCount, 1);
+  assert.equal(zipSecond.totalCount, 3);
+});
+
+test('追加到正在播放的单曲池后刷新播放器并纳入新曲轮播', async (t) => {
+  const prevAudio = globalThis.Audio;
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  let seq = 0;
+  URL.createObjectURL = () => `blob:append-refresh-${++seq}`;
+  URL.revokeObjectURL = () => {};
+  const instances = [];
+  class MockAudio {
+    constructor(src) {
+      this.src = src;
+      this.loop = false;
+      this.volume = 1;
+      this.listeners = new Map();
+      instances.push(this);
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) {
+      this.listeners.get(type)?.delete(fn);
+    }
+    emit(type, payload = {}) {
+      for (const fn of [...(this.listeners.get(type) || [])]) fn(payload);
+    }
+    play() { return Promise.resolve(); }
+    pause() {}
+    load() {}
+    removeAttribute() {}
+  }
+  globalThis.Audio = MockAudio;
+  setGlobalSoundEnabled(true);
+  t.after(() => {
+    dispose();
+    globalThis.Audio = prevAudio;
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+  });
+  clearImportedAudioPools();
+  const audioFile = (name, size) => ({ name, size, type: 'audio/flac' });
+  await importAudioFiles([audioFile('Warriors.flac', 10)], { append: false });
+  const firstTrack = getImportedAudioPools().themeTracks[0];
+  assert.equal(playRandomMatchDayAnthem({ force: true, rng: () => 0 })?.id, firstTrack.id);
+  await Promise.resolve();
+  assert.equal(instances.length, 1);
+  assert.equal(instances[0].loop, true, '单曲池原本应循环当前曲目');
+
+  await importAudioFiles([audioFile('Legends Never Die.flac', 20)], { append: true });
+  assert.equal(instances.length, 2, '正在播放的曲池追加新曲后应重建当前播放器');
+  assert.equal(instances[1].src, instances[0].src, '仍应播放追加前的当前曲目');
+  assert.equal(getCurrentAnthem()?.id, firstTrack.id);
+  assert.equal(instances[1].loop, false, '曲池变为多首后应关闭单曲循环以支持轮播');
+
+  instances[1].emit('ended');
+  await Promise.resolve();
+  assert.equal(getCurrentAnthem()?.title, 'Legends Never Die', '刷新后的播放器应能切到新追加的主题曲');
 });

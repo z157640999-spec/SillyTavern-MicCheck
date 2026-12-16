@@ -30,7 +30,7 @@ const PUBLIC_ASSETS = new Set([
   ...LOCAL_MARKS.map(tag => '/ui/team_marks/' + tag + '.webp'),
   ...LOADOUT_ICON_PUBLIC_PATHS,
   '/preview.html', '/calendar_preview.html', '/index.js', '/style.css', '/manifest.json',
-  '/ui/bp_client_app.js', '/engine/bp_board_state.js', '/engine/directive_builder.js', '/engine/loadout_rules.js',
+  '/ui/bp_client_app.js', '/engine/bp_board_state.js', '/engine/caster_data.js', '/engine/caster_commentary.js', '/engine/champion_classes.js', '/engine/directive_builder.js', '/engine/loadout_rules.js',
   '/engine/opponent_ai_client.js', '/engine/session_opponent.js', '/engine/timeline_rules.js', '/engine/tournament_draw_scripts.js',
   '/engine/worldbook_presets.js', '/engine/stage_team_profile.js', '/engine/draft_director.js', '/engine/ai_coach_client.js', '/engine/tactical_board_client.js',
   '/ui/client_util.js', '/ui/hub_storage.js', '/ui/audio_zip_import.js', '/ui/bp_sound.js', '/ui/team_logo_vectors.js', '/ui/team_logo.js', '/ui/champion_pool_picker.js', '/ui/player_profiles_db.js', '/ui/legacy_setup.js', '/ui/app_shell.js', '/ui/pure_bp_stage.js', '/ui/tab_calendar_draw.js', '/ui/tab_lpl_teams.js', '/ui/tab_settings_launch.js', '/ui/tactical_board.js', '/ui/tactical_board_store.js',

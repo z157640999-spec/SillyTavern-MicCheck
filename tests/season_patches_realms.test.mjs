@@ -272,8 +272,9 @@ test('S9（2019 赛季 9.1–9.24b）装备/符文核心节点、MSI/S9 世界�
   assert.doesNotMatch(mechS9Msi.itemRune.keystoneRule, /70＋50% 额外双抗/);
   assert.match(mechS9Msi.itemRune.coreItemRule, /每 2 次普攻触发幻影打击/);
 
-  // 7. 9.9（比赛服 2019-05-08）余震改版与 9.10（比赛服 2019-05-21）羊刀 3 击/8% 征服者
-  const mech99 = resolveActiveRiftMechanics('2019-05-08', master.resolve('2019-05-08').stage);
+  // 7. 9.9（顺延至 2019 MSI 落幕次日 2019-05-20）余震改版与 9.10（比赛服 2019-05-21）羊刀 3 击/8% 征服者
+  assert.equal(resolveActiveRiftMechanics('2019-05-08', master.resolve('2019-05-08').stage).effectivePatch, '9.8');
+  const mech99 = resolveActiveRiftMechanics('2019-05-20', master.resolve('2019-05-20').stage);
   assert.equal(mech99.effectivePatch, '9.9');
   assert.match(mech99.itemRune.keystoneRule, /70＋50% 额外双抗/);
   assert.match(mech99.itemRune.supportAndUtilityRule, /猎人药水已移除/);

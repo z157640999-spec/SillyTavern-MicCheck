@@ -4131,6 +4131,25 @@
   gap: 10px;
 }
 
+.mc-audio-append-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(200, 170, 110, 0.24);
+  border-radius: 6px;
+  background: rgba(3, 10, 20, 0.5);
+  color: #dbe6f4;
+  font-size: 12px;
+  line-height: 1.55;
+  cursor: pointer;
+}
+
+.mc-audio-append-option input {
+  margin-top: 3px;
+  flex: 0 0 auto;
+}
+
 .mc-now-playing-bar {
   padding: 6px 10px;
   border-radius: 6px;
@@ -6645,6 +6664,85 @@
   margin-bottom: 0;
 }
 
+.mc-tb-loadout-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 8px 9px;
+  border: 1px solid rgba(240, 200, 105, 0.52);
+  border-radius: 7px;
+  background: rgba(200, 155, 60, 0.1);
+  color: #f8edcf;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.mc-tb-loadout-card.is-applied {
+  border-color: rgba(52, 211, 153, 0.52);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.mc-tb-loadout-title {
+  font-weight: 800;
+  color: #f0d488;
+}
+
+.mc-tb-loadout-target {
+  color: #fef3c7;
+}
+
+.mc-tb-loadout-scope {
+  color: #cbd5e1;
+}
+
+.mc-tb-loadout-preview-title {
+  margin-top: 2px;
+  color: #f0d488;
+  font-weight: 700;
+}
+
+.mc-tb-loadout-preview {
+  margin: 0;
+  padding-left: 18px;
+  color: #e2e8f0;
+}
+
+.mc-tb-loadout-preview li {
+  margin: 2px 0;
+}
+
+.mc-tb-loadout-status {
+  padding-top: 3px;
+  border-top: 1px dashed rgba(200, 170, 110, 0.28);
+}
+
+.mc-tb-loadout-status.is-success { color: #a7f3d0; }
+.mc-tb-loadout-status.is-error { color: #fecaca; }
+.mc-tb-loadout-status.is-muted { color: #cbd5e1; }
+
+.mc-tb-loadout-apply {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 5px 10px;
+  border: 1px solid rgba(240, 200, 105, 0.75);
+  border-radius: 6px;
+  background: rgba(200, 155, 60, 0.22);
+  color: #fef3c7;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mc-tb-loadout-apply:hover:not(:disabled) {
+  background: rgba(200, 155, 60, 0.35);
+}
+
+.mc-tb-loadout-apply:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .mc-tb-thinking {
   display: flex;
   align-items: center;
@@ -7551,9 +7649,9 @@
 .mc-slot-loadout-mini {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 2px;
-  padding: 1px 6px;
+  gap: 5px;
+  margin-top: 3px;
+  padding: 2px 6px 2px 3px;
   border-radius: 999px;
   background: rgba(8, 20, 38, 0.86);
   border: 1px solid rgba(200, 170, 110, 0.34);
@@ -7567,6 +7665,40 @@
 }
 .mc-red-col .mc-slot-loadout-mini {
   margin-left: auto;
+}
+.mc-slot-loadout-spells {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.mc-slot-spell-ico {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--spell, #c8aa6e), #333 30%);
+  background: #050b18;
+  flex-shrink: 0;
+}
+.mc-slot-spell-ico img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.mc-prep-player-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+.mc-prep-player-summary .mc-prep-spell-ico {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
 }
 .mc-slot-loadout-sep {
   color: rgba(200, 170, 110, 0.65);

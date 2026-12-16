@@ -5,7 +5,7 @@ import { groupWorldbookPresets, isPresetAvailable } from '../engine/worldbook_pr
 import { ChampionPoolPicker, parseSignatureIds, renderSignatureAvatarStrip } from './champion_pool_picker.js';
 import { apiKeyEndpoint, apiPresetKeyId, escapeHtml as esc } from './client_util.js';
 import { renderTeamLogo } from './team_logo.js';
-import { BP_BGM_TRACKS, DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, WORLDS_ANTHEMS, clearImportedAudioPools, getAudioPlaybackState, getImportedAudioPools, getUploadedAnthemFileName, getUploadedBpTrackFileName, importAudioZipArchive, isAnthemPlaying, isBpBgmPlaying, playAnthemById, playBanSound, playImportedThemeTrack, playNextAnthemTrack, playNextBpBgmTrack, playPickSound, playRandomMatchDayAnthem, setGlobalSoundEnabled, setUploadedAnthemFile, setUploadedBpTrackFile, startBpBgm, stopAnthem, stopBpBgm } from './bp_sound.js';
+import { BP_BGM_TRACKS, DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, WORLDS_ANTHEMS, clearImportedAudioPools, getAudioPlaybackState, getImportedAudioPools, getUploadedAnthemFileName, getUploadedBpTrackFileName, importAudioFiles, importAudioZipArchive, isAnthemPlaying, isBpBgmPlaying, playAnthemById, playBanSound, playImportedThemeTrack, playNextAnthemTrack, playNextBpBgmTrack, playPickSound, playRandomMatchDayAnthem, setGlobalSoundEnabled, setUploadedAnthemFile, setUploadedBpTrackFile, startBpBgm, stopAnthem, stopBpBgm } from './bp_sound.js';
 
 export const CONTROLLER_LABELS = { HUMAN: '玩家手动', OPENAI_A: '线上 API · 通道 A', OPENAI_B: '线上 API · 通道 B', SILLYTAVERN: '酒馆当前连接', LOCAL_SMART: '本地模拟棋手', SESSION_BRIDGE: '本机回合桥（大肥龙）' };
 export const SIDES = ['BLUE', 'RED'];
@@ -13,6 +13,13 @@ const sideName = (side) => side === 'BLUE' ? '蓝方' : '红方';
 const sideKey = (side) => side === 'BLUE' ? 'blueTeam' : 'redTeam';
 const chosen = (a, b) => a === b ? 'selected' : '';
 const bool = (value) => value ? 'checked' : '';
+
+function formatAudioBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
+}
 
 function audioDisplayLabel(playback) {
   const bp = playback?.bp || { track: null, status: 'stopped' };
@@ -292,10 +299,14 @@ export class SettingsTab {
             </div>
           </div>
           <div class="mc-hub-card mc-zip-import-box">
-            <h3>📦 一键通过压缩包（.zip）批量导入游戏音乐</h3>
-            <p><small>支持将本地文件夹（如含英雄联盟主题曲与 BP 专用曲的 .flac / .mp3 / .wav / .ogg / .m4a 音频）打包为 <code>.zip</code> 后一键批量导入，自动识别目录或曲名归类至<strong>英雄联盟主题曲池</strong>与<strong>BP 专用曲池</strong>，支持自动轮播与手动切歌（纯本地内存解析，替换或清空自动释放内存）。</small></p>
+            <h3>🎵 一键导入游戏音乐（文件夹 / 多选 / ZIP）</h3>
+            <p><small>直接把本地音乐文件夹（推荐）或多首音频加入曲库：<strong>直接读取文件，不上传、不解压，不受 ZIP 解压大小上限影响，保留 FLAC 无损音质</strong>。也可使用 <code>.zip</code> 批量导入，自动识别目录或曲名归类至<strong>英雄联盟主题曲池</strong>与<strong>BP 专用曲池</strong>。支持追加、重复曲目过滤、自动轮播与手动切歌；纯本地引用，清空或替换时释放旧链接。</small></p>
+            <p><small>ZIP 限制：压缩包 ≤ 512 MiB、单文件 ≤ 64 MiB、累计解压 ≤ 256 MiB、最多 100 首音频；仅支持标准 ZIP。文件夹批量导入不受这些 ZIP 解压上限影响。</small></p>
+            <label class="mc-audio-append-option"><input type="checkbox" data-audio-append checked> 追加到现有曲库（取消勾选则替换整个批量曲库；按分类、文件名和大小自动跳过重复）</label>
             <div class="mc-hub-actions">
-              <label class="mc-tool-btn is-pick-ready" style="cursor:pointer;">📦 一键导入音乐压缩包 (.zip)<input type="file" accept=".zip,application/zip,application/x-zip-compressed" data-audio-zip-input style="display:none;"></label>
+              <label class="mc-tool-btn is-pick-ready" style="cursor:pointer;">📁 导入音乐文件夹<input type="file" webkitdirectory multiple data-audio-folder-input style="display:none;"></label>
+              <label class="mc-tool-btn" style="cursor:pointer;">🎶 多选音频文件<input type="file" accept="audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac,.opus" multiple data-audio-files-input style="display:none;"></label>
+              <label class="mc-tool-btn" style="cursor:pointer;">📦 一键导入音乐压缩包 (.zip)<input type="file" accept=".zip,application/zip,application/x-zip-compressed" data-audio-zip-input style="display:none;"></label>
               <button type="button" class="mc-tool-btn" data-audio-zip-clear ${importedPools.totalCount || this.audioImportTask ? '' : 'disabled'}>${this.audioImportTask ? '取消导入并清空曲库' : '🗑️ 清空导入曲库'}</button>
               <button type="button" class="mc-tool-btn" data-audio-next-track>⏭ 切歌（下一首）</button>
               <button type="button" class="mc-tool-btn" data-audio-stop-all ${playback.bp.track || playback.anthem.track ? '' : 'disabled'}>⏹ 停止播放</button>
@@ -305,7 +316,7 @@ export class SettingsTab {
             </div>
             ${importedPools.totalCount ? `
               <div class="mc-zip-summary-banner" data-audio-zip-summary>
-                ✅ <strong>已导入 ${importedPools.themeCount} 首英雄联盟主题曲 + ${importedPools.bpCount} 首 BP 专用曲</strong>（共 ${importedPools.totalCount} 首 · 来源：${esc(importedPools.archiveName)}）
+                ✅ <strong>已导入 ${importedPools.themeCount} 首英雄联盟主题曲 + ${importedPools.bpCount} 首 BP 专用曲</strong>（共 ${importedPools.totalCount} 首 · ${formatAudioBytes(importedPools.totalBytes)} · 来源：${esc(importedPools.archiveName)}）
               </div>
               <div class="mc-zip-pool-columns">
                 <div class="mc-zip-pool-col">
@@ -329,7 +340,7 @@ export class SettingsTab {
                   }).join('') : '<small>暂无 BP 专用曲</small>'}</div>
                 </div>
               </div>
-            ` : `<p data-audio-zip-summary><small>尚未导入压缩包；未导入时默认使用下方内置合成器或单曲绑定音频。</small></p>`}
+            ` : `<p data-audio-zip-summary><small>尚未导入批量音乐；未导入时默认使用下方内置合成器或单曲绑定音频。</small></p>`}
           </div>
           <div class="mc-hub-card">
             <h3>🎧 BP 背景音乐曲池（10 首 BP 专用曲 · 单场系列赛每局不重复）</h3>
@@ -468,21 +479,22 @@ export class SettingsTab {
       clearAudioZip.disabled = !this.audioImportTask && !getImportedAudioPools().totalCount;
       clearAudioZip.textContent = this.audioImportTask ? '取消导入并清空曲库' : '🗑️ 清空导入曲库';
     };
-    root.querySelector('[data-audio-zip-input]')?.addEventListener('change', async (e) => {
-      const input = e.target;
-      const file = input?.files?.[0];
-      if (!file) return;
-      input.value = '';
+    const beginAudioImport = async (startMessage, failPrefix, load) => {
       const task = this.audioImportTask = Symbol();
       updateImportControls();
-      notify?.(`正在解压并验证音乐压缩包：${file.name}…`);
+      notify?.(startMessage);
       let aborted = false;
       try {
-        const res = await importAudioZipArchive(file, { archiveName: file.name });
-        if (this.audioImportTask === task) notify?.(`已导入 ${res.themeCount} 首英雄联盟主题曲 + ${res.bpCount} 首 BP 专用曲（共 ${res.totalCount} 首）。`);
+        const res = await load();
+        if (this.audioImportTask === task) {
+          const skippedText = res.skippedCount ? `，跳过 ${res.skippedCount} 个不支持或非音频文件` : '';
+          const duplicateText = res.duplicateCount ? `，跳过 ${res.duplicateCount} 首重复曲目` : '';
+          const noChange = res.addedCount === 0 ? '（曲库未改动）' : '';
+          notify?.(`已导入：新增 ${res.addedCount} 首${duplicateText}${skippedText}。当前共 ${res.themeCount} 首主题曲 + ${res.bpCount} 首 BP 音乐${noChange}。`);
+        }
       } catch (err) {
         aborted = err?.name === 'AbortError';
-        if (!aborted && this.audioImportTask === task) notify?.(`导入压缩包失败：${err?.message || '未知错误'}。原曲库未改动。`);
+        if (!aborted && this.audioImportTask === task) notify?.(`${failPrefix}失败：${err?.message || '未知错误'}。原曲库未改动。`);
       } finally {
         if (this.audioImportTask === task) {
           this.audioImportTask = null;
@@ -490,6 +502,41 @@ export class SettingsTab {
           if (!aborted) refresh?.();
         }
       }
+    };
+    const audioAppendChecked = () => root.querySelector('[data-audio-append]')?.checked !== false;
+    root.querySelector('[data-audio-folder-input]')?.addEventListener('change', async (e) => {
+      const input = e.target;
+      const files = Array.from(input?.files || []);
+      if (!files.length) return;
+      input.value = '';
+      await beginAudioImport(
+        `正在读取所选音乐文件夹（${files.length} 个文件，不上传、不解压）…`,
+        '导入音乐文件夹',
+        () => importAudioFiles(files, { append: audioAppendChecked() }),
+      );
+    });
+    root.querySelector('[data-audio-files-input]')?.addEventListener('change', async (e) => {
+      const input = e.target;
+      const files = Array.from(input?.files || []);
+      if (!files.length) return;
+      input.value = '';
+      await beginAudioImport(
+        `正在读取所选音频文件（${files.length} 个）…`,
+        '导入音频文件',
+        () => importAudioFiles(files, { append: audioAppendChecked() }),
+      );
+    });
+    root.querySelector('[data-audio-zip-input]')?.addEventListener('change', async (e) => {
+      const input = e.target;
+      const file = input?.files?.[0];
+      if (!file) return;
+      input.value = '';
+      const append = audioAppendChecked();
+      await beginAudioImport(
+        `正在解压并验证音乐压缩包：${file.name}…`,
+        '导入压缩包',
+        () => importAudioZipArchive(file, { archiveName: file.name, append }),
+      );
     });
     clearAudioZip?.addEventListener('click', () => {
       this.audioImportTask = null;

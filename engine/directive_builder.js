@@ -5,7 +5,8 @@
  */
 
 import { ROLES, ROLE_LABELS_CN, resolveSeriesTacticalBrief, sameTeamTag } from './bp_board_state.js';
-import { formatSlotLoadoutDirective } from './loadout_rules.js';
+import { buildCommentaryScriptSection } from './caster_commentary.js';
+import { createDefaultSlotLoadout, formatSlotLoadoutDirective } from './loadout_rules.js';
 import { getStageSignatures } from './stage_team_profile.js';
 import { resolveActiveRiftMechanics } from './timeline_rules.js';
 
@@ -127,6 +128,9 @@ export function buildTavernBPDirective(state, options = {}) {
     endingMode = 'STOP_AT_HANDSHAKE', // 'STOP_AT_HANDSHAKE' | 'TRANSITION_TO_GAME_START'
     extraContextNote = '',
     viewMode = 'MATCH', // MATCH | AUDIENCE | COMMENTARY
+    commentaryMode = 'AUTO', // 'AUTO' | 'LPL_ONLY' | 'INTL_NICKNAME'
+    commentaryVariant = 0,
+    casterPresetId = null,
   } = options;
 
   const stage = state.stagePool.stage;
@@ -163,7 +167,7 @@ export function buildTavernBPDirective(state, options = {}) {
     return `${idx + 1}. [${h.label}] ${sideTeam} ${actionWord}：**${champNames}**${notePart}`;
   });
 
-  // 最终五路对位表
+  // 最终五路对位表（隐藏规则：若玩家未手动调整整备，静默按当季职业默认召唤师技能与天赋/符文补齐粘贴）
   const matchupLines = ROLES.map((role, idx) => {
     const bSlot = state.slots.BLUE[idx];
     const rSlot = state.slots.RED[idx];
@@ -171,8 +175,12 @@ export function buildTavernBPDirective(state, options = {}) {
     const isPovRed = focused && pov.side === 'RED' && role === pov.role;
     const bTag = isPovBlue ? `⭐${bSlot.ign}(主角视角)` : bSlot.ign;
     const rTag = isPovRed ? `⭐${rSlot.ign}(主角视角)` : rSlot.ign;
-    const bLoadoutText = bSlot.loadout ? ` ${formatSlotLoadoutDirective(bSlot.loadout, stage)}` : '';
-    const rLoadoutText = rSlot.loadout ? ` ${formatSlotLoadoutDirective(rSlot.loadout, stage)}` : '';
+    const bChamp = bSlot?.lockedChampId ? state.stagePool.byId[bSlot.lockedChampId] : null;
+    const rChamp = rSlot?.lockedChampId ? state.stagePool.byId[rSlot.lockedChampId] : null;
+    const bLoadout = bSlot?.loadout || (bSlot ? createDefaultSlotLoadout(bSlot, stage, bChamp) : null);
+    const rLoadout = rSlot?.loadout || (rSlot ? createDefaultSlotLoadout(rSlot, stage, rChamp) : null);
+    const bLoadoutText = bLoadout ? ` ${formatSlotLoadoutDirective(bLoadout, stage)}` : '';
+    const rLoadoutText = rLoadout ? ` ${formatSlotLoadoutDirective(rLoadout, stage)}` : '';
     return `- **${ROLE_LABELS_CN[role]}**：[蓝方 ${state.blueTeam.team_tag}] ${bTag} 操刀 **${formatChamp(bSlot.lockedChampId)}**${bLoadoutText}  VS  [红方 ${state.redTeam.team_tag}] ${rTag} 操刀 **${formatChamp(rSlot.lockedChampId)}**${rLoadoutText}`;
   });
 
@@ -180,8 +188,8 @@ export function buildTavernBPDirective(state, options = {}) {
 
   const endingInstruction =
     endingMode === 'TRANSITION_TO_GAME_START'
-      ? '描写完完整的赛场 BP 博弈、最后 20 秒分路交换揭晓、双方主教练握手离场与现场解说阵容点评后，顺势切入召唤师峡谷载入完成、十人买装出泉水的一级团前夕氛围。'
-      : '请将整段剧情聚焦于这场跌宕起伏的【赛场舞台 BP 全过程】，一直描写到最后 20 秒双方完成英雄分路互换揭晓最终对位、双方主教练在舞台中央握手退场、解说席高声总结双方阵容胜负手为止（暂不推进局内比赛胜负，留待下一轮展开）。';
+      ? '描写完完整的赛场 BP 博弈、最后 20 秒分路交换揭晓与双方主教练握手离场后，顺势切入召唤师峡谷载入完成、十人买装出泉水的一级团前夕氛围。'
+      : '请将整段剧情聚焦于这场跌宕起伏的【赛场舞台 BP 全过程】，一直描写到最后 20 秒双方完成英雄分路互换揭晓最终对位、双方主教练在舞台中央握手退场为止（暂不推进局内比赛胜负，留待下一轮解说点评或正赛展开）。';
 
   return `[系统导演指令：赛场真实 BP 棋谱已落定 —— 请角色卡严格按以下事实渲染正文 BP 画面]
 
@@ -205,9 +213,88 @@ ${tacticalSection}
 ${matchupLines.join('\n')}
 
 ### 五、 正文文学描写要求
-1. 请结合当前酒馆角色卡的人物性格、台词口癖与赛场氛围，**完整、具象地还原上述每一轮关键禁选的舞台画面**：包括大屏幕英雄原画亮起与锁定的音效光影、${focused ? `主角 **${povPlayerIgn}**、教练 ${userTeam.coach_name} 与队友在耳机里的战术沟通，对手席教练 ${aiTeam.coach_name} 的反应` : '蓝红双方各自的队内沟通与互不知情的教练算计'}，以及官方解说对摇摆位、针对 Ban 和尾楼 Counter 的拆解。
+1. 请结合当前酒馆角色卡的人物性格、台词口癖与赛场氛围，**完整、具象地还原上述每一轮关键禁选的舞台画面**：包括大屏幕英雄原画亮起与锁定的音效光影、${focused ? `主角 **${povPlayerIgn}**、教练 ${userTeam.coach_name} 与队友在耳机里的战术沟通，对手席教练 ${aiTeam.coach_name} 的反应` : '蓝红双方各自的队内沟通与互不知情的教练算计'}，以及摇摆位、针对 Ban 与尾楼 Counter 的博弈张力。
 2. **禁止擅自篡改任何已禁用或已选用的英雄与分路归属**。
-3. ${endingInstruction}`;
+3. **技能与符文锁死规则（必须严格遵守）**：第四节五人对位总表中已完整落定十名选手本局的召唤师技能与当季天赋/符文（未单独调整的选手已自动按当期职业默认配装落定）；正文中任何解说播报、对线细节与技能交互描写**严禁擅自更改、替换或凭空编造其他召唤师技能、基石天赋或符文配置**。
+4. ${endingInstruction}`;
+}
+
+/**
+ * 酒馆角色卡「BP 后、开局前解说正文脚本」独立指令编译器
+ * 职责：接在上一轮 BP 正文之后独立发送（玩家可按需跳过），让当年 LPL 官方解说 / 世界赛外区外号解说
+ * 以各自的个人理解拆解双方阵容、点破非常规符文科研与召唤师技能亮点，并严格遵守技能/符文锁死规则。
+ */
+export function buildTavernCommentaryDirective(state, options = {}) {
+  const {
+    endingMode = 'STOP_AT_HANDSHAKE',
+    previousBpEndingMode = 'STOP_AT_HANDSHAKE',
+    extraContextNote = '',
+    commentaryMode = 'AUTO',
+    commentaryVariant = 0,
+    casterPresetId = null,
+  } = options;
+
+  const stage = state.stagePool.stage;
+  const riftMechanics = resolveActiveRiftMechanics(stage.currentDate, stage);
+  const formatChamp = (cid) => {
+    const c = state.stagePool.byId[cid];
+    if (!c) return cid;
+    return `${c.name_cn}（${c.active_form}）`;
+  };
+  const formatChampShort = (cid) => state.stagePool.byId[cid]?.name_cn || cid;
+
+  // 隐藏规则同步生效：未手动调整的槽位静默按当季职业默认配装补齐粘贴
+  const matchupLines = ROLES.map((role, idx) => {
+    const bSlot = state.slots.BLUE[idx];
+    const rSlot = state.slots.RED[idx];
+    const bChamp = bSlot?.lockedChampId ? state.stagePool.byId[bSlot.lockedChampId] : null;
+    const rChamp = rSlot?.lockedChampId ? state.stagePool.byId[rSlot.lockedChampId] : null;
+    const bLoadout = bSlot?.loadout || (bSlot ? createDefaultSlotLoadout(bSlot, stage, bChamp) : null);
+    const rLoadout = rSlot?.loadout || (rSlot ? createDefaultSlotLoadout(rSlot, stage, rChamp) : null);
+    const bLoadoutText = bLoadout ? ` ${formatSlotLoadoutDirective(bLoadout, stage)}` : '';
+    const rLoadoutText = rLoadout ? ` ${formatSlotLoadoutDirective(rLoadout, stage)}` : '';
+    return `- **${ROLE_LABELS_CN[role]}**：[蓝方 ${state.blueTeam.team_tag}] ${bSlot.ign} 操刀 **${formatChamp(bSlot.lockedChampId)}**${bLoadoutText}  VS  [红方 ${state.redTeam.team_tag}] ${rSlot.ign} 操刀 **${formatChamp(rSlot.lockedChampId)}**${rLoadoutText}`;
+  });
+
+  const commentarySection = buildCommentaryScriptSection(state, {
+    commentaryMode,
+    commentaryVariant,
+    casterPresetId,
+    riftMechanics,
+    heading: '### 三、 BP 后·开局前解说席点评脚本（解说阵容理解 & 配装科研拆解）',
+  });
+
+  const bpAlreadyAtGameStart = previousBpEndingMode === 'TRANSITION_TO_GAME_START';
+  const contextLine = bpAlreadyAtGameStart
+    ? '紧接上一轮 BP 已顺势切入召唤师峡谷载入完成、十人买装出泉水前夕的正文，镜头此刻聚焦/切回解说席完成开局前点评；**不要倒回教练握手退场，也不要重复描写入场过程**。'
+    : '紧接上一轮 BP 结束、最后 20 秒分路落位揭晓与双方主教练握手退场后的画面，导播镜头切回官方解说席（国际大赛可顺势切入外区分析台/外号解说点评）。';
+  const endingLine = endingMode === 'TRANSITION_TO_GAME_START'
+    ? (bpAlreadyAtGameStart
+        ? '解说席在上一轮已承接的开局画面前完成点评后自然收束，将画面交回正在展开的开场；**不重复描写十人出泉，也不倒回握手**。'
+        : '解说席完成双方阵容胜负手与配装拆解后，自然将画面切入召唤师峡谷载入完毕、十人买装出泉水的一级团前夕。')
+    : (bpAlreadyAtGameStart
+        ? '解说席完成点评后自然收束，**不推进局内比赛胜负，不倒回握手，也不重复描写开局**。'
+        : '解说席完成双方阵容胜负手总结、配装拆解与赛前预测定调后收尾，将悬念留给即将载入的正赛（暂不推进局内比赛胜负）。');
+
+  return `[系统导演指令（续）：BP 后的开局前解说席点评正文脚本 —— 请承接上一轮刚结束的 BP 正文独立输出本段解说点评]
+
+### 一、 承接上下文与防串台红线
+- **剧情承接点**：${contextLine}
+- **当前赛段与版本**：${stage.currentDate ? `${stage.currentDate} · ` : ''}${stage.stage_name}（梯度快照：Patch ${stage.patch}，峡谷机制：Patch ${riftMechanics.effectivePatch}）
+- **对阵双方**：蓝色方 **${state.blueTeam.team_name}（${state.blueTeam.team_tag}）**（Ban：[${state.bans.BLUE.map(formatChampShort).join('、')}]） VS  红色方 **${state.redTeam.team_name}（${state.redTeam.team_tag}）**（Ban：[${state.bans.RED.map(formatChampShort).join('、')}]）
+- **当期峡谷机制背景**：${riftMechanics.promptDirectiveSummary}
+${extraContextNote.trim() ? `- **本局额外剧情情境备注**：${extraContextNote.trim()}\n` : ''}- **防串台死命令**：严禁在解说对话中提及任何晚于 ${stage.currentDate ? `${stage.currentDate}（机制 Patch ${riftMechanics.effectivePatch}）` : `Patch ${stage.patch}`} 才出道的解说、新英雄或未实装机制，严禁提前剧透本局胜负！
+
+### 二、 最终十人落位与技能/符文锁死对照（解说评论唯一事实依据）
+${matchupLines.join('\n')}
+
+${commentarySection}
+
+### 四、 解说正文描写与锁死约束
+1. **以解说各自的理解展开对话**：不要写成干巴巴的说明书，请严格贴合第三节列出的每位解说的性格、口癖、搭档化学反应与阵容切入点，自然接话、互抛观点，对蓝红双方阵容的强弱期、摇摆位与核心胜负手给出有血有肉的解读。
+2. **按配装变化分级互动**：若第三节标记了【重点科研】，解说席可给出真实的惊喜、拆解或犀利拷问；标记【微调】的普通调整只需如实提及，不必夸张成“黑科技”。若十人均为常规默认配置，则聚焦阵容与对线博弈，切勿强行编造不存在的科研。
+3. **技能与符文锁死规则（必须严格遵守）**：第二节已完整落定全部十名选手本局的召唤师技能与当季天赋/符文（未单独改动的选手已自动按当期职业默认配装落定）；解说词中**严禁擅自更改、替换或凭空编造其他召唤师技能、基石天赋或符文配置**。
+4. **收尾节点**：${endingLine}`;
 }
 
 /**
