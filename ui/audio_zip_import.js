@@ -123,20 +123,78 @@ function audioEntry({ path, fileName, mimeType }, blob, size) {
   return { path, fileName, ...parseTrackMetadata(fileName), mimeType, category: classifyAudioEntry(path), blob, size };
 }
 
+export const DEFAULT_AUDIO_IMPORT_BATCH_SIZE = 8;
+
+const defaultYieldToMain = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function normalizeBatchSize(batchSize) {
+  return Number.isSafeInteger(batchSize) && batchSize > 0 ? batchSize : DEFAULT_AUDIO_IMPORT_BATCH_SIZE;
+}
+
+export function inspectAudioFile(file) {
+  const info = describeAudioPath(file?.webkitRelativePath || file?.name);
+  if (!info.mimeType || !Number.isSafeInteger(file?.size) || file.size <= 0) {
+    return { entry: null, fileName: info.fileName || String(file?.name || ''), ignored: true };
+  }
+  return { entry: audioEntry(info, file, file.size), fileName: info.fileName, ignored: false };
+}
+
 // Snapshot live FileLists before the input is reset. Only inspect metadata: the
 // original File is the playback source, even for files larger than ZIP limits.
-export async function parseAudioFiles(files, { signal } = {}) {
+export async function parseAudioFiles(files, {
+  signal,
+  batchSize = DEFAULT_AUDIO_IMPORT_BATCH_SIZE,
+  onProgress,
+  yieldFn,
+} = {}) {
   const selected = Array.from(files ?? []);
+  const total = selected.length;
+  const chunkSize = normalizeBatchSize(batchSize);
+  const yieldToMain = typeof yieldFn === 'function' ? yieldFn : defaultYieldToMain;
   const entries = [];
-  for (let i = 0; i < selected.length; i++) {
-    if (i && i % 256 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+  let ignored = 0;
+  let processed = 0;
+
+  for (let start = 0; start < total; start += chunkSize) {
     throwIfAborted(signal);
-    const file = selected[i];
-    const info = describeAudioPath(file?.webkitRelativePath || file?.name);
-    if (!info.mimeType || !Number.isSafeInteger(file.size) || file.size <= 0) continue;
-    entries.push(audioEntry(info, file, file.size));
+    const end = Math.min(start + chunkSize, total);
+    let currentName = '';
+    for (let i = start; i < end; i += 1) {
+      throwIfAborted(signal);
+      const inspected = inspectAudioFile(selected[i]);
+      currentName = inspected.fileName;
+      processed += 1;
+      if (!inspected.entry) {
+        ignored += 1;
+        continue;
+      }
+      entries.push(inspected.entry);
+    }
+    throwIfAborted(signal);
+    const percent = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 100;
+    onProgress?.({
+      phase: end >= total ? 'done' : 'scan',
+      processed,
+      total,
+      imported: entries.length,
+      skipped: 0,
+      ignored,
+      percent,
+      currentName,
+    });
+    throwIfAborted(signal);
+    if (end < total) {
+      await yieldToMain();
+      throwIfAborted(signal);
+    }
   }
-  return { entries, skippedCount: selected.length - entries.length, skippedEncrypted: [], skippedUnsupported: [] };
+  return {
+    entries,
+    skippedCount: ignored,
+    ignoredCount: ignored,
+    skippedEncrypted: [],
+    skippedUnsupported: [],
+  };
 }
 
 // A browser File stays on disk. Limits bound work and retained decoded Blob data.
@@ -415,6 +473,9 @@ async function validatePayload(source, record, signal) {
 
 export async function parseAudioZipArchive(input, options = {}) {
   const signal = options?.signal;
+  const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
+  const chunkSize = normalizeBatchSize(options?.batchSize);
+  const yieldToMain = typeof options?.yieldFn === 'function' ? options.yieldFn : defaultYieldToMain;
   const limits = {
     maxArchiveBytes: lowerLimit(options?.maxArchiveBytes, MAX_ZIP_ARCHIVE_BYTES),
     maxCompressedBytes: lowerLimit(options?.maxCompressedBytes, MAX_ENTRY_COMPRESSED_BYTES),
@@ -429,28 +490,80 @@ export async function parseAudioZipArchive(input, options = {}) {
   if (source.size > limits.maxArchiveBytes) throw new Error(`ZIP 压缩包体积超出安全上限（${limits.maxArchiveBytes} 字节）。`);
   const directory = await readDirectory(source, limits);
   const records = parseDirectory(directory, limits);
+  const totalNonDir = records.filter((record) => !record.isDirectory).length;
+  onProgress?.({
+    phase: 'unpack',
+    processed: 0,
+    total: totalNonDir,
+    imported: 0,
+    skipped: 0,
+    ignored: 0,
+    percent: 5,
+    currentName: '',
+  });
+  throwIfAborted(signal);
   await validateLocalRecords(source, records, directory.start);
 
   const entries = [];
   const skippedEncrypted = [];
   const skippedUnsupported = [];
+  let processedNonDir = 0;
+  let batchCounter = 0;
+  let ignored = 0;
+
   for (const record of records) {
-    const { fileName, mimeType, size, encrypted, supported } = record;
+    throwIfAborted(signal);
+    const { fileName, mimeType, size, encrypted, supported, isDirectory } = record;
     if (encrypted || !supported) {
       // Unsupported payloads are never imported; their record boundaries are still validated.
       if (mimeType) (encrypted ? skippedEncrypted : skippedUnsupported).push(fileName);
-      continue;
+      if (!isDirectory) {
+        processedNonDir += 1;
+        batchCounter += 1;
+        ignored += 1;
+      }
+    } else {
+      const blob = await validatePayload(source, record, signal);
+      if (blob) {
+        entries.push(audioEntry(record, blob, size));
+      } else if (!isDirectory) {
+        ignored += 1;
+      }
+      if (!isDirectory) {
+        processedNonDir += 1;
+        batchCounter += 1;
+      }
     }
-    const blob = await validatePayload(source, record, signal);
-    if (blob) entries.push(audioEntry(record, blob, size));
+
+    if (!isDirectory && (batchCounter >= chunkSize || processedNonDir === totalNonDir)) {
+      batchCounter = 0;
+      const percent = totalNonDir > 0 ? Math.min(70, 5 + Math.round((processedNonDir / totalNonDir) * 65)) : 70;
+      onProgress?.({
+        phase: 'unpack',
+        processed: processedNonDir,
+        total: totalNonDir,
+        imported: entries.length,
+        skipped: 0,
+        ignored,
+        percent,
+        currentName: fileName || '',
+      });
+      throwIfAborted(signal);
+      if (processedNonDir < totalNonDir) {
+        await yieldToMain();
+        throwIfAborted(signal);
+      }
+    }
   }
   throwIfAborted(signal);
+  const skippedCount = totalNonDir - entries.length;
   return {
     entries,
     themeEntries: entries.filter((entry) => entry.category === 'theme'),
     bpEntries: entries.filter((entry) => entry.category === 'bp'),
     skippedEncrypted,
     skippedUnsupported,
-    skippedCount: records.filter(record => !record.isDirectory).length - entries.length,
+    skippedCount,
+    ignoredCount: skippedCount,
   };
 }

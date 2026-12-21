@@ -44,7 +44,17 @@ import {
 import { requestSessionDecision } from '../engine/session_opponent.js';
 
 import { getStageSignatures, getStageWorldbook } from '../engine/stage_team_profile.js';
-import { bindCommittedSearch, copyText, escapeCssUrl, escapeHtml, withoutApiKeys } from './client_util.js';
+import {
+  bindCommittedSearch,
+  captureDialogTrigger,
+  copyText,
+  escapeCssUrl,
+  escapeHtml,
+  focusDialogInitial,
+  restoreDialogFocus,
+  trapDialogTabKey,
+  withoutApiKeys,
+} from './client_util.js';
 import { renderTeamLogo } from './team_logo.js';
 import { prepIcon } from './prep_icons.js';
 import { bindKeystonePreview, prepSummary, renderPrepRunes } from './prep_runes.js';
@@ -100,6 +110,9 @@ export class LoLClientBPApp {
     this.prepSlotIdx = 0;
     this.prepSpellKey = 'D';
     this.activeModal = null; // null | 'SETUP' | 'SCOUTING' | 'EXPORT'
+    this._lastDialogTrigger = null;
+    this._pendingFocusRestore = null;
+    this._renderedModalName = null;
     this.setupDraft = null;
     this.aiBusy = false;
     this.aiError = '';
@@ -444,6 +457,7 @@ export class LoLClientBPApp {
     this.exportDirectiveDraft = null;
     this.exportCommentaryDraft = null;
     completeBPBoard(this.board);
+    if (!this.activeModal) this._lastDialogTrigger = captureDialogTrigger('#mc-open-export-btn');
     this.activeModal = 'EXPORT';
     this.onTacticalContextChange?.();
     this.render();
@@ -1255,6 +1269,21 @@ export class LoLClientBPApp {
     `;
 
     this.bindEvents();
+    if (this.activeModal) {
+      const dialog = this.overlayEl?.querySelector?.('.mc-submodal [role="dialog"]')
+        || this.overlayEl?.querySelector?.('.mc-submodal-card');
+      if (this._renderedModalName !== this.activeModal) {
+        this._renderedModalName = this.activeModal;
+        focusDialogInitial(dialog);
+      }
+    } else {
+      this._renderedModalName = null;
+      if (this._pendingFocusRestore) {
+        const trigger = this._pendingFocusRestore;
+        this._pendingFocusRestore = null;
+        restoreDialogFocus(trigger, this.overlayEl);
+      }
+    }
     if (oldPrep) {
       const prep = this.overlayEl.querySelector('[data-prep-workbench]');
       if (prep) {
@@ -1268,7 +1297,24 @@ export class LoLClientBPApp {
     }
   }
 
-  openSetup() {
+  openSubmodal(modalName, fallbackTriggerSelector = '') {
+    if (!this.activeModal) this._lastDialogTrigger = captureDialogTrigger(fallbackTriggerSelector);
+    this.activeModal = modalName;
+    this.render();
+  }
+
+  closeSubmodal({ runOpponent = false } = {}) {
+    this.abortModelRequest();
+    this.setupDraft = null;
+    this.activeModal = null;
+    this._pendingFocusRestore = this._lastDialogTrigger;
+    this._lastDialogTrigger = null;
+    this.render();
+    if (runOpponent) this.maybeRunOpponentTurn();
+  }
+
+  openSetup(fallbackTriggerSelector = '#mc-tool-setup') {
+    if (!this.activeModal) this._lastDialogTrigger = captureDialogTrigger(fallbackTriggerSelector);
     this.setupDraft = deepClone(this.config);
     this.activeModal = 'SETUP';
     this.render();
@@ -1303,9 +1349,9 @@ export class LoLClientBPApp {
     if (this.activeModal === 'SCOUTING') {
       return `
         <div class="mc-submodal">
-          <div class="mc-submodal-card">
+          <div class="mc-submodal-card" role="dialog" aria-modal="true" aria-labelledby="mc-modal-scouting-title">
             <div class="mc-submodal-head">
-              <span>📖 赛前球探情报册（世界书格式词条 · 线上 AI 对手同步读取）</span>
+              <span id="mc-modal-scouting-title">📖 赛前球探情报册（世界书格式词条 · 线上 AI 对手同步读取）</span>
               <button class="mc-tool-btn" data-close-modal="1">✕ 关闭</button>
             </div>
             <div class="mc-submodal-body">
@@ -1426,9 +1472,9 @@ export class LoLClientBPApp {
 
       return `
         <div class="mc-submodal">
-          <div class="mc-submodal-card">
+          <div class="mc-submodal-card" role="dialog" aria-modal="true" aria-labelledby="mc-modal-export-title">
             <div class="mc-submodal-head">
-              <span>${isCommentaryStep ? '🎙️ 第二步：BP 后·开局前解说席点评正文脚本（接在 BP 正文后 · 可跳过）' : '📜 第一步：生成酒馆角色卡「赛场 BP 画面正文描写指令」'}</span>
+              <span id="mc-modal-export-title">${isCommentaryStep ? '🎙️ 第二步：BP 后·开局前解说席点评正文脚本（接在 BP 正文后 · 可跳过）' : '📜 第一步：生成酒馆角色卡「赛场 BP 画面正文描写指令」'}</span>
               <button class="mc-tool-btn" data-close-modal="1">✕ 返回棋盘</button>
             </div>
             <div class="mc-submodal-body">
@@ -1457,16 +1503,10 @@ export class LoLClientBPApp {
 
     root.querySelector('#mc-tool-close')?.addEventListener('click', () => this.close());
     root.querySelector('#mc-tool-restart')?.addEventListener('click', () => this.initNewGame(true));
-    root.querySelector('#mc-tool-setup')?.addEventListener('click', () => this.openSetup());
-    root.querySelector('#mc-btn-open-setup')?.addEventListener('click', () => this.openSetup());
-    root.querySelector('#mc-tool-scout')?.addEventListener('click', () => {
-      this.activeModal = 'SCOUTING';
-      this.render();
-    });
-    root.querySelector('#mc-tool-export')?.addEventListener('click', () => {
-      this.activeModal = 'EXPORT';
-      this.render();
-    });
+    root.querySelector('#mc-tool-setup')?.addEventListener('click', () => this.openSetup('#mc-tool-setup'));
+    root.querySelector('#mc-btn-open-setup')?.addEventListener('click', () => this.openSetup('#mc-btn-open-setup'));
+    root.querySelector('#mc-tool-scout')?.addEventListener('click', () => this.openSubmodal('SCOUTING', '#mc-tool-scout'));
+    root.querySelector('#mc-tool-export')?.addEventListener('click', () => this.openSubmodal('EXPORT', '#mc-tool-export'));
 
     // AI 异常恢复按钮
     root.querySelector('#mc-retry-ai')?.addEventListener('click', () => {
@@ -1474,7 +1514,7 @@ export class LoLClientBPApp {
       else this.maybeRunOpponentTurn();
     });
     root.querySelector('#mc-fallback-ai')?.addEventListener('click', () => this.executeEmergencyFallbackTurn());
-    root.querySelector('#mc-err-open-api')?.addEventListener('click', () => this.openSetup());
+    root.querySelector('#mc-err-open-api')?.addEventListener('click', () => this.openSetup('#mc-err-open-api'));
 
     // 筛选与搜索
     root.querySelectorAll('[data-role]').forEach((btn) => {
@@ -1520,10 +1560,7 @@ export class LoLClientBPApp {
       btn.addEventListener('click', () => this.handleSwapClick(Number(btn.dataset.swapIdx), btn.dataset.swapSide));
     });
     root.querySelector('#mc-finish-swap-btn')?.addEventListener('click', () => this.handleFinishAndOpenExport());
-    root.querySelector('#mc-open-export-btn')?.addEventListener('click', () => {
-      this.activeModal = 'EXPORT';
-      this.render();
-    });
+    root.querySelector('#mc-open-export-btn')?.addEventListener('click', () => this.openSubmodal('EXPORT', '#mc-open-export-btn'));
 
     // 赛前整备台事件绑定（全量可选链防御 DOM 桩）
     bindKeystonePreview(root);
@@ -1567,16 +1604,23 @@ export class LoLClientBPApp {
       btn.addEventListener('click', () => this.handlePrepResetSlot(Number(btn.dataset.prepResetSlot)));
     });
 
-    // 二级弹窗通用关闭
+    // 二级弹窗通用关闭与键盘焦点陷阱
     root.querySelectorAll('[data-close-modal]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.abortModelRequest();
-        this.setupDraft = null;
-        this.activeModal = null;
-        this.render();
-        this.maybeRunOpponentTurn();
-      });
+      btn.addEventListener('click', () => this.closeSubmodal({ runOpponent: true }));
     });
+    const submodal = root.querySelector?.('.mc-submodal');
+    if (this.activeModal && submodal) {
+      const dialog = submodal.querySelector?.('[role="dialog"]') || submodal;
+      submodal.addEventListener?.('keydown', (event) => {
+        if (event.key === 'Escape' && !event.isComposing) {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          this.closeSubmodal({ runOpponent: true });
+          return;
+        }
+        trapDialogTabKey(event, dialog);
+      });
+    }
 
     root.querySelector('#mc-scout-to-edit')?.addEventListener('click', () => this.openSetup());
 
@@ -1607,8 +1651,7 @@ export class LoLClientBPApp {
     root.querySelector('#mc-export-skip-commentary')?.addEventListener('click', () => {
       this.exportCommentarySkipped = true;
       this.exportStep = 'BP';
-      this.activeModal = null;
-      this.render();
+      this.closeSubmodal();
     });
     root.querySelector('#mc-export-ending')?.addEventListener('change', (e) => {
       const previous = this.exportEndingMode;

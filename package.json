@@ -1,12 +1,19 @@
 {
   "name": "sillytavern-miccheck",
-  "version": "4.3.8",
+  "version": "4.3.9",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "test:single": "node --test --test-isolation=none tests/*.test.mjs",
+    "test:coverage": "node --test --experimental-test-coverage tests/*.test.mjs",
+    "test:smoke": "node scripts/smoke_browser.mjs",
+    "verify:live": "node scripts/verify_live_model.mjs",
+    "lint": "node scripts/lint.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
+    "ci": "npm test && npm run test:smoke",
     "preview": "node dev_server.mjs"
   }
 }

@@ -4,7 +4,7 @@ import { ROLE_LABELS_CN, commitTurnAction, createBPBoardState, getControllerForS
 import { DraftDirector } from '../engine/draft_director.js';
 import { listEligibleBenchSubs, requestAICoachPostLossDecision, requestAICoachSideChoice } from '../engine/ai_coach_client.js';
 import { applySeriesTeamSubstitution, buildPublicSeriesContext, chooseSideForGame, createSeriesState, recordGameResult, tossCoin, updateLastGameReview } from '../engine/series_manager.js';
-import { escapeHtml as esc } from './client_util.js';
+import { escapeHtml as esc, focusDialogInitial, trapDialogTabKey } from './client_util.js';
 import { getAudioPlaybackState, getCurrentBpBgmTrack, getImportedAudioPools, isGlobalSoundEnabled, pickUniqueBpBgmTrack, playBanSound, playHoverSound, playNextBpBgmTrack, playPickSound, setGlobalSoundEnabled, startBpBgm, stopBpBgm, subscribeAudioState } from './bp_sound.js';
 
 function bpTrackLabel({ track, status }) {
@@ -52,6 +52,7 @@ export class PureBPStage extends LoLClientBPApp {
     this.autoPausedByHide = false;
     this.initialSeriesSettings = null;
     this.initialSeriesOptions = null;
+    this._renderedSeriesModalPhase = null;
   }
 
   #mountGameBoard(stage, autoPlay = true) {
@@ -650,8 +651,8 @@ export class PureBPStage extends LoLClientBPApp {
 
     if (s.phase === 'COIN_TOSS') {
       return `<div class="mc-submodal mc-series-modal" data-series-modal>
-        <div class="mc-submodal-card mc-series-card">
-          <div class="mc-submodal-head"><span>🪙 赛前抛硬币决定优先选边权 · ${headerTitle}</span></div>
+        <div class="mc-submodal-card mc-series-card" role="dialog" aria-modal="true" aria-labelledby="mc-series-toss-title">
+          <div class="mc-submodal-head"><span id="mc-series-toss-title">🪙 赛前抛硬币决定优先选边权 · ${headerTitle}</span></div>
           <div class="mc-submodal-body">
             <p>本场赛制为 <strong>${esc(s.format)}</strong>（率先赢下 <strong>${s.winsRequired}</strong> 小局获胜）。第 1 局开赛前由抛硬币决定哪一方优先选择红蓝方，后续小局按官方规则由<strong>上一局败方选边</strong>。</p>
             <div class="mc-series-vs"><span><b>${tagA}</b> <small>${nameA}</small></span><em>VS</em><span><b>${tagB}</b> <small>${nameB}</small></span></div>
@@ -717,8 +718,8 @@ export class PureBPStage extends LoLClientBPApp {
           : '';
 
       return `<div class="mc-submodal mc-series-modal" data-series-modal>
-        <div class="mc-submodal-card mc-series-card">
-          <div class="mc-submodal-head"><span>🎯 第 ${s.currentGame} 局选边${s.sideSelectReason === 'LOSER_CHOICE' ? '与败局复盘变阵' : ''} · ${headerTitle}</span></div>
+        <div class="mc-submodal-card mc-series-card" role="dialog" aria-modal="true" aria-labelledby="mc-series-side-title">
+          <div class="mc-submodal-head"><span id="mc-series-side-title">🎯 第 ${s.currentGame} 局选边${s.sideSelectReason === 'LOSER_CHOICE' ? '与败局复盘变阵' : ''} · ${headerTitle}</span></div>
           <div class="mc-submodal-body">
             <p>${reasonText}</p>
             ${doOrDieHtml}
@@ -740,8 +741,8 @@ export class PureBPStage extends LoLClientBPApp {
     if (s.phase === 'SERIES_COMPLETE') {
       const historyList = s.games.map((g) => `<li>第 ${g.gameNumber} 局：🟦 ${esc(g.blueTag)} vs 🟥 ${esc(g.redTag)} → <strong>${esc(g.winnerTag)} 胜</strong></li>`).join('');
       return `<div class="mc-submodal mc-series-modal" data-series-modal>
-        <div class="mc-submodal-card mc-series-card">
-          <div class="mc-submodal-head"><span>🏆 系列赛已结算 · ${headerTitle}</span></div>
+        <div class="mc-submodal-card mc-series-card" role="dialog" aria-modal="true" aria-labelledby="mc-series-complete-title">
+          <div class="mc-submodal-head"><span id="mc-series-complete-title">🏆 系列赛已结算 · ${headerTitle}</span></div>
           <div class="mc-submodal-body">
             <h3>🏆 ${esc(s.winnerTag)} 以 ${esc(s.finalScore)} 赢得本场 ${esc(s.format)}！</h3>
             <ol class="mc-series-games">${historyList}</ol>
@@ -768,6 +769,8 @@ export class PureBPStage extends LoLClientBPApp {
     const focusedOption = panel && panel.contains?.(focused) ? focused.id : null;
     super.render();
     if (!this.overlayEl) return;
+    const isSidePending = Boolean(this.series && (this.series.phase === 'COIN_TOSS' || this.series.phase === 'SIDE_SELECT'));
+    this.overlayEl.querySelector?.('.mc-client-shell')?.classList?.toggle?.('is-side-pending', isSidePending);
     if (this.stageToolsOpen) {
       this.#positionStageTools();
       const replacement = this.overlayEl.querySelector('#mc-bp-options-panel');
@@ -784,6 +787,22 @@ export class PureBPStage extends LoLClientBPApp {
         if (nextModalBody) nextModalBody.scrollTop = savedModalScrollTop;
       }
       this.bindSeriesModalEvents();
+      const modalPhaseKey = `${this.series?.phase || ''}:${this.series?.currentGame || 0}`;
+      if (this._renderedSeriesModalPhase !== modalPhaseKey) {
+        this._renderedSeriesModalPhase = modalPhaseKey;
+        const seriesDialog = this.overlayEl.querySelector?.('[data-series-modal] [role="dialog"]')
+          || this.overlayEl.querySelector?.('[data-series-modal]');
+        const preferredSelector = this.series?.phase === 'COIN_TOSS'
+          ? '#mc-series-toss-btn'
+          : this.series?.phase === 'SIDE_SELECT'
+            ? '#mc-series-pick-blue'
+            : this.series?.phase === 'SERIES_COMPLETE'
+              ? '#mc-series-return-hub'
+              : '';
+        focusDialogInitial(seriesDialog, preferredSelector);
+      }
+    } else {
+      this._renderedSeriesModalPhase = null;
     }
   }
 
@@ -817,6 +836,12 @@ export class PureBPStage extends LoLClientBPApp {
   bindSeriesModalEvents() {
     const root = this.overlayEl;
     if (!root) return;
+    const seriesModal = root.querySelector?.('[data-series-modal]');
+    const seriesDialog = seriesModal?.querySelector?.('[role="dialog"]') || seriesModal;
+    seriesModal?.addEventListener?.('keydown', (event) => {
+      // COIN_TOSS / SIDE_SELECT 为强制决策弹窗，禁止 Escape 关闭以防状态机卡死，仅做 Tab 焦点陷阱。
+      trapDialogTabKey(event, seriesDialog);
+    });
     root.querySelector('#mc-series-toss-btn')?.addEventListener('click', () => this.runSeriesCoinToss());
     root.querySelector('#mc-series-pick-blue')?.addEventListener('click', () => this.confirmSeriesSide('BLUE'));
     root.querySelector('#mc-series-pick-red')?.addEventListener('click', () => this.confirmSeriesSide('RED'));

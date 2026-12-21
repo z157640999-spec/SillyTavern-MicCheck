@@ -914,6 +914,32 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.mc-seat-side-tag {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.mc-seat-side-tag.is-blue {
+  color: #a9d1ff;
+  background: rgba(22, 82, 168, 0.34);
+  border-color: rgba(88, 160, 255, 0.36);
+}
+.mc-seat-side-tag.is-red {
+  color: #ffb8c2;
+  background: rgba(154, 28, 48, 0.34);
+  border-color: rgba(235, 92, 112, 0.36);
+}
+.mc-client-shell.is-side-pending .mc-top-bar,
+.mc-client-shell.is-side-pending .mc-board-grid {
+  opacity: 0.24;
+  filter: blur(2px);
+  pointer-events: none;
+}
 .mc-hub-card h3 { color: #ebdbb7; margin: 0 0 8px; }
 .mc-hub-card > label, .mc-hub-card form > label { display: block; margin: 6px 0; }
 .mc-hub-card .mc-input, .mc-hub-card .mc-textarea, .mc-hub-card .mc-select { width: 100%; box-sizing: border-box; }
@@ -4157,6 +4183,118 @@
   border: 1px solid rgba(200, 170, 110, 0.25);
   font-size: 12px;
   color: #e2e8f0;
+}
+
+.mc-audio-import-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(7, 15, 28, 0.78);
+  border: 1px solid rgba(200, 170, 110, 0.28);
+  font-size: 12px;
+  color: #dbe6f4;
+}
+
+.mc-audio-import-progress[hidden] {
+  display: none;
+}
+
+.mc-audio-import-progress.is-done {
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #a7f3d0;
+}
+
+.mc-audio-import-progress.is-cancelled {
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #cbd5e1;
+}
+
+.mc-audio-import-progress.is-error {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.mc-audio-import-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  line-height: 1.4;
+}
+
+.mc-audio-import-progress-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-audio-import-progress-pct {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: #f0c869;
+  font-weight: 600;
+}
+
+.mc-audio-import-progress-bar {
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(15, 27, 48, 0.9);
+}
+
+.mc-audio-import-progress-bar::-webkit-progress-bar {
+  background: rgba(15, 27, 48, 0.9);
+  border-radius: 999px;
+}
+
+.mc-audio-import-progress-bar::-webkit-progress-value {
+  background: linear-gradient(90deg, #c89b3c, #0ac8b9);
+  border-radius: 999px;
+  transition: width 160ms ease;
+}
+
+.mc-audio-import-progress-bar::-moz-progress-bar {
+  background: linear-gradient(90deg, #c89b3c, #0ac8b9);
+  border-radius: 999px;
+  transition: width 160ms ease;
+}
+
+.mc-audio-import-progress.is-done .mc-audio-import-progress-bar::-webkit-progress-value,
+.mc-audio-import-progress.is-done .mc-audio-import-progress-bar::-moz-progress-bar {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.mc-audio-import-progress.is-cancelled .mc-audio-import-progress-bar::-webkit-progress-value,
+.mc-audio-import-progress.is-cancelled .mc-audio-import-progress-bar::-moz-progress-bar {
+  background: #64748b;
+}
+
+[data-audio-import-cancel] {
+  border-color: rgba(248, 113, 113, 0.42);
+  color: #fecaca;
+}
+
+[data-audio-import-cancel]:hover:not(:disabled) {
+  border-color: rgba(248, 113, 113, 0.68);
+  background: rgba(127, 29, 29, 0.28);
+}
+
+[data-audio-import-cancel][hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-audio-import-progress-bar::-webkit-progress-value,
+  .mc-audio-import-progress-bar::-moz-progress-bar {
+    transition: none;
+  }
 }
 
 .mc-zip-summary-banner {
@@ -7965,4 +8103,32 @@
   .mc-prep-focus-art { display: none; }
   .mc-prep-slot-champ { display: none; }
   .mc-prep-slot-strip .mc-prep-slot-tab { min-height: 42px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-client-shell,
+  .mc-client-shell *,
+  .mc-client-shell *::before,
+  .mc-client-shell *::after,
+  .mc-hub-shell,
+  .mc-hub-shell *,
+  .mc-hub-shell *::before,
+  .mc-hub-shell *::after,
+  .mc-submodal,
+  .mc-submodal *,
+  .mc-submodal *::before,
+  .mc-submodal *::after,
+  .mc-tb-panel,
+  .mc-tb-panel *,
+  .mc-tb-panel *::before,
+  .mc-tb-panel *::after,
+  .mc-lol-launcher,
+  .mc-lol-launcher *,
+  .mc-lol-launcher *::before,
+  .mc-lol-launcher *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

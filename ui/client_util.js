@@ -187,3 +187,98 @@ export function bindCommittedSearch(input, apply) {
     if (!composing && !event.isComposing) apply(input.value);
   });
 }
+
+const DIALOG_FOCUSABLE_SELECTOR = [
+  'button:not([disabled])',
+  'a[href]',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+function isDialogElementFocusable(el) {
+  if (!el || el.disabled === true || el.hidden === true) return false;
+  if (el.hasAttribute?.('hidden')) return false;
+  if (el.closest?.('[hidden]')) return false;
+  return true;
+}
+
+export function getFocusableElements(container) {
+  if (!container?.querySelectorAll) return [];
+  const raw = container.querySelectorAll(DIALOG_FOCUSABLE_SELECTOR);
+  if (!raw) return [];
+  return [...raw].filter(isDialogElementFocusable);
+}
+
+export function trapDialogTabKey(event, container) {
+  if (!event || event.isComposing || event.key !== 'Tab' || !container) return false;
+  const focusables = getFocusableElements(container);
+  if (!focusables.length) {
+    event.preventDefault?.();
+    if (container.getAttribute?.('tabindex') == null) container.setAttribute?.('tabindex', '-1');
+    container.focus?.({ preventScroll: true });
+    return true;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = globalThis.document?.activeElement ?? event.target ?? null;
+  if (event.shiftKey) {
+    if (active === first || !focusables.includes(active)) {
+      event.preventDefault?.();
+      last?.focus?.({ preventScroll: true });
+      return true;
+    }
+    return false;
+  }
+  if (active === last || !focusables.includes(active)) {
+    event.preventDefault?.();
+    first?.focus?.({ preventScroll: true });
+    return true;
+  }
+  return false;
+}
+
+export function focusDialogInitial(container, preferredSelector = '') {
+  if (!container) return null;
+  if (preferredSelector) {
+    const preferred = container.querySelector?.(preferredSelector);
+    if (isDialogElementFocusable(preferred)) {
+      preferred.focus?.({ preventScroll: true });
+      return preferred;
+    }
+  }
+  const focusables = getFocusableElements(container);
+  if (focusables.length > 0) {
+    focusables[0]?.focus?.({ preventScroll: true });
+    return focusables[0];
+  }
+  if (container.getAttribute?.('tabindex') == null) container.setAttribute?.('tabindex', '-1');
+  container.focus?.({ preventScroll: true });
+  return container;
+}
+
+export function captureDialogTrigger(fallbackSelector = '') {
+  const active = globalThis.document?.activeElement || null;
+  const selector = active?.id ? `#${active.id}` : fallbackSelector;
+  if (!active && !selector) return null;
+  return { element: active, selector };
+}
+
+export function restoreDialogFocus(trigger, root = null) {
+  if (!trigger) return false;
+  const element = trigger.element ?? trigger;
+  if (element && typeof element.focus === 'function' && element.isConnected !== false) {
+    element.focus({ preventScroll: true });
+    return true;
+  }
+  const selector = trigger.selector;
+  if (selector && root?.querySelector) {
+    const target = root.querySelector(selector);
+    if (isDialogElementFocusable(target)) {
+      target.focus?.({ preventScroll: true });
+      return true;
+    }
+  }
+  return false;
+}

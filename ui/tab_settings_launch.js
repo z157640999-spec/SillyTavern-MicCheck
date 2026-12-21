@@ -21,6 +21,19 @@ function formatAudioBytes(bytes) {
   return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
+function formatAudioImportProgress(progress) {
+  const phase = progress?.phase || 'import';
+  const processed = Number(progress?.processed) || 0;
+  const total = Number(progress?.total) || 0;
+  const imported = Number(progress?.imported) || 0;
+  const skipped = Number(progress?.skipped) || 0;
+  const ignored = Number(progress?.ignored) || 0;
+  const percent = Math.max(0, Math.min(100, Number(progress?.percent) || 0));
+  const verb = phase === 'unpack' ? '正在解压' : phase === 'link' ? '正在载入' : '正在导入';
+  const countPart = total > 0 ? `${processed}/${total}（${percent}%）` : `${percent}%`;
+  return `${verb} ${countPart} · 新增 ${imported} · 跳过重复 ${skipped} · 忽略非音频 ${ignored}`;
+}
+
 function audioDisplayLabel(playback) {
   const bp = playback?.bp || { track: null, status: 'stopped' };
   const anthem = playback?.anthem || { track: null, status: 'stopped' };
@@ -65,6 +78,8 @@ export class SettingsTab {
   feedback = {};
   keyFeedback = {};
   audioImportTask = null;
+  audioImportAbort = null;
+  audioImportProgress = null;
   subTab = 'match'; // 'match' | 'display' | 'career' | 'api'
   protagonistDraft = null;
   champPicker = new ChampionPoolPicker();
@@ -98,6 +113,11 @@ export class SettingsTab {
   abort() {
     for (const controller of this.pending.values()) controller.abort();
     this.pending.clear();
+    if (this.audioImportAbort) {
+      this.audioImportAbort.abort(new DOMException('设置页已中止音频导入。', 'AbortError'));
+      this.audioImportAbort = null;
+    }
+    this.audioImportTask = null;
   }
 
   render({ saved, stage, stagePool = null, champions = null, presets, bridgeAvailable, seatDateIssues, profilesResolved, careerScheduleReady = true }) {
@@ -139,7 +159,8 @@ export class SettingsTab {
       const isBlue = side === 'BLUE';
       const displayTag = team?.team_tag || team?.team_name || '未选战队';
       const displaySub = team?.team_name && team.team_name !== displayTag ? team.team_name : '';
-      return `<div class="mc-hub-card mc-seat-card ${isBlue ? 'is-seat-blue' : 'is-seat-red'}" data-seat-card="${side}"><h3 class="mc-team-inline mc-seat-card-head">${team ? renderTeamLogo(team, { date: saved.currentDate, size: 28 }) : ''}<span class="mc-seat-card-title"><strong>${esc(displayTag)}</strong>${displaySub ? `<small>${esc(displaySub)}</small>` : ''}</span></h3><label>阵容<select class="mc-select" data-seat="${side}"><option value="" ${hasActive ? '' : 'selected'}>${team?.preset_id && !hasActive ? '请选择当日阵容' : esc(team?.team_name || '请选择阵容')}</option>${list}</select></label>
+      const sideRoleLabel = isBlue ? '蓝色方 · 先禁先选' : '红色方 · 后手 Counter';
+      return `<div class="mc-hub-card mc-seat-card ${isBlue ? 'is-seat-blue' : 'is-seat-red'}" data-seat-card="${side}"><h3 class="mc-team-inline mc-seat-card-head">${team ? renderTeamLogo(team, { date: saved.currentDate, size: 28 }) : ''}<span class="mc-seat-card-title"><strong>${esc(displayTag)}</strong>${displaySub ? `<small>${esc(displaySub)}</small>` : ''}</span><span class="mc-seat-side-tag ${isBlue ? 'is-blue' : 'is-red'}">${sideRoleLabel}</span></h3><label>阵容<select class="mc-select" data-seat="${side}"><option value="" ${hasActive ? '' : 'selected'}>${team?.preset_id && !hasActive ? '请选择当日阵容' : esc(team?.team_name || '请选择阵容')}</option>${list}</select></label>
         <label>执子方<select class="mc-select" data-controller="${side}">${controls.map(([id, label]) => `<option value="${id}" ${chosen(saved.controllers[side], id)}>${esc(label)}</option>`).join('')}</select></label><button type="button" class="mc-tool-btn" data-customize="${side}">自定义阵容</button></div>`;
     }).join('');
     const channel = (id) => {
@@ -230,6 +251,8 @@ export class SettingsTab {
     const activeBpTrack = playback.bp.status === 'playing' ? playback.bp.track : null;
     const importedPools = getImportedAudioPools();
     const nowPlayingLabel = audioDisplayLabel(playback);
+    const importProgress = this.audioImportProgress;
+    const importProgressPercent = Math.max(0, Math.min(100, Number(importProgress?.percent) || 0));
 
     return `<section class="mc-settings-workspace" aria-label="设置与启动">
       <div class="mc-cal-topbar">
@@ -244,6 +267,7 @@ export class SettingsTab {
               <button type="button" class="mc-tool-btn" data-match-mode="SINGLE">单人执子</button>
               <button type="button" class="mc-tool-btn" data-match-mode="DUEL">双 AI 斗蛐蛐</button>
               <button type="button" class="mc-tool-btn" data-match-mode="MANUAL">双人手动</button>
+              <button type="button" class="mc-tool-btn" data-swap-seats>⇄ 互换蓝红席位</button>
               <label>比赛赛制<select class="mc-select" data-setting="seriesFormat"><option value="BO1" ${chosen(saved.seriesFormat || 'BO3', 'BO1')}>BO1（一局定胜负）</option><option value="BO3" ${chosen(saved.seriesFormat || 'BO3', 'BO3')}>BO3（三局两胜）</option><option value="BO5" ${chosen(saved.seriesFormat || 'BO3', 'BO5')}>BO5（五局三胜）</option></select></label>
               <label class="mc-switch-inline"><input type="checkbox" data-setting="showCrossEraPresets" ${bool(saved.showCrossEraPresets)}> 允许跨赛季或赛段的国际阵容（LPL 始终按日期）</label>
             </div>
@@ -307,9 +331,17 @@ export class SettingsTab {
               <label class="mc-tool-btn is-pick-ready" style="cursor:pointer;">📁 导入音乐文件夹<input type="file" webkitdirectory multiple data-audio-folder-input style="display:none;"></label>
               <label class="mc-tool-btn" style="cursor:pointer;">🎶 多选音频文件<input type="file" accept="audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac,.opus" multiple data-audio-files-input style="display:none;"></label>
               <label class="mc-tool-btn" style="cursor:pointer;">📦 一键导入音乐压缩包 (.zip)<input type="file" accept=".zip,application/zip,application/x-zip-compressed" data-audio-zip-input style="display:none;"></label>
+              <button type="button" class="mc-tool-btn" data-audio-import-cancel ${this.audioImportTask ? '' : 'hidden'}>✕ 取消导入</button>
               <button type="button" class="mc-tool-btn" data-audio-zip-clear ${importedPools.totalCount || this.audioImportTask ? '' : 'disabled'}>${this.audioImportTask ? '取消导入并清空曲库' : '🗑️ 清空导入曲库'}</button>
               <button type="button" class="mc-tool-btn" data-audio-next-track>⏭ 切歌（下一首）</button>
               <button type="button" class="mc-tool-btn" data-audio-stop-all ${playback.bp.track || playback.anthem.track ? '' : 'disabled'}>⏹ 停止播放</button>
+            </div>
+            <div class="mc-audio-import-progress ${importProgress?.state ? `is-${importProgress.state}` : ''}" data-audio-import-progress-wrap role="status" aria-live="polite" ${importProgress?.visible ? '' : 'hidden'}>
+              <div class="mc-audio-import-progress-head">
+                <span class="mc-audio-import-progress-text" data-audio-import-progress-text>${esc(importProgress?.text || '')}</span>
+                <span class="mc-audio-import-progress-pct" data-audio-import-progress-pct>${importProgressPercent}%</span>
+              </div>
+              <progress class="mc-audio-import-progress-bar" data-audio-import-progress-bar max="100" value="${importProgressPercent}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${importProgressPercent}"></progress>
             </div>
             <div class="mc-now-playing-bar">
               <span data-audio-now-playing role="status">${esc(nowPlayingLabel)}</span>
@@ -474,30 +506,106 @@ export class SettingsTab {
       }
     }));
     const clearAudioZip = root.querySelector('[data-audio-zip-clear]');
+    const cancelAudioImportBtn = root.querySelector('[data-audio-import-cancel]');
+    const progressWrap = root.querySelector('[data-audio-import-progress-wrap]');
+    const progressBar = root.querySelector('[data-audio-import-progress-bar]');
+    const progressText = root.querySelector('[data-audio-import-progress-text]');
+    const progressPct = root.querySelector('[data-audio-import-progress-pct]');
+    const renderAudioImportProgress = ({ visible = false, percent = 0, text = '', state = 'running' } = {}) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+      this.audioImportProgress = visible ? { visible: true, percent: clamped, text, state } : null;
+      if (progressWrap) {
+        progressWrap.hidden = !visible;
+        progressWrap.classList?.toggle?.('is-running', state === 'running');
+        progressWrap.classList?.toggle?.('is-done', state === 'done');
+        progressWrap.classList?.toggle?.('is-cancelled', state === 'cancelled');
+        progressWrap.classList?.toggle?.('is-error', state === 'error');
+      }
+      if (progressBar) {
+        progressBar.value = clamped;
+        progressBar.setAttribute?.('value', String(clamped));
+        progressBar.setAttribute?.('aria-valuenow', String(clamped));
+      }
+      if (progressText) progressText.textContent = text;
+      if (progressPct) progressPct.textContent = `${clamped}%`;
+    };
     const updateImportControls = () => {
-      if (!clearAudioZip) return;
-      clearAudioZip.disabled = !this.audioImportTask && !getImportedAudioPools().totalCount;
-      clearAudioZip.textContent = this.audioImportTask ? '取消导入并清空曲库' : '🗑️ 清空导入曲库';
+      const busy = Boolean(this.audioImportTask);
+      if (clearAudioZip) {
+        clearAudioZip.disabled = !busy && !getImportedAudioPools().totalCount;
+        clearAudioZip.textContent = busy ? '取消导入并清空曲库' : '🗑️ 清空导入曲库';
+      }
+      if (cancelAudioImportBtn) {
+        cancelAudioImportBtn.hidden = !busy;
+        cancelAudioImportBtn.disabled = !busy;
+      }
     };
     const beginAudioImport = async (startMessage, failPrefix, load) => {
+      if (this.audioImportAbort) {
+        this.audioImportAbort.abort(new DOMException('已启动新的音频导入任务。', 'AbortError'));
+      }
+      const controller = new AbortController();
+      this.audioImportAbort = controller;
       const task = this.audioImportTask = Symbol();
       updateImportControls();
+      renderAudioImportProgress({ visible: true, percent: 0, text: startMessage, state: 'running' });
       notify?.(startMessage);
       let aborted = false;
       try {
-        const res = await load();
-        if (this.audioImportTask === task) {
+        const res = await load({
+          signal: controller.signal,
+          onProgress: (info) => {
+            if (this.audioImportTask !== task || controller.signal.aborted) return;
+            renderAudioImportProgress({
+              visible: true,
+              percent: info?.percent ?? 0,
+              text: formatAudioImportProgress(info),
+              state: 'running',
+            });
+          },
+        });
+        if (this.audioImportTask !== task) return;
+        if (res?.aborted || controller.signal.aborted) {
+          aborted = true;
+          renderAudioImportProgress({
+            visible: true,
+            percent: 0,
+            text: '已取消导入，原有曲库保持不变。',
+            state: 'cancelled',
+          });
+          notify?.('已取消导入，原有曲库保持不变。');
+        } else {
           const skippedText = res.skippedCount ? `，跳过 ${res.skippedCount} 个不支持或非音频文件` : '';
           const duplicateText = res.duplicateCount ? `，跳过 ${res.duplicateCount} 首重复曲目` : '';
           const noChange = res.addedCount === 0 ? '（曲库未改动）' : '';
+          renderAudioImportProgress({
+            visible: true,
+            percent: 100,
+            text: `导入完成（100%）· 新增 ${res.addedCount} · 跳过重复 ${res.duplicateCount} · 忽略非音频 ${res.skippedCount}`,
+            state: 'done',
+          });
           notify?.(`已导入：新增 ${res.addedCount} 首${duplicateText}${skippedText}。当前共 ${res.themeCount} 首主题曲 + ${res.bpCount} 首 BP 音乐${noChange}。`);
         }
       } catch (err) {
-        aborted = err?.name === 'AbortError';
-        if (!aborted && this.audioImportTask === task) notify?.(`${failPrefix}失败：${err?.message || '未知错误'}。原曲库未改动。`);
+        aborted = err?.name === 'AbortError' || controller.signal.aborted;
+        if (this.audioImportTask !== task) return;
+        if (aborted) {
+          renderAudioImportProgress({
+            visible: true,
+            percent: 0,
+            text: '已取消导入，原有曲库保持不变。',
+            state: 'cancelled',
+          });
+          notify?.('已取消导入，原有曲库保持不变。');
+        } else {
+          const errText = `${failPrefix}失败：${err?.message || '未知错误'}。原曲库未改动。`;
+          renderAudioImportProgress({ visible: true, percent: 0, text: errText, state: 'error' });
+          notify?.(errText);
+        }
       } finally {
         if (this.audioImportTask === task) {
           this.audioImportTask = null;
+          if (this.audioImportAbort === controller) this.audioImportAbort = null;
           updateImportControls();
           if (!aborted) refresh?.();
         }
@@ -512,7 +620,7 @@ export class SettingsTab {
       await beginAudioImport(
         `正在读取所选音乐文件夹（${files.length} 个文件，不上传、不解压）…`,
         '导入音乐文件夹',
-        () => importAudioFiles(files, { append: audioAppendChecked() }),
+        ({ signal, onProgress }) => importAudioFiles(files, { append: audioAppendChecked(), signal, onProgress }),
       );
     });
     root.querySelector('[data-audio-files-input]')?.addEventListener('change', async (e) => {
@@ -523,7 +631,7 @@ export class SettingsTab {
       await beginAudioImport(
         `正在读取所选音频文件（${files.length} 个）…`,
         '导入音频文件',
-        () => importAudioFiles(files, { append: audioAppendChecked() }),
+        ({ signal, onProgress }) => importAudioFiles(files, { append: audioAppendChecked(), signal, onProgress }),
       );
     });
     root.querySelector('[data-audio-zip-input]')?.addEventListener('change', async (e) => {
@@ -535,12 +643,31 @@ export class SettingsTab {
       await beginAudioImport(
         `正在解压并验证音乐压缩包：${file.name}…`,
         '导入压缩包',
-        () => importAudioZipArchive(file, { archiveName: file.name, append }),
+        ({ signal, onProgress }) => importAudioZipArchive(file, { archiveName: file.name, append, signal, onProgress }),
       );
     });
-    clearAudioZip?.addEventListener('click', () => {
+    cancelAudioImportBtn?.addEventListener('click', () => {
+      if (!this.audioImportTask && !this.audioImportAbort) return;
+      const controller = this.audioImportAbort;
       this.audioImportTask = null;
+      this.audioImportAbort = null;
+      controller?.abort(new DOMException('用户取消音频导入。', 'AbortError'));
+      updateImportControls();
+      renderAudioImportProgress({
+        visible: true,
+        percent: 0,
+        text: '已取消导入，原有曲库保持不变。',
+        state: 'cancelled',
+      });
+      notify?.('已取消导入，原有曲库保持不变。');
+    });
+    clearAudioZip?.addEventListener('click', () => {
+      const controller = this.audioImportAbort;
+      this.audioImportTask = null;
+      this.audioImportAbort = null;
+      controller?.abort(new DOMException('用户清空曲库并取消音频导入。', 'AbortError'));
       clearImportedAudioPools();
+      renderAudioImportProgress({ visible: false });
       notify?.('已取消待处理的导入并清空批量导入曲库。');
       updateImportControls();
       refresh?.();
@@ -667,6 +794,16 @@ export class SettingsTab {
       if (mode === 'DUEL') saved.revealReasoning = true;
       persistPreferences(); refresh();
     };
+    root.querySelector('[data-swap-seats]')?.addEventListener('click', () => {
+      [saved.blueTeam, saved.redTeam] = [saved.redTeam, saved.blueTeam];
+      [saved.controllers.BLUE, saved.controllers.RED] = [saved.controllers.RED, saved.controllers.BLUE];
+      if (saved.povConfig?.enabled && ['BLUE', 'RED'].includes(saved.povConfig.side)) {
+        saved.povConfig.side = saved.povConfig.side === 'BLUE' ? 'RED' : 'BLUE';
+      }
+      (persist || persistPreferences)?.();
+      updateSummary?.();
+      refresh?.();
+    });
     for (const input of root.querySelectorAll('[data-setting]')) input.onchange = () => {
       const key = input.dataset.setting;
       if (key === 'povSide') {

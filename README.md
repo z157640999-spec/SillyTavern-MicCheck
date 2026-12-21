@@ -1,6 +1,21 @@
-# ⚔️ 传奇永不灭 · SillyTavern-MicCheck v4.3.8
+# ⚔️ 传奇永不灭 · SillyTavern-MicCheck v4.3.9
 
 S6–S9（2016–2019）《英雄联盟》职业赛场 BP 模拟器。可在 SillyTavern（酒馆）中运行，也可独立预览。**赛前及终局指令只复制，由你手动粘贴；插件不读取、不写入、不发送酒馆聊天草稿。**
+
+## v4.3.9 更新
+
+**升级前建议备份酒馆站点数据，尤其是生涯存档 `st_miccheck_v3_config`。** 本次不改变现有生涯存档结构。
+
+- **换边一致性**：设置页新增“互换蓝红席位”，并与赛前互换、日历反向载入、系列赛选边统一按队伍归属迁移执子方和叙事视角；人类执子队伍不会因为明确的换边操作而改变。
+- **音乐批量导入**：文件夹、多选和 ZIP 导入改为分批处理，提供百分比进度和独立“取消导入”；取消后原曲库保持不变，晚到任务不会覆盖新任务。
+- **战术板 AI 降本**：普通 BP 提问不再附带完整的符文合法选项，只有配装提问或追问才按需发送；支持结构化输出的模型会优先返回可校验的配装 JSON，不支持时自动回退到代码块格式。
+- **无障碍与稳定性**：主要 BP 弹窗补齐 dialog 语义、焦点陷阱和 Escape 关闭，并支持 `prefers-reduced-motion`。
+- **工程化**：新增 MIT 许可证、GitHub Actions（Node 22/24）、lint、类型检查、覆盖率检查、Chromium 冒烟测试和真实模型验收脚本；核心规则与日历代码拆出独立数据/辅助模块。
+- **底层模块**：新增默认隐藏的后续赛季日历骨架、战术库和本地比赛模拟引擎；当前主界面仍保持 S6–S9，不改变现有玩法入口。
+
+已知问题：设置页通过两个“阵容”下拉框手动把两队反向选择时，执子方和视角不会自动随队伍迁移；旧版 SETUP 入口的“一键互换”也未同步执子方；系列赛进行中设置页不会显示当前局的换边后席位。详见 [v4.3.9 更新公告](<更新公告-v4.3.9.md>)，这些问题已记录到 v4.3.10 待办。
+
+完整修复记录见 [更新说明](<CHANGELOG.md>)。
 
 ## v4.3.8 更新
 
@@ -33,7 +48,7 @@ S6–S9（2016–2019）《英雄联盟》职业赛场 BP 模拟器。可在 Sil
 需要 **SillyTavern 1.13.2 或更新版本**。两种方式任选其一，不要重复安装：
 
 - **GitHub 安装**：在酒馆「扩展 → 安装扩展」里粘贴 [GitHub 仓库链接](https://github.com/z157640999-spec/SillyTavern-MicCheck)。仓库根目录必须直接有 [manifest.json](<manifest.json>)。
-- **源码 ZIP 手动安装**：从 [v4.3.8 发布页](https://github.com/z157640999-spec/SillyTavern-MicCheck/releases/tag/v4.3.8) 下载 `SillyTavern-MicCheck-v4.3.8.zip`。解压，把直接包含清单的目录重命名为 `SillyTavern-MicCheck`，放进酒馆的 `data/<用户目录>/extensions/`。若要让所有用户可用，可放进 `public/scripts/extensions/third-party/`。升级前先备份旧扩展和站点数据。
+- **源码 ZIP 手动安装**：从 [v4.3.9 发布页](https://github.com/z157640999-spec/SillyTavern-MicCheck/releases/tag/v4.3.9) 下载 `SillyTavern-MicCheck-v4.3.9.zip`。解压，把直接包含清单的目录重命名为 `SillyTavern-MicCheck`，放进酒馆的 `data/<用户目录>/extensions/`。若要让所有用户可用，可放进 `public/scripts/extensions/third-party/`。升级前先备份旧扩展和站点数据。
 
 刷新网页，从右下角悬浮球、扩展菜单或 `/bp` 打开。酒馆内使用不需要额外的 Node 服务，也不需要 npm 安装依赖。
 
@@ -70,4 +85,8 @@ S6–S9（2016–2019）《英雄联盟》职业赛场 BP 模拟器。可在 Sil
 npm test
 ```
 
-若 PowerShell 拒绝运行 `npm.ps1`，可用 `npm.cmd test`。在限制 Node 子进程的工具沙箱中，用 Node.js 24 运行 `node --test --test-isolation=none tests/*.test.mjs`。验收流程及发布注意事项见 [GitHub 发布交接](<RELEASE-HANDOFF.md>)。
+若 PowerShell 拒绝运行 `npm.ps1`，可用 `npm.cmd test`。在限制 Node 子进程的工具沙箱中，用 Node.js 24 运行 `node --test --test-isolation=none tests/*.test.mjs`。另有 `npm run lint`、`npm run typecheck`、`npm run test:smoke` 和 `npm run verify:live` 可用于发布检查。验收流程及发布注意事项见 [GitHub 发布交接](<RELEASE-HANDOFF.md>)。
+
+## License
+
+本项目采用 MIT 许可协议，详见 [LICENSE](./LICENSE)。

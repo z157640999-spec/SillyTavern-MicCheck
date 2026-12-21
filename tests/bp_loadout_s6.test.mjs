@@ -331,5 +331,9 @@ test('4. 酒馆指令导出联动 & dev_server.mjs 白名单对 /engine/loadout_
   const res = await fetch(`http://127.0.0.1:${port}/engine/loadout_rules.js`);
   assert.equal(res.status, 200);
   const body = await res.text();
-  assert.match(body, /export const SUMMONER_SPELLS/);
+  assert.match(body, /export\s*\{[^}]*\bSUMMONER_SPELLS\b/);
+  const dataRes = await fetch(`http://127.0.0.1:${port}/engine/loadout_data.js`);
+  assert.equal(dataRes.status, 200);
+  const dataBody = await dataRes.text();
+  assert.match(dataBody, /export const SUMMONER_SPELLS/);
 });

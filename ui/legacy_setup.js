@@ -43,9 +43,9 @@ export function renderLegacySetup() {
 
     return `
       <div class="mc-submodal">
-        <div class="mc-submodal-card">
+        <div class="mc-submodal-card" role="dialog" aria-modal="true" aria-labelledby="mc-modal-setup-title">
           <div class="mc-submodal-head">
-            <span>⚙️ 赛前摆盘：时间轴阶段 · 双方战队词条 · 线上大模型对手 API</span>
+            <span id="mc-modal-setup-title">⚙️ 赛前摆盘：时间轴阶段 · 双方战队词条 · 线上大模型对手 API</span>
             <button class="mc-tool-btn" data-close-modal="1">✕ 取消</button>
           </div>
           <div class="mc-submodal-body">
@@ -253,6 +253,9 @@ export function bindLegacySetup(root) {
         this.saveConfig();
         this.setupDraft = null;
         this.activeModal = null;
+        this._lastDialogTrigger = null;
+        this._pendingFocusRestore = null;
+        this._renderedModalName = null;
         this.initNewGame(true);
       });
     }

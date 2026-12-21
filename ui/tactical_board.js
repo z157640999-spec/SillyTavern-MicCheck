@@ -9,7 +9,7 @@
  */
 
 import { copyText, escapeHtml as esc } from './client_util.js';
-import { TACTICAL_CHANNELS, fetchTacticalModelList, parseLoadoutProposal, requestTacticalReply, summarizeLoadoutProposalChanges } from '../engine/tactical_board_client.js';
+import { TACTICAL_CHANNELS, fetchTacticalModelList, parseStructuredLoadoutReply, requestTacticalReply, summarizeLoadoutProposalChanges } from '../engine/tactical_board_client.js';
 import {
   appendReserveMessage,
   clearReserveSessionMessages,
@@ -564,7 +564,7 @@ export class TacticalBoard {
     this.render();
   }
 
-  async sendMessage(rawText) {
+  async sendMessage(rawText, { includeLoadoutProtocol } = {}) {
     const targetMode = this.mode;
     const isBp = targetMode === 'bp';
     const currentBusy = isBp ? this.bpBusy : this.reserveBusy;
@@ -634,6 +634,7 @@ export class TacticalBoard {
         messages: historyForRequest,
         contextSnapshot: snapshot,
         includeContext: this.includeContext,
+        ...(typeof includeLoadoutProtocol === 'boolean' ? { includeLoadoutProtocol } : {}),
         channel: this.channel,
         apiChannels: apiState.apiChannels,
         enableChannelB: apiState.enableChannelB,
@@ -645,7 +646,15 @@ export class TacticalBoard {
       let replyText = reply.text;
       let loadoutProposal = null;
       if (isBp && this.includeContext && snapshot?.loadoutActionTarget) {
-        const parsed = parseLoadoutProposal(reply.text);
+        const hasPreParsedProposal = Boolean(reply.loadoutProposal || reply.loadoutProposalError);
+        const parsed = hasPreParsedProposal
+          ? {
+              found: true,
+              patch: reply.loadoutProposal || null,
+              error: reply.loadoutProposalError || '',
+              cleanText: reply.text,
+            }
+          : parseStructuredLoadoutReply(reply.text);
         if (parsed.found) {
           replyText = parsed.cleanText || '已生成当前选手的配装建议，请核对后应用。';
           const target = structuredClone(snapshot.loadoutActionTarget);
@@ -1046,7 +1055,14 @@ export class TacticalBoard {
       ${this.#renderReserveSessionBar()}
       ${this.includeContext && snapshot?.summaryText ? `<div class="mc-tb-context-bar" title="${esc(snapshot.summaryText)}">${esc(snapshot.summaryText)}</div>` : ''}
       <div class="mc-tb-quick-chips" role="group" aria-label="快捷战术提问">
-        ${quickPrompts.map((prompt) => `<button type="button" class="mc-tb-chip" data-tb-quick-prompt="${esc(prompt)}" ${currentBusy ? 'disabled' : ''}>${esc(prompt)}</button>`).join('')}
+        ${quickPrompts.map((prompt) => {
+          const isLoadoutChip = Boolean(
+            isBpMode
+            && snapshot?.loadoutActionTarget?.editable
+            && /帮我调整当前选手|优化当前选手|调整.*(?:符文|天赋)/.test(String(prompt || ''))
+          );
+          return `<button type="button" class="mc-tb-chip" data-tb-quick-prompt="${esc(prompt)}"${isLoadoutChip ? ' data-tb-loadout-prompt="true"' : ''} ${currentBusy ? 'disabled' : ''}>${esc(prompt)}</button>`;
+        }).join('')}
       </div>
       <div class="mc-tb-messages" data-tb-messages>
         ${bpNoticeHtml}
@@ -1226,7 +1242,8 @@ export class TacticalBoard {
     this.rootEl.querySelectorAll?.('[data-tb-quick-prompt]')?.forEach((btn) => {
       btn.addEventListener('click', () => {
         const prompt = btn.dataset?.tbQuickPrompt || btn.getAttribute?.('data-tb-quick-prompt') || '';
-        if (prompt) this.sendMessage(prompt);
+        const forceLoadout = (btn.dataset?.tbLoadoutPrompt || btn.getAttribute?.('data-tb-loadout-prompt')) === 'true';
+        if (prompt) this.sendMessage(prompt, forceLoadout ? { includeLoadoutProtocol: true } : {});
       });
     });
 

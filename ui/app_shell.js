@@ -5,7 +5,17 @@ import { buildStageChampionPool } from '../engine/timeline_rules.js';
 import { isPresetAvailable } from '../engine/worldbook_presets.js';
 import { createCalendarMaster, DATE_MIN, DATE_MAX, DEFAULT_DATE, isCalendarDate } from '../engine/calendar_master.js';
 import { calibrateTimelineOnDateChange, validateCareerDateAdvance } from '../engine/roster_manager.js';
-import { apiPresetKeyId, copyText, createApiKeyStore, escapeHtml as esc, withoutApiKeys } from './client_util.js';
+import {
+  apiPresetKeyId,
+  captureDialogTrigger,
+  copyText,
+  createApiKeyStore,
+  escapeHtml as esc,
+  focusDialogInitial,
+  restoreDialogFocus,
+  trapDialogTabKey,
+  withoutApiKeys,
+} from './client_util.js';
 import { DEFAULT_ENABLED_ANTHEMS, DEFAULT_ENABLED_BP_BGM, dispose as disposeSoundEngine, playRandomMatchDayAnthem, setGlobalSoundEnabled, stopAnthem, stopBpBgm, subscribeAudioState } from './bp_sound.js';
 import { renderTeamLogo } from './team_logo.js';
 import { bracketIssue, CalendarTab, isBracketTarget, normalizeCalendarDisplayFilters, seriesStartingScore } from './tab_calendar_draw.js';
@@ -161,6 +171,9 @@ export class AppShell {
     this.tab = options.startSessionOpponent ? 'settings' : 'calendar';
     this.notice = options.startSessionOpponent && !this.bridgeAvailable ? '本机回合桥未启用；可改用本地模拟棋手。' : '';
     this.preMatch = null;
+    this._lastPreMatchTrigger = null;
+    this._pendingPreMatchFocusRestore = null;
+    this._preMatchModalOpen = false;
     this.pendingCalendarLaunch = null;
     this.resetSeries = new WeakSet();
     this.tabs = {
@@ -785,6 +798,20 @@ export class AppShell {
     return this.presets.find((p) => matchesTag(p) && p.region !== 'LPL' && isPresetAvailable(p, stage, selection.currentDate));
   }
 
+  alignSideAssignmentsForPair(nextBlue, nextRed) {
+    const prevBlueTag = teamTagKey(this.config.blueTeam?.team_tag);
+    const prevRedTag = teamTagKey(this.config.redTeam?.team_tag);
+    const nextBlueTag = teamTagKey(nextBlue?.team_tag);
+    const nextRedTag = teamTagKey(nextRed?.team_tag);
+    if (prevBlueTag && prevRedTag && prevBlueTag !== prevRedTag
+      && nextBlueTag === prevRedTag && nextRedTag === prevBlueTag) {
+      [this.config.controllers.BLUE, this.config.controllers.RED] = [this.config.controllers.RED, this.config.controllers.BLUE];
+      if (this.config.povConfig?.enabled && ['BLUE', 'RED'].includes(this.config.povConfig.side)) {
+        this.config.povConfig.side = this.config.povConfig.side === 'BLUE' ? 'RED' : 'BLUE';
+      }
+    }
+  }
+
   loadMatch(blue, red, seriesOptions = null) {
     const select = this.selection.profiles(false);
     const resolve = (tag) => select.find((p) => p.team_tag.toLowerCase() === String(tag ?? '').toLowerCase());
@@ -793,6 +820,7 @@ export class AppShell {
       this.notify(`${this.selection.currentDate} 没有 ${[!b && blue, !r && red].filter(Boolean).join('／')} 的可用档案；可调整日期或自定义对阵。`);
       return;
     }
+    this.alignSideAssignmentsForPair(b, r);
     this.config.blueTeam = clone(this.config.teamOverrides[b.preset_id] ?? b);
     this.config.redTeam = clone(this.config.teamOverrides[r.preset_id] ?? r);
     const pair = { blue: b.team_tag, red: r.team_tag };
@@ -841,15 +869,19 @@ export class AppShell {
     this.selection = resolved;
     this.config.currentDate = date;
     this.config.stageId = stage.id;
+    this.alignSideAssignmentsForPair(b, r);
     this.config.blueTeam = clone(this.config.teamOverrides[b.preset_id] ?? b);
     this.config.redTeam = clone(this.config.teamOverrides[r.preset_id] ?? r);
     this.pendingCalendarLaunch = null;
     this.practiceSeries = null;
+    if (!this.preMatch) this._lastPreMatchTrigger = captureDialogTrigger();
     this.preMatch = {
       match,
       stage,
       blueTeam: clone(this.config.blueTeam),
       redTeam: clone(this.config.redTeam),
+      controllers: clone(this.config.controllers),
+      povConfig: clone(this.config.povConfig),
       viewMode: 'MATCH',
       extraNote: '',
       directiveDraft: null,
@@ -1045,6 +1077,12 @@ export class AppShell {
     this.config.stageId = this.selection.stage.id;
     this.config.blueTeam = clone(this.preMatch.blueTeam);
     this.config.redTeam = clone(this.preMatch.redTeam);
+    if (this.preMatch.controllers) {
+      this.config.controllers = clone(this.preMatch.controllers);
+    }
+    if (this.preMatch.povConfig) {
+      this.config.povConfig = clone(this.preMatch.povConfig);
+    }
     this.preMatch = null;
     this.persist();
     this.pendingCalendarLaunch = { id: effective.id, date, ...seats,
@@ -1059,10 +1097,10 @@ export class AppShell {
   }
 
   buildCurrentPreMatchDirective(stagePool) {
-    const { match, stage, blueTeam, redTeam, viewMode, extraNote } = this.preMatch;
+    const { match, stage, blueTeam, redTeam, povConfig, viewMode, extraNote } = this.preMatch;
     return buildPreMatchDirective({
       match, stagePool: stagePool ?? buildStageChampionPool(this.champions, stage), blueTeam, redTeam,
-      povConfig: resolveMatchPerspective(this.config.povConfig, this.config.customProtagonist, blueTeam, redTeam),
+      povConfig: resolveMatchPerspective(povConfig ?? this.config.povConfig, this.config.customProtagonist, blueTeam, redTeam),
       viewMode, extraContextNote: extraNote,
     });
   }
@@ -1081,9 +1119,9 @@ export class AppShell {
       }).join('')}</div>
     </div>`;
     return `<div class="mc-submodal" data-prematch-modal>
-      <div class="mc-submodal-card" role="dialog" aria-label="赛前开场与首发名单">
+      <div class="mc-submodal-card" role="dialog" aria-modal="true" aria-labelledby="mc-prematch-title">
         <div class="mc-submodal-head">
-          <span>📺 赛前开场与首发名单 · ${esc(match.date)} ${esc(match.round)}（严格止步于 BP 开始前）</span>
+          <span id="mc-prematch-title">📺 赛前开场与首发名单 · ${esc(match.date)} ${esc(match.round)}（严格止步于 BP 开始前）</span>
           <button type="button" class="mc-tool-btn" data-prematch-close>✕ 关闭</button>
         </div>
         <div class="mc-submodal-body">
@@ -1120,21 +1158,51 @@ export class AppShell {
   }
 
   bindPreMatchModal(root) {
-    if (!this.preMatch) return;
+    if (!this.preMatch) {
+      this._preMatchModalOpen = false;
+      if (this._pendingPreMatchFocusRestore) {
+        const trigger = this._pendingPreMatchFocusRestore;
+        this._pendingPreMatchFocusRestore = null;
+        restoreDialogFocus(trigger, root);
+      }
+      return;
+    }
     const modal = root.querySelector('[data-prematch-modal]');
     if (!modal) return;
+    const dialog = modal.querySelector?.('[role="dialog"]') || modal;
     const preMatch = this.preMatch;
     const preview = modal.querySelector('#mc-prematch-directive');
     const confirmOverwrite = () => preMatch.directiveDraft == null
       || globalThis.confirm?.('此操作会重新生成赛前指令并覆盖手改内容。继续吗？') === true;
-    const close = () => { this.preMatch = null; this.render(); };
+    const close = () => {
+      this.preMatch = null;
+      this._pendingPreMatchFocusRestore = this._lastPreMatchTrigger;
+      this._lastPreMatchTrigger = null;
+      this.render();
+    };
     modal.querySelector('[data-prematch-close]')?.addEventListener('click', close);
     modal.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); close(); }
+      if (e.key === 'Escape' && !e.isComposing) {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        close();
+        return;
+      }
+      trapDialogTabKey(e, dialog);
     });
+    if (!this._preMatchModalOpen) {
+      this._preMatchModalOpen = true;
+      focusDialogInitial(dialog, '[data-prematch-close]');
+    }
     modal.querySelector('[data-prematch-swap]')?.addEventListener('click', () => {
       if (!confirmOverwrite()) return;
       [preMatch.blueTeam, preMatch.redTeam] = [preMatch.redTeam, preMatch.blueTeam];
+      if (preMatch.controllers) {
+        [preMatch.controllers.BLUE, preMatch.controllers.RED] = [preMatch.controllers.RED, preMatch.controllers.BLUE];
+      }
+      if (preMatch.povConfig?.enabled && ['BLUE', 'RED'].includes(preMatch.povConfig.side)) {
+        preMatch.povConfig.side = preMatch.povConfig.side === 'BLUE' ? 'RED' : 'BLUE';
+      }
       preMatch.directiveDraft = null;
       this.render();
     });
@@ -1247,7 +1315,10 @@ export class AppShell {
     const content = this.tab === 'calendar'
       ? tab.render(stage, stagePool, this.config.teamOverrides, this.selection.currentDate, this.config.calendarDrawOverrides, this.config.matchResults, this.config.careerMode, dateControl, careerView, { lazyPanels: true, displayFilters: this.config.calendarDisplayFilters })
       : tab.render(options);
-    const resumeBtn = this.pure.hasActiveMatch() ? '<button class="mc-tool-btn is-pick-ready" data-hub-resume>▶ 返回当前对局</button>' : '';
+    const activeSeriesLabel = this.pure.series?.phase === 'IN_GAME' && this.pure.board
+      ? `（第 ${this.pure.series.currentGame} 局 · 蓝 ${esc(this.pure.board.blueTeam?.team_tag || '')} vs 红 ${esc(this.pure.board.redTeam?.team_tag || '')}）`
+      : '';
+    const resumeBtn = this.pure.hasActiveMatch() ? `<button class="mc-tool-btn is-pick-ready" data-hub-resume>▶ 返回当前对局${activeSeriesLabel}</button>` : '';
     root.innerHTML = `<div class="mc-client-shell mc-hub-shell"><header class="mc-hub-header"><div class="mc-hub-header-main"><span class="mc-hub-brand"><img class="mc-hub-brand-icon" src="${esc(LOL_LAUNCHER_ICON_URL)}" alt="" aria-hidden="true" draggable="false" /><span>传奇永不灭</span></span><div data-hub-summary class="mc-hub-summary">${this.renderSummaryHtml()}</div></div><div class="mc-hub-actions">${resumeBtn}<button class="mc-tool-btn" data-hub-tactical-board>📋 战术板</button><button class="mc-tool-btn" data-hub-quick-start ${inspection ? 'disabled title="请先返回当前生涯日或跳转到预览日"' : ''}>${this.pure.hasActiveMatch() ? '新开 BP' : '启动 BP'}</button><button class="mc-tool-btn" data-hub-close>✕ 收起</button></div></header>
     <nav class="mc-hub-nav" aria-label="大厅">${Object.entries(TABS).map(([id, name]) => `<button class="mc-tool-btn ${this.tab === id ? 'is-pick-ready' : ''}" data-hub-tab="${id}" aria-current="${this.tab === id ? 'page' : 'false'}">${name}</button>`).join('')}</nav><p class="mc-error-strip" data-hub-notice role="status" ${this.notice ? '' : 'hidden'}>${esc(this.notice)}</p><p class="mc-error-strip" data-hub-save-warning role="status" ${this.saveWarning ? '' : 'hidden'}>${esc(this.saveWarning)}</p><main class="mc-hub-body">${content}</main>${inspection ? '' : this.renderPreMatchModal()}</div>`;
     root.querySelector('[data-hub-close]').onclick = () => this.close();
