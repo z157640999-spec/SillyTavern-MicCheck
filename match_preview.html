@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>S6（6.18.1）对战模拟器 · 独立预览</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body class="mc-sim-preview-page">
+  <section class="mc-sim-preview-bar" aria-label="S6 对战预览配置">
+    <div class="mc-sim-preview-title">
+      <strong>S6（6.18.1）对战模拟器</strong>
+      <span class="mc-sim-preview-sub">独立前端预览</span>
+    </div>
+    <div class="mc-sim-preview-controls">
+      <label class="mc-sim-preview-field">
+        对阵预设
+        <select id="mc-sim-preset" class="mc-sim-select">
+          <option value="skt_vs_rox">SKT vs ROX</option>
+          <option value="edg_vs_rng">EDG vs RNG</option>
+          <option value="ssg_vs_h2k">SSG vs H2K</option>
+        </select>
+      </label>
+      <label class="mc-sim-preview-field">
+        执子方
+        <select id="mc-sim-side" class="mc-sim-select">
+          <option value="BLUE">我方蓝方</option>
+          <option value="RED">我方红方</option>
+          <option value="SPECTATE">双 AI 观战</option>
+        </select>
+      </label>
+      <label class="mc-sim-preview-field">
+        随机种子
+        <input id="mc-sim-seed" type="number" class="mc-sim-input" value="42" />
+      </label>
+      <button type="button" id="mc-sim-start" class="mc-sim-btn is-gold">开始 / 重开对局</button>
+    </div>
+  </section>
+
+  <div id="mc-sim-root"></div>
+
+  <script type="module">
+    import { createItemCatalog } from './engine/match_sim/item_shop.js';
+    import { buildPresetBoard, createS6MatchDirector } from './engine/match_sim/director.js';
+    import { mountMatchSimPanel } from './ui/match_sim_panel.js';
+
+    const root = document.getElementById('mc-sim-root');
+    const presetEl = document.getElementById('mc-sim-preset');
+    const sideEl = document.getElementById('mc-sim-side');
+    const seedEl = document.getElementById('mc-sim-seed');
+    const startBtn = document.getElementById('mc-sim-start');
+
+    const [rawItems, profilesData] = await Promise.all([
+      fetch('./data/items_s6_6_18.json').then((r) => r.json()),
+      fetch('./data/s6_power_profiles.json').then((r) => r.json()),
+    ]);
+
+    const catalog = createItemCatalog(rawItems);
+    const powerProfiles = Array.isArray(profilesData) ? profilesData : [];
+
+    let panel = null;
+
+    function launchMatch() {
+      if (panel) {
+        panel.destroy();
+        panel = null;
+      }
+      const presetId = presetEl.value || 'skt_vs_rox';
+      const sideMode = sideEl.value || 'BLUE';
+      const seed = Number(seedEl.value) || 42;
+
+      const board = buildPresetBoard(presetId);
+      const controllers = sideMode === 'BLUE'
+        ? { BLUE: 'HUMAN', RED: 'LOCAL_AI' }
+        : sideMode === 'RED'
+          ? { BLUE: 'LOCAL_AI', RED: 'HUMAN' }
+          : { BLUE: 'LOCAL_AI', RED: 'LOCAL_AI' };
+
+      const director = createS6MatchDirector({
+        board,
+        catalog,
+        powerProfiles,
+        controllers,
+        mode: 'B',
+        channel: 'official',
+        seed,
+      });
+
+      panel = mountMatchSimPanel(root, {
+        director,
+        catalog,
+        onBack: launchMatch,
+        onConfirmed(finalState) {
+          console.info('[S6 Match Confirmed]', finalState?.winningSide, finalState?.result?.gameSummary);
+        },
+      });
+    }
+
+    startBtn.addEventListener('click', launchMatch);
+    launchMatch();
+  </script>
+</body>
+</html>
