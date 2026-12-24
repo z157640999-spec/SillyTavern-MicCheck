@@ -560,7 +560,7 @@ export class CalendarTab {
       ? `<div class="mc-transfer-banner is-open"><div><strong>🟢 官方转会期${readOnlyPreview ? '预览' : '开放中'}：${esc(selectedTransfer.label)}</strong><small>${esc(selectedTransfer.start)} 至 ${esc(selectedTransfer.end)}（开放跨队同位置/替补交易）</small></div>${readOnlyPreview ? '' : '<button type="button" class="mc-tool-btn is-pick-ready" data-cal-go-teams>🔄 前往交易</button>'}</div>`
       : '';
 
-    const renderMatchCard = (m) => {
+    const renderMatchCard = (m, isHero = false) => {
       const mStage = this.timelineStages.find((s) => s.id === m.stageId) || stage;
       const resolveRoster = (tag) => {
         const base = this.worldbookPresets.find((p) => p.team_tag.toLowerCase() === String(tag).toLowerCase() && isPresetAvailable(p, mStage, m.date));
@@ -595,36 +595,74 @@ export class CalendarTab {
             </div>
           </div>`
         : '';
-      const actionStrip = `<div class="mc-syscal-card-actions">
-        ${settled
-          ? `<span class="mc-syscal-settled-badge">${settled.locked ? '🔒 历史锁定' : '✅ 已结算'}：<b>${esc(settled.winner)}</b> 胜${settled.score ? ` (${esc(settled.score)})` : ''} · ${settled.source === 'HISTORICAL_LOCKED' ? '生涯前真实历史' : settled.source === 'HISTORICAL_SKIP' ? '按历史跳过' : settled.source === 'PLAYED' ? '对局完成' : '手动结算'}</span>${readOnlyPreview || locked ? '' : `<button type="button" class="mc-tool-btn" data-cal-reset-result="${esc(m.id)}">↺ 重置赛果</button><small>重新开赛前请先重置赛果。</small>`}`
-          : !canPlay ? '<small>等待上游赛果确定对阵</small>' : locked ? '<small>🔒 生涯前历史</small>' : readOnlyPreview ? '<small>未结算 · 仅查看赛程</small>' : `${isRealHistorical && m.category === 'LPL_REG' ? `<span class="mc-syscal-default-badge" title="常规赛对阵锁定，未手动改写时默认按历史胜负计入积分榜">📌 默认胜负：${esc(m.historicalResult.winner)} ${esc(m.historicalResult.score)}</span>` : ''}${isRealHistorical ? `<button type="button" class="mc-tool-btn" data-cal-skip-hist="${esc(m.id)}">⏭ 确认历史（${esc(m.historicalResult.winner)} ${esc(m.historicalResult.score)}）</button>` : ''}<button type="button" class="mc-tool-btn" data-cal-skip-manual-toggle="${esc(m.id)}">✍️ 自定义胜负</button>`}
-        ${!readOnlyPreview && m.replacedByDraw && !locked && !this.derivedDrawKeys?.has(m.overrideKey) ? `<button type="button" class="mc-tool-btn mc-syscal-reset-btn" data-cal-reset-override="${esc(m.overrideKey)}">↩ 恢复历史对阵</button>` : ''}
-      </div>${manualPanel}`;
+      const hasMenuActions = !readOnlyPreview && !locked && (settled || canPlay || (m.replacedByDraw && !this.derivedDrawKeys?.has(m.overrideKey)));
+      const defaultBadgeHtml = !readOnlyPreview && !settled && !locked && isRealHistorical && m.category === 'LPL_REG'
+        ? `<span class="mc-syscal-default-badge" title="常规赛对阵锁定，未手动改写时默认按历史胜负计入积分榜">📌 默认胜负：${esc(m.historicalResult.winner)} ${esc(m.historicalResult.score)}</span>`
+        : '';
+      const menuItemsHtml = settled
+        ? `<button type="button" class="mc-tool-btn" data-cal-reset-result="${esc(m.id)}">↺ 重置赛果</button><small class="mc-match-more-note">重新开赛前请先重置赛果。</small>`
+        : `${defaultBadgeHtml}${canPlay && isRealHistorical ? `<button type="button" class="mc-tool-btn" data-cal-skip-hist="${esc(m.id)}">⏭ 确认历史（${esc(m.historicalResult.winner)} ${esc(m.historicalResult.score)}）</button>` : ''}${canPlay ? `<button type="button" class="mc-tool-btn" data-cal-skip-manual-toggle="${esc(m.id)}">✍️ 自定义胜负</button>` : ''}`;
+      const resetOverrideBtn = !readOnlyPreview && m.replacedByDraw && !locked && !this.derivedDrawKeys?.has(m.overrideKey)
+        ? `<button type="button" class="mc-tool-btn mc-syscal-reset-btn" data-cal-reset-override="${esc(m.overrideKey)}">↩ 恢复历史对阵</button>`
+        : '';
+      const moreMenu = hasMenuActions
+        ? `<details class="mc-match-more-menu">
+            <summary class="mc-match-more-btn" aria-label="更多操作" title="更多操作">···</summary>
+            <div class="mc-match-more-pop">${menuItemsHtml}${resetOverrideBtn}</div>
+          </details>`
+        : '';
       const cardTag = readOnlyPreview ? 'article' : 'button';
       const controls = readOnlyPreview ? '' : `type="button" data-cal-open-match="${esc(m.id)}" ${canOpen ? '' : 'disabled'}`;
-      return `<div class="mc-syscal-card-wrap"><${cardTag} class="mc-syscal-match-card${readOnlyPreview ? ' is-preview' : ''}" ${controls}>
-        <div class="mc-syscal-match-meta"><span>${catTag}${isProtagMatch ? ' <em class="mc-syscal-career-star-badge">★ 主角出战</em>' : ''} · ${esc(m.time)} · ${esc(m.format)}${esc(lead)} · ${esc(m.round)}${m.replacedByDraw && !m.pending ? ` <em class="mc-syscal-badge-draw" title="原历史对阵：${esc(m.origBlue)} vs ${esc(m.origRed)}">🎲 抽签已替换</em>` : ''}</span><small>${esc(m.venue || '')}</small></div>
-        <div class="mc-syscal-match-vs">
-          <div class="mc-match-team is-blue" data-match-side="BLUE">
-            ${m.blue ? renderTeamLogo(m.blue, { date: m.date || this.selectedDate, size: 30 }) : ''}
-            <div class="mc-match-team-info">
-              <div class="mc-match-team-name">${blueIsProtag ? '<span class="mc-career-star-inline" title="主角所在战队">★</span> ' : ''}<strong>${esc(m.blue || '待定')}</strong>${blueR.modified ? ' <em>🔄已调阵</em>' : ''}</div>
-              <span class="mc-match-side-label is-blue">蓝方</span>
+      const settledLabelHtml = settled
+        ? `${settled.locked ? '🔒 历史锁定' : '✅ 已结算'}：<b>${esc(settled.winner)}</b> 胜${settled.score ? ` (${esc(settled.score)})` : ''}`
+        : '';
+      const diamondVs = `<span class="mc-hero-vs-emblem" aria-hidden="true"><svg width="58" height="58" viewBox="0 0 58 58" fill="none"><rect x="29" y="3" width="36.8" height="36.8" transform="rotate(45 29 3)" stroke="rgba(228,194,122,0.58)" stroke-width="1"/><rect x="29" y="9" width="28.3" height="28.3" transform="rotate(45 29 9)" stroke="rgba(228,194,122,0.28)" stroke-width="0.9"/><line x1="29" y1="0" x2="29" y2="58" stroke="rgba(228,194,122,0.16)" stroke-width="0.8"/><line x1="0" y1="29" x2="58" y2="29" stroke="rgba(228,194,122,0.16)" stroke-width="0.8"/></svg><b>VS</b></span>`;
+      const drawBadgeHtml = m.replacedByDraw && !m.pending ? ` <em class="mc-syscal-badge-draw" title="原历史对阵：${esc(m.origBlue)} vs ${esc(m.origRed)}">🎲 抽签已替换</em>` : '';
+      const protagBadgeHtml = isProtagMatch ? ' <em class="mc-syscal-career-star-badge">★ 主角出战</em>' : '';
+      const srRosterHtml = blueR.line || redR.line
+        ? `<span class="mc-sr-only"><span data-roster-side="BLUE">${esc(blueR.line)}</span><span data-roster-side="RED">${esc(redR.line)}</span></span>`
+        : '';
+      const srCatHtml = `<span class="mc-sr-only">${catTag} · </span>`;
+      if (isHero) {
+        const heroCls = readOnlyPreview ? 'mc-syscal-match-card is-preview' : 'mc-syscal-match-card mc-hero-match-card';
+        return `<div class="mc-syscal-card-wrap mc-hero-match-wrap">
+          <${cardTag} class="${heroCls}" ${controls}>
+            <div class="mc-hero-match-meta"><span>${srCatHtml}${esc(m.time || '')} · ${esc(m.round || '')} · ${esc(m.format || '')}${esc(lead)}${protagBadgeHtml}${drawBadgeHtml}</span></div>
+            <div class="mc-hero-match-vs">
+              <div class="mc-match-team is-blue" data-match-side="BLUE">
+                ${m.blue ? renderTeamLogo(m.blue, { date: m.date || this.selectedDate, size: 64 }) : ''}
+                <span class="mc-hero-team-tag">${blueIsProtag ? '<span class="mc-career-star-inline">★</span> ' : ''}<strong>${esc(m.blue || '待定')}</strong>${blueR.modified ? ' <em class="mc-team-mod-tag">🔄已调阵</em>' : ''}</span>
+              </div>
+              ${diamondVs}
+              <div class="mc-match-team is-red" data-match-side="RED">
+                <span class="mc-hero-team-tag">${redR.modified ? '<em class="mc-team-mod-tag">🔄已调阵</em> ' : ''}<strong>${esc(m.red || '待定')}</strong>${redIsProtag ? ' <span class="mc-career-star-inline">★</span>' : ''}</span>
+                ${m.red ? renderTeamLogo(m.red, { date: m.date || this.selectedDate, size: 64 }) : ''}
+              </div>
             </div>
-          </div>
-          <span class="mc-match-vs-emblem" aria-hidden="true">VS</span>
-          <div class="mc-match-team is-red" data-match-side="RED">
-            <div class="mc-match-team-info">
-              <div class="mc-match-team-name">${redR.modified ? '<em>🔄已调阵</em> ' : ''}<strong>${esc(m.red || '待定')}</strong>${redIsProtag ? ' <span class="mc-career-star-inline" title="主角所在战队">★</span>' : ''}</div>
-              <span class="mc-match-side-label is-red">红方</span>
-            </div>
-            ${m.red ? renderTeamLogo(m.red, { date: m.date || this.selectedDate, size: 30 }) : ''}
-          </div>
-        </div>
-        ${blueR.line || redR.line ? `<div class="mc-syscal-match-rosters"><div class="mc-roster-col is-blue" data-roster-side="BLUE">${esc(blueR.line)}</div><div class="mc-roster-col is-red" data-roster-side="RED">${esc(redR.line)}</div></div>` : ''}
-        ${!readOnlyPreview && canOpen ? `<span class="mc-syscal-match-cta">📺 查看赛前首发指令 → 抛硬币选边开打 ${esc(m.format)}</span>` : ''}
-      </${cardTag}>${actionStrip}</div>`;
+            ${srRosterHtml}
+            ${settled ? `<span class="mc-hero-settled-pill">${settledLabelHtml}</span>` : !readOnlyPreview && canOpen ? `<span class="mc-syscal-match-cta mc-hero-cta">查看首发 →</span>` : readOnlyPreview ? `<span class="mc-hero-preview-pill">只读预览</span>` : ''}
+          </${cardTag}>
+          ${moreMenu}
+          ${manualPanel}
+        </div>`;
+      }
+      const rowCls = readOnlyPreview ? 'mc-syscal-match-card is-preview' : 'mc-syscal-match-card mc-match-row-card';
+      return `<div class="mc-syscal-card-wrap mc-match-row-wrap">
+        <${cardTag} class="${rowCls}" ${controls}>
+          <span class="mc-row-time">${srCatHtml}${esc(m.time || '')}</span>
+          <span class="mc-row-round">${esc(m.round || '')}${protagBadgeHtml}${drawBadgeHtml}</span>
+          <span class="mc-row-vs">
+            <span class="mc-match-team is-blue" data-match-side="BLUE"><strong>${esc(m.blue || '待定')}</strong>${blueR.modified ? '<em class="mc-team-mod-tag">🔄已调阵</em>' : ''}${m.blue ? renderTeamLogo(m.blue, { date: m.date || this.selectedDate, size: 26 }) : ''}</span>
+            <em class="mc-row-vs-sep">vs</em>
+            <span class="mc-match-team is-red" data-match-side="RED">${m.red ? renderTeamLogo(m.red, { date: m.date || this.selectedDate, size: 26 }) : ''}${redR.modified ? '<em class="mc-team-mod-tag">🔄已调阵</em>' : ''}<strong>${esc(m.red || '待定')}</strong></span>
+          </span>
+          <span class="mc-row-format">${esc(m.format || '')}</span>
+          ${srRosterHtml}
+          ${!readOnlyPreview && canOpen ? `<span class="mc-syscal-match-cta mc-row-cta" aria-hidden="true">›</span>` : settled ? `<span class="mc-row-settled">${settledLabelHtml}</span>` : '<span class="mc-row-cta-empty"></span>'}
+        </${cardTag}>
+        ${moreMenu}
+        ${manualPanel}
+      </div>`;
     };
 
     const seasonBtns = seasons.map((season) => `<button type="button" class="mc-cal-pill ${season === dateStage.season ? 'is-active' : ''}" data-cal-stage="${esc(this.timelineStages.find((item) => item.season === season && item.id.endsWith(phase))?.id)}" aria-pressed="${season === dateStage.season}">${esc(season)}</button>`).join('');
@@ -756,54 +794,120 @@ export class CalendarTab {
       </div>
     </div>`;
 
+    const drawNavLabel = phase.endsWith('_REG') ? '常规赛与对阵' : phase.endsWith('_PO') ? '季后赛与冒泡' : phase === 'MSI' ? 'MSI 对阵' : '世界赛抽签';
+    const selDateObj = new Date(selY, selM - 1, selD);
+    const selDayOffset = (selDateObj.getDay() + 6) % 7;
+    const weekStart = new Date(selY, selM - 1, selD - selDayOffset);
+    const weekStripHtml = `<div class="mc-syscal-weekstrip" aria-label="本周赛程">${Array.from({ length: 7 }, (_, i) => {
+      const wd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i);
+      const wy = wd.getFullYear();
+      const wm = wd.getMonth() + 1;
+      const wday = wd.getDate();
+      const wkey = dateKey(wy, wm, wday);
+      const wMatches = matchesByDate.get(wkey) || [];
+      const wStageId = wMatches[0]?.stageId || `${yearSeason(wy)}_${phaseForMonth(wm)}`;
+      const isWSel = wkey === this.selectedDate;
+      return `<button type="button" class="mc-weekstrip-day ${isWSel ? 'is-selected' : ''} ${wMatches.length ? 'is-has-match' : ''}" data-cal-day="${wkey}" data-cal-day-stage="${esc(wStageId)}" aria-pressed="${isWSel}"><span class="mc-weekstrip-lbl">${WEEKDAYS_CN[i]}</span><b class="mc-weekstrip-num">${wday}</b>${wMatches.length ? '<i class="mc-weekstrip-dot"></i>' : ''}</button>`;
+    }).join('')}</div>`;
+    const trophyIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>';
+    const pinIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>';
+    const heroMatch = selectedMatches[0] || null;
+    const restMatches = selectedMatches.slice(1);
+    const venueLabel = selectedMatches[0]?.venue || '';
+    const patchSummaryText = dayRules.isTournamentLocked
+      ? `比赛服 大赛锁定 ${esc(dayRules.effectivePatch)} ›`
+      : `比赛服 ${esc(dayRules.effectivePatch)} · 当期版本 ›`;
+    const disabledPreview = readOnlyPreview ? ' disabled title="请先返回当前生涯日或跳转到预览日"' : '';
+    const sidebarResourcesNav = `<nav class="mc-sidebar-resources" aria-label="赛事资料">
+      <div class="mc-sidebar-resources-title">赛事资料</div>
+      <button type="button" class="mc-sidebar-res-btn" data-cal-subtab="points"${disabledPreview}><span>赛事积分榜</span><span class="mc-res-arrow">›</span></button>
+      <button type="button" class="mc-sidebar-res-btn" data-cal-subtab="meta"${disabledPreview}><span>英雄梯度与版本</span><span class="mc-res-arrow">›</span></button>
+      <button type="button" class="mc-sidebar-res-btn" data-cal-subtab="draw"${disabledPreview}><span>${esc(drawNavLabel)}</span><span class="mc-res-arrow">›</span></button>
+    </nav>`;
+
     return `<div class="mc-cal-split">
       <div class="mc-syscal">
         <div class="mc-syscal-top">
           <div class="mc-syscal-month-wrap">
-            <div class="mc-syscal-month-title">${year}年${month}月</div>
-            <div class="mc-syscal-sub-meta">${esc(monthStage ? `${monthStage.season} · ${phaseLabels[monthPhase] || monthStage.stage_name} · ${visibleMonthPatches.length} 次更新` : `${visibleMonthPatches.length} 次更新`)}</div>
+            <div class="mc-syscal-month-title">${year} 年 ${month} 月</div>
           </div>
-          <div class="mc-syscal-top-right">
-            <div class="mc-syscal-season-bar">${seasonBtns}</div>
-            <div class="mc-syscal-nav-btns">
-              <button type="button" class="mc-syscal-icon-btn" data-cal-month-nav="prev" ${canPrev ? '' : 'disabled'} title="上个月" aria-label="上个月">‹</button>
-              <button type="button" class="mc-syscal-icon-btn" data-cal-month-nav="next" ${canNext ? '' : 'disabled'} title="下个月" aria-label="下个月">›</button>
-            </div>
+          <div class="mc-syscal-nav-btns">
+            <button type="button" class="mc-syscal-icon-btn" data-cal-month-nav="prev" ${canPrev ? '' : 'disabled'} title="上个月" aria-label="上个月">‹</button>
+            <button type="button" class="mc-syscal-icon-btn" data-cal-month-nav="next" ${canNext ? '' : 'disabled'} title="下个月" aria-label="下个月">›</button>
           </div>
         </div>
-        ${filterBarHtml}
         <div class="mc-syscal-weekdays">${WEEKDAYS_CN.map((w) => `<span>${w}</span>`).join('')}</div>
         <div class="mc-syscal-grid">${gridHtml}</div>
-        ${monthUpdates}
-        <div class="mc-syscal-legend"><span><i class="mc-syscal-legend-dot is-match"></i>常规赛</span><span><i class="mc-syscal-legend-dot is-po"></i>季后赛</span><span><i class="mc-syscal-legend-dot is-regional"></i>冒泡赛</span><span><i class="mc-syscal-legend-dot is-msi"></i>MSI</span><span><i class="mc-syscal-legend-dot is-worlds"></i>世界赛</span><span><i class="mc-syscal-legend-dot is-transfer"></i>转会期</span><span><i class="mc-syscal-legend-dot is-champ"></i>英雄上线/解禁/重做</span><span><i class="mc-syscal-legend-dot is-sys"></i>机制与装备符文改动</span><span><i class="mc-syscal-legend-star">★</i>生涯主角战队</span></div>
+        <div class="mc-syscal-filter-row">
+          <span class="mc-syscal-dot-legend"><i class="mc-syscal-legend-dot is-match"></i> 比赛日</span>
+          <button type="button" class="mc-syscal-filter-toggle ${this.filterPanelOpen ? 'is-open' : ''}" data-cal-filter-toggle aria-expanded="${this.filterPanelOpen}">显示筛选 (${enabledFilterCount}/${CALENDAR_DISPLAY_FILTER_ITEMS.length}) ▾</button>
+        </div>
+        <div class="mc-syscal-filter-panel" data-cal-filter-panel ${this.filterPanelOpen ? '' : 'hidden'}>
+          <div class="mc-syscal-filter-presets" role="group" aria-label="快捷显示预设">
+            <button type="button" class="mc-cal-filter-preset ${isPresetAll ? 'is-active' : ''}" data-cal-filter-preset="all" aria-pressed="${isPresetAll}">全部显示</button>
+            <button type="button" class="mc-cal-filter-preset ${isPresetMinimal ? 'is-active' : ''}" data-cal-filter-preset="minimal" aria-pressed="${isPresetMinimal}">极简赛程</button>
+            <button type="button" class="mc-cal-filter-preset ${isPresetPatches ? 'is-active' : ''}" data-cal-filter-preset="patches" aria-pressed="${isPresetPatches}">只看版本</button>
+          </div>
+          <div class="mc-syscal-filter-group">
+            <span class="mc-syscal-filter-group-label">赛事与节点</span>
+            <div class="mc-syscal-filter-chips">${renderFilterChips('events')}</div>
+          </div>
+          <div class="mc-syscal-filter-group">
+            <span class="mc-syscal-filter-group-label">版本更新日期</span>
+            <div class="mc-syscal-filter-chips">${renderFilterChips('patches')}</div>
+          </div>
+        </div>
+        <div class="mc-sidebar-divider"></div>
+        ${sidebarResourcesNav}
       </div>
 
       <aside class="mc-cal-events-pane" aria-label="当日日期事件">
         <div class="mc-cal-event-hero">
-          <div class="mc-cal-event-date">
-            <span class="mc-cal-day-num">${selM}月${selD}日</span>
-            <span class="mc-cal-day-sub">${selY} · 星期${selWeekday}</span>
+          <div class="mc-cal-stage-line">
+            <span class="mc-cal-trophy-ico">${trophyIcon}</span>
+            <details class="mc-stage-dropdown">
+              <summary class="mc-stage-dropdown-btn">${esc(dateStage.stage_name)} <span aria-hidden="true">▾</span></summary>
+              <div class="mc-stage-dropdown-pop">
+                <div class="mc-syscal-season-bar">${seasonBtns}</div>
+                <div class="mc-syscal-quick-dates">${phaseBtns}</div>
+              </div>
+            </details>
+            <span class="mc-stage-sep" aria-hidden="true">|</span>
+            <span class="mc-cal-day-num">${selM}月${selD}日 星期${selWeekday}</span>
           </div>
-          <span class="mc-cal-stage-pill">${esc(dateStage.stage_name)} · 客户端 ${esc(dayRules.publicPatch)}${dayRules.isTournamentLocked ? ` · 🔒 比赛服 ${esc(dayRules.effectivePatch)}` : dateStage.patch_covered ? ` · 指定 ${esc(dayRules.effectivePatch)}` : ''}</span>
+          ${readOnlyPreview
+            ? `<span class="mc-cal-patch-link is-readonly">${patchSummaryText.replace(' ›', '')}</span>`
+            : `<button type="button" class="mc-cal-patch-link" data-cal-goto-meta>${patchSummaryText}</button>`}
         </div>
-        ${renderActiveRealmsStrip('mc-cal-realms-bar')}
+        ${weekStripHtml}
         ${careerControls}
-        ${selectedMilestone ? `<div class="mc-cal-milestone-pill">🏅 历史里程碑：${esc(selectedMilestone)}</div>` : ''}
-        ${selectedChampHtml}
-        ${selectedSystemHtml}
+        ${transferBannerHtml}
+        <div class="mc-cal-event-body">
+          ${heroMatch
+            ? `${renderMatchCard(heroMatch, true)}
+               ${restMatches.length ? `<section class="mc-same-day-section" aria-label="同日赛程">
+                 <div class="mc-same-day-head"><strong>同日赛程</strong>${venueLabel ? `<span class="mc-same-day-venue">${pinIcon}<span>${esc(venueLabel)}</span></span>` : ''}</div>
+                 <div class="mc-syscal-match-list mc-same-day-list">${restMatches.map((m) => renderMatchCard(m, false)).join('')}</div>
+               </section>` : ''}`
+            : emptyEventState}
+        </div>
         ${(() => {
           if (readOnlyPreview || !selectedMatches.length) return '';
           const label = anthemLabel(getAudioPlaybackState().anthem);
-          return `<div class="mc-anthem-bar" data-cal-anthem-bar ${label ? '' : 'hidden'}><span class="mc-anthem-info">🎵 <strong>比赛日主题曲</strong> · <span data-cal-anthem-label role="status">${esc(label)}</span></span><span class="mc-anthem-btns"><button type="button" class="mc-tool-btn" data-cal-anthem-next>🔀 换一首</button><button type="button" class="mc-tool-btn" data-cal-anthem-stop>⏹ 停播</button></span></div>`;
+          return `<div class="mc-anthem-bar" data-cal-anthem-bar ${label ? '' : 'hidden'}><span class="mc-anthem-info">♪ <span data-cal-anthem-label role="status">${esc(label)}</span></span><span class="mc-anthem-btns"><button type="button" class="mc-tool-btn" data-cal-anthem-next>换一首</button><button type="button" class="mc-tool-btn" data-cal-anthem-stop>停播</button></span></div>`;
         })()}
-        ${careerMode?.enabled ? `<div class="mc-transfer-banner is-open"><small>🧭 <strong>生涯模式生效中</strong>（主角：${esc(careerMode.protagonistIgn || '')} · 起点：${esc(careerMode.startedAtDate || '')}）：时间轴单向前进，不可跳过关键赛点。</small></div>` : ''}
-        ${transferBannerHtml}
-        <div class="mc-cal-event-body">
-          ${selectedMatches.length ? `<div class="mc-syscal-match-list">${selectedMatches.map(renderMatchCard).join('')}</div>` : emptyEventState}
-        </div>
+        ${selectedMilestone ? `<div class="mc-cal-milestone-pill">历史里程碑：${esc(selectedMilestone)}</div>` : ''}
+        ${selectedChampHtml}
+        ${selectedSystemHtml}
+        <details class="mc-cal-more-fold">
+          <summary>展开赛季时间轴与本月版本详情</summary>
+          <div class="mc-cal-more-fold-body">
+            ${monthUpdates}
+            ${bottomHighlightHub}
+          </div>
+        </details>
       </aside>
-    </div>
-    ${bottomHighlightHub}`;
+    </div>`;
   }
 
   syncAnthemDisplay(root, state) {
@@ -1602,7 +1706,7 @@ export class CalendarTab {
       ['meta', '⚡ 英雄梯度与版本机制'],
       ['draw', drawTabLabel],
     ];
-    const subTabBar = `<div class="mc-cal-topbar">
+    const subTabBar = `<div class="mc-cal-topbar${active === 'calendar' ? ' is-on-calendar' : ''}">
       <div class="mc-cal-subtabs" role="tablist" aria-label="日历板块视图">${subTabs.map(([id, label]) => `<button type="button" role="tab" class="mc-cal-subtab ${active === id ? 'is-active' : ''}" data-cal-subtab="${id}" aria-selected="${active === id}"${previewing && id !== 'calendar' ? ' disabled title="请先返回当前生涯日或跳转到预览日"' : ''}>${label}</button>`).join('')}</div>
       ${dateControlHtml ? `<div class="mc-cal-date-slot">${dateControlHtml}</div>` : ''}
     </div>`;

@@ -10,6 +10,10 @@ import { S09_TACTICS } from './tactics/s09.js';
 import { S10_TACTICS } from './tactics/s10.js';
 import { S11_TACTICS } from './tactics/s11.js';
 import { S12_TACTICS } from './tactics/s12.js';
+import { S13_TACTICS } from './tactics/s13.js';
+import { S14_TACTICS } from './tactics/s14.js';
+import { S15_TACTICS } from './tactics/s15.js';
+import { S16_TACTICS } from './tactics/s16.js';
 
 export const TACTICAL_LIBRARY_SEASONS = [
   S06_TACTICS,
@@ -19,6 +23,10 @@ export const TACTICAL_LIBRARY_SEASONS = [
   S10_TACTICS,
   S11_TACTICS,
   S12_TACTICS,
+  S13_TACTICS,
+  S14_TACTICS,
+  S15_TACTICS,
+  S16_TACTICS,
 ];
 
 export const TACTIC_CATEGORIES = Object.freeze([

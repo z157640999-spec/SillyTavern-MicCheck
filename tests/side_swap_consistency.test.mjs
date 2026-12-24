@@ -12,6 +12,7 @@ import {
   buildTavernCommentaryDirective,
 } from '../engine/directive_builder.js';
 import { AppShell } from '../ui/app_shell.js';
+import { swapLegacySetupSides } from '../ui/legacy_setup.js';
 
 const loadJson = (rel) => JSON.parse(readFileSync(new URL(rel, import.meta.url), 'utf8'));
 
@@ -213,6 +214,62 @@ test('2. 日历 loadMatch 目标蓝红与设置席位相反时，controllers 与
   assert.equal(app.config.povConfig.side, 'RED', '主角视角应跟随 team1 移至红方');
 });
 
+test('3a. 设置页手动在某侧选中另一侧当前队伍，等价于互换席位并保持玩家执子队伍不变', (t) => {
+  const { body } = setupDom(t);
+  const app = makeApp(body);
+  t.after(() => app.unmount());
+
+  const profiles = app.selection.profiles(false);
+  assert.ok(profiles.length >= 2);
+  const team1 = structuredClone(profiles[0]);
+  const team2 = structuredClone(profiles[1]);
+  assert.notEqual(team1.preset_id, team2.preset_id);
+  app.config.blueTeam = structuredClone(team1);
+  app.config.redTeam = structuredClone(team2);
+  app.config.controllers = { BLUE: 'HUMAN', RED: 'LOCAL_SMART' };
+  app.config.povConfig = { enabled: true, side: 'BLUE', role: 'Mid' };
+
+  // 蓝方选中红方当前队伍，等价于点“互换蓝红席位”：两边队伍和执子方/视角一起交换。
+  app.setTeam('BLUE', team2);
+  assert.equal(app.config.blueTeam.preset_id, team2.preset_id);
+  assert.equal(app.config.redTeam.preset_id, team1.preset_id);
+  assert.equal(app.config.controllers.BLUE, 'LOCAL_SMART');
+  assert.equal(app.config.controllers.RED, 'HUMAN');
+  assert.equal(app.config.povConfig.side, 'RED');
+
+  // 用户继续把红方选回 team1 时不应二次改变归属。
+  app.setTeam('RED', team1);
+  assert.equal(app.config.blueTeam.preset_id, team2.preset_id);
+  assert.equal(app.config.redTeam.preset_id, team1.preset_id);
+  assert.equal(app.config.controllers.BLUE, 'LOCAL_SMART');
+  assert.equal(app.config.controllers.RED, 'HUMAN');
+
+  // 再把蓝方选回 team1，应恢复原席位与原执子方。
+  app.setTeam('BLUE', team1);
+  assert.equal(app.config.blueTeam.preset_id, team1.preset_id);
+  assert.equal(app.config.redTeam.preset_id, team2.preset_id);
+  assert.equal(app.config.controllers.BLUE, 'HUMAN');
+  assert.equal(app.config.controllers.RED, 'LOCAL_SMART');
+  assert.equal(app.config.povConfig.side, 'BLUE');
+});
+
+test('3b. 旧版 SETUP 的一键互换同时交换 userSide、controllers 与 povConfig.side', () => {
+  const draft = {
+    blueTeam: { preset_id: 'a', team_tag: 'A' },
+    redTeam: { preset_id: 'b', team_tag: 'B' },
+    userSide: 'BLUE',
+    controllers: { BLUE: 'HUMAN', RED: 'LOCAL_SMART' },
+    povConfig: { enabled: true, side: 'BLUE', role: 'Mid' },
+  };
+  swapLegacySetupSides(draft);
+  assert.equal(draft.blueTeam.preset_id, 'b');
+  assert.equal(draft.redTeam.preset_id, 'a');
+  assert.equal(draft.userSide, 'RED');
+  assert.equal(draft.controllers.BLUE, 'LOCAL_SMART');
+  assert.equal(draft.controllers.RED, 'HUMAN');
+  assert.equal(draft.povConfig.side, 'RED');
+});
+
 test('3. 设置页 [data-swap-seats] 点击后同步交换蓝红战队、执子方、povConfig.side 并刷新大厅摘要', (t) => {
   const { body } = setupDom(t);
   const app = makeApp(body);
@@ -266,6 +323,45 @@ test('3. 设置页 [data-swap-seats] 点击后同步交换蓝红战队、执子�
   assert.ok(app.renderSummaryHtml().includes(origBlue));
 });
 
+test('6. 系列赛进行中锁定设置页阵容/执子方，避免修改与当前对局分叉', (t) => {
+  const { body } = setupDom(t);
+  const app = makeApp(body);
+  t.after(() => app.unmount());
+
+  const profiles = app.selection.profiles(false);
+  app.config.blueTeam = structuredClone(profiles[0]);
+  app.config.redTeam = structuredClone(profiles[1]);
+  app.config.controllers = { BLUE: 'HUMAN', RED: 'LOCAL_SMART' };
+  app.config.povConfig = { enabled: true, side: 'BLUE', role: 'Mid' };
+  app.config.bgmEnabled = false;
+  app.config.soundEnabled = false;
+  app.launch({ format: 'BO3' });
+  assert.equal(app.isSeriesInProgress(), true, '抛硬币阶段就应锁定当前系列赛设置');
+
+  const attempted = { ...structuredClone(app.config.blueTeam), preset_id: 'LOCKED_ATTEMPT', team_tag: 'LOCK' };
+  app.setTeam('BLUE', attempted);
+  assert.equal(app.config.blueTeam.preset_id, profiles[0].preset_id, '系列赛进行中不能改蓝方阵容');
+  assert.equal(app.config.controllers.BLUE, 'HUMAN');
+  assert.match(app.notice, /当前系列赛进行中.*锁定/);
+
+  const html = app.tabs.settings.render({
+    saved: app.config,
+    stage: app.stage,
+    champions,
+    presets: app.profiles,
+    allPresets: app.presets,
+    bridgeAvailable: false,
+    seatDateIssues: (team, side) => app.seatDateIssues(team, side),
+    profilesResolved: true,
+    seriesInProgress: app.isSeriesInProgress(),
+  });
+  assert.match(html, /当前系列赛进行中：蓝红阵容、执子方与换边已锁定/);
+  assert.match(html, /data-seat="BLUE"[^>]*disabled/);
+  assert.match(html, /data-controller="BLUE"[^>]*disabled/);
+  assert.match(html, /data-swap-seats[^>]*disabled/);
+  assert.match(html, /data-match-mode="SINGLE"[^>]*disabled/);
+});
+
 test('4 & 5. BO3 系列赛真实换边全流程：选边、先手权、计分、战术板 scopeKey 与酒馆双指令蓝红一致性', (t) => {
   const { body } = setupDom(t);
   const app = makeApp(body);
@@ -300,6 +396,11 @@ test('4 & 5. BO3 系列赛真实换边全流程：选边、先手权、计分、
   assert.equal(getCurrentTurn(pure.board).side, 'BLUE', '蓝方（B）必须先禁先选');
   assert.equal(getCurrentTurn(pure.board).slots[0], 'B_BAN_1');
   assert.equal(app.tacticalBoard.bpScopeKey, 'RED:HUMAN');
+  assert.equal(app.config.blueTeam.team_tag, teamB.team_tag, '系列赛换边后大厅设置应同步当前蓝方');
+  assert.equal(app.config.redTeam.team_tag, teamA.team_tag, '系列赛换边后大厅设置应同步当前红方');
+  assert.equal(app.config.controllers.BLUE, 'LOCAL_SMART');
+  assert.equal(app.config.controllers.RED, 'HUMAN');
+  assert.equal(app.config.povConfig.side, 'RED');
 
   autoCompleteBoard(pure.board);
 
@@ -333,6 +434,11 @@ test('4 & 5. BO3 系列赛真实换边全流程：选边、先手权、计分、
   assert.equal(pure.board.povConfig.side, 'BLUE');
   assert.equal(getCurrentTurn(pure.board).side, 'BLUE', '第 2 局蓝方（A）先手');
   assert.equal(app.tacticalBoard.bpScopeKey, 'BLUE:HUMAN', '换边后战术板 scopeKey 应同步翻转');
+  assert.equal(app.config.blueTeam.team_tag, teamA.team_tag, '第 2 局换边后大厅设置应同步回蓝方 A');
+  assert.equal(app.config.redTeam.team_tag, teamB.team_tag, '第 2 局换边后大厅设置应同步回红方 B');
+  assert.equal(app.config.controllers.BLUE, 'HUMAN');
+  assert.equal(app.config.controllers.RED, 'LOCAL_SMART');
+  assert.equal(app.config.povConfig.side, 'BLUE');
 
   autoCompleteBoard(pure.board);
   const bpDir2 = buildTavernBPDirective(pure.board);

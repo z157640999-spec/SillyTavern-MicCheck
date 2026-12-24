@@ -34,9 +34,17 @@ const LAUNCHER_CLICK_DEBOUNCE_MS = 220;
 
 const V2 = 'st_miccheck_v2_config';
 const V3 = 'st_miccheck_v3_config';
-const TABS = { calendar: '📅 日历与抽签', teams: '🛡️ LPL 战队', settings: '⚙️ 设置与启动' };
+const TABS = { calendar: '赛事中心', teams: '战队档案', settings: '对局设置' };
 const clone = (value) => structuredClone(value);
 const key = (side) => side === 'BLUE' ? 'blueTeam' : 'redTeam';
+const sameSelectedTeam = (left, right) => {
+  if (!left || !right) return false;
+  const leftPreset = String(left.preset_id || '').toLowerCase();
+  const rightPreset = String(right.preset_id || '').toLowerCase();
+  if (leftPreset && rightPreset) return leftPreset === rightPreset;
+  const leftTag = teamTagKey(left.team_tag);
+  return Boolean(leftTag) && leftTag === teamTagKey(right.team_tag);
+};
 function readSanitized(storage, name) {
   let parsed;
   try { parsed = JSON.parse(storage?.getItem(name) || 'null'); } catch { return null; }
@@ -202,6 +210,7 @@ export class AppShell {
       onVisibilityChange: () => this.syncTacticalBoardVisibility(),
       onMatchLifecycleChange: (event) => this.handleBpLifecycleChange(event),
       onTacticalContextChange: () => this.syncTacticalBoardContext(),
+      onSeriesSideChange: (patch) => this.syncSeriesSideAssignments(patch),
       onSettingsChange: (patchObj) => {
         if (patchObj && typeof patchObj === 'object') {
           Object.assign(this.config, patchObj);
@@ -734,12 +743,54 @@ export class AppShell {
     });
   }
 
+  isSeriesInProgress() {
+    const phase = this.pure?.series?.phase;
+    return Boolean(phase && ['COIN_TOSS', 'SIDE_SELECT', 'IN_GAME'].includes(phase));
+  }
+
   setTeam(side, profile) {
+    if (this.isSeriesInProgress()) {
+      return this.notify('当前系列赛进行中，蓝红阵容与执子方已锁定；请先完成或退出系列赛。');
+    }
     const issues = this.seatDateIssues(profile, side);
     if (issues.length) return this.notify(issues.join(' '));
-    this.config[key(side)] = clone(profile);
+    const otherSide = side === 'BLUE' ? 'RED' : 'BLUE';
+    const currentTeam = this.config[key(side)];
+    const otherTeam = this.config[key(otherSide)];
+    if (currentTeam && sameSelectedTeam(profile, otherTeam) && !sameSelectedTeam(profile, currentTeam)) {
+      // 在设置页把一侧阵容选成另一侧正在使用的队伍，等价于互换蓝红席位；
+      // 控制器和叙事视角必须跟着队伍走，不能因为换了边就换了玩家操作的队伍。
+      this.config[key(side)] = clone(otherTeam);
+      this.config[key(otherSide)] = clone(currentTeam);
+      [this.config.controllers.BLUE, this.config.controllers.RED] = [this.config.controllers.RED, this.config.controllers.BLUE];
+      if (this.config.povConfig?.enabled && ['BLUE', 'RED'].includes(this.config.povConfig.side)) {
+        this.config.povConfig.side = this.config.povConfig.side === 'BLUE' ? 'RED' : 'BLUE';
+      }
+    } else {
+      this.config[key(side)] = clone(profile);
+    }
     this.persist();
     this.render();
+  }
+
+  syncSeriesSideAssignments(patch) {
+    if (!patch || typeof patch !== 'object') return;
+    const next = {
+      blueTeam: patch.blueTeam ?? this.config.blueTeam,
+      redTeam: patch.redTeam ?? this.config.redTeam,
+      controllers: patch.controllers ?? this.config.controllers,
+      povConfig: patch.povConfig ?? this.config.povConfig,
+    };
+    const changed = ['blueTeam', 'redTeam', 'controllers', 'povConfig'].some(
+      (field) => JSON.stringify(this.config[field]) !== JSON.stringify(next[field])
+    );
+    if (!changed) return;
+    this.config.blueTeam = clone(next.blueTeam);
+    this.config.redTeam = clone(next.redTeam);
+    this.config.controllers = clone(next.controllers);
+    this.config.povConfig = clone(next.povConfig);
+    this.persist();
+    if (this.overlay && !this.overlay.classList?.contains?.('mc-hidden')) this.render();
   }
 
   setStage(id) {
@@ -1302,6 +1353,7 @@ export class AppShell {
       seatDateIssues: (team, side) => this.seatDateIssues(team, side), profilesResolved: true,
       ineligiblePlayers: (team) => this.calendar.ineligiblePlayers(team, this.selection.currentDate),
       careerScheduleReady: Array.isArray(this.careerSchedule),
+      seriesInProgress: this.isSeriesInProgress(),
     };
     const tab = this.tabs[this.tab];
     const careerEnabled = Boolean(this.config.careerMode?.enabled);
@@ -1318,10 +1370,41 @@ export class AppShell {
     const activeSeriesLabel = this.pure.series?.phase === 'IN_GAME' && this.pure.board
       ? `（第 ${this.pure.series.currentGame} 局 · 蓝 ${esc(this.pure.board.blueTeam?.team_tag || '')} vs 红 ${esc(this.pure.board.redTeam?.team_tag || '')}）`
       : '';
-    const resumeBtn = this.pure.hasActiveMatch() ? `<button class="mc-tool-btn is-pick-ready" data-hub-resume>▶ 返回当前对局${activeSeriesLabel}</button>` : '';
-    root.innerHTML = `<div class="mc-client-shell mc-hub-shell"><header class="mc-hub-header"><div class="mc-hub-header-main"><span class="mc-hub-brand"><img class="mc-hub-brand-icon" src="${esc(LOL_LAUNCHER_ICON_URL)}" alt="" aria-hidden="true" draggable="false" /><span>传奇永不灭</span></span><div data-hub-summary class="mc-hub-summary">${this.renderSummaryHtml()}</div></div><div class="mc-hub-actions">${resumeBtn}<button class="mc-tool-btn" data-hub-tactical-board>📋 战术板</button><button class="mc-tool-btn" data-hub-quick-start ${inspection ? 'disabled title="请先返回当前生涯日或跳转到预览日"' : ''}>${this.pure.hasActiveMatch() ? '新开 BP' : '启动 BP'}</button><button class="mc-tool-btn" data-hub-close>✕ 收起</button></div></header>
-    <nav class="mc-hub-nav" aria-label="大厅">${Object.entries(TABS).map(([id, name]) => `<button class="mc-tool-btn ${this.tab === id ? 'is-pick-ready' : ''}" data-hub-tab="${id}" aria-current="${this.tab === id ? 'page' : 'false'}">${name}</button>`).join('')}</nav><p class="mc-error-strip" data-hub-notice role="status" ${this.notice ? '' : 'hidden'}>${esc(this.notice)}</p><p class="mc-error-strip" data-hub-save-warning role="status" ${this.saveWarning ? '' : 'hidden'}>${esc(this.saveWarning)}</p><main class="mc-hub-body">${content}</main>${inspection ? '' : this.renderPreMatchModal()}</div>`;
+    const resumeBtn = this.pure.hasActiveMatch() ? `<button class="mc-tool-btn is-pick-ready mc-hub-resume-btn" data-hub-resume>▶ 返回对局${activeSeriesLabel}</button>` : '';
+    const soundOn = this.config.soundEnabled !== false;
+    const soundIcon = soundOn
+      ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
+      : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+    const boardIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>';
+    const swordIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/><path d="M14.5 6.5L18 3h3v3l-3.5 3.5"/><path d="M5 14l4 4"/><path d="M7 17l-3 3"/><path d="M3 19l2 2"/></svg>';
+    const closeIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    const mobileNavCalActive = this.tab === 'calendar' && this.tabs.calendar.subTab === 'calendar';
+    const mobileNavMetaActive = this.tab === 'calendar' && this.tabs.calendar.subTab !== 'calendar';
+    const mobileBottomNav = `<nav class="mc-mobile-bottom-nav" aria-label="移动端主导航">
+      <button type="button" class="mc-mobile-nav-item ${mobileNavCalActive ? 'is-active' : ''}" data-mobile-nav-tab="calendar" data-mobile-subtab="calendar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span>赛程</span></button>
+      <button type="button" class="mc-mobile-nav-item ${this.tab === 'teams' ? 'is-active' : ''}" data-mobile-nav-tab="teams"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>战队</span></button>
+      <button type="button" class="mc-mobile-nav-item ${mobileNavMetaActive ? 'is-active' : ''}" data-mobile-nav-tab="calendar" data-mobile-subtab="meta"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>资料</span></button>
+      <button type="button" class="mc-mobile-nav-item ${this.tab === 'settings' ? 'is-active' : ''}" data-mobile-nav-tab="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>设置</span></button>
+    </nav>`;
+    root.innerHTML = `<div class="mc-client-shell mc-hub-shell"><header class="mc-hub-header"><div class="mc-hub-header-main"><span class="mc-hub-brand"><img class="mc-hub-brand-icon" src="${esc(LOL_LAUNCHER_ICON_URL)}" alt="" aria-hidden="true" draggable="false" /><span>传奇永不灭</span></span><nav class="mc-hub-nav" aria-label="大厅">${Object.entries(TABS).map(([id, name]) => `<button class="mc-hub-tab-btn ${this.tab === id ? 'is-active is-pick-ready' : ''}" data-hub-tab="${id}" aria-current="${this.tab === id ? 'page' : 'false'}">${name}</button>`).join('')}</nav><div data-hub-summary class="mc-hub-summary mc-sr-only">${this.renderSummaryHtml()}</div></div><div class="mc-hub-actions">${resumeBtn}<button type="button" class="mc-hub-icon-btn" data-hub-sound-toggle aria-pressed="${soundOn}" title="${soundOn ? '关闭音效' : '开启音效'}" aria-label="${soundOn ? '关闭音效' : '开启音效'}">${soundIcon}</button><button type="button" class="mc-hub-ghost-btn" data-hub-tactical-board title="战术板">${boardIcon}<span>战术板</span></button><button type="button" class="mc-hub-gold-btn" data-hub-quick-start ${inspection ? 'disabled title="请先返回当前生涯日或跳转到预览日"' : ''}>${swordIcon}<span>${this.pure.hasActiveMatch() ? '新开 BP' : '自由 BP'}</span></button><button type="button" class="mc-hub-close-btn" data-hub-close title="收起大厅" aria-label="收起大厅">${closeIcon}</button></div></header>
+    <p class="mc-error-strip" data-hub-notice role="status" ${this.notice ? '' : 'hidden'}>${esc(this.notice)}</p><p class="mc-error-strip" data-hub-save-warning role="status" ${this.saveWarning ? '' : 'hidden'}>${esc(this.saveWarning)}</p><main class="mc-hub-body">${content}</main>${mobileBottomNav}${inspection ? '' : this.renderPreMatchModal()}</div>`;
     root.querySelector('[data-hub-close]').onclick = () => this.close();
+    root.querySelector('[data-hub-sound-toggle]')?.addEventListener('click', () => {
+      this.config.soundEnabled = this.config.soundEnabled === false;
+      setGlobalSoundEnabled(this.config.soundEnabled);
+      this.persist({ preferencesOnly: true });
+      this.render();
+    });
+    root.querySelectorAll('[data-mobile-nav-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetTab = btn.dataset.mobileNavTab;
+        const targetSub = btn.dataset.mobileSubtab;
+        if (this.tab === 'settings' && targetTab !== 'settings') this.tabs.settings.abort();
+        this.notice = '';
+        if (targetTab === 'calendar' && targetSub) this.tabs.calendar.subTab = targetSub;
+        this.open(targetTab);
+      });
+    });
     root.querySelector('[data-hub-tactical-board]')?.addEventListener('click', () => this.toggleTacticalBoard());
     root.querySelector('[data-hub-resume]')?.addEventListener('click', () => { this.close(); this.pure.resume(); });
     const quickStart = root.querySelector('[data-hub-quick-start]');

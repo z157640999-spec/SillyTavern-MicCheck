@@ -24,6 +24,7 @@ export class PureBPStage extends LoLClientBPApp {
     this.onVisibilityChange = options.onVisibilityChange;
     this.onMatchLifecycleChange = options.onMatchLifecycleChange;
     this.onTacticalContextChange = options.onTacticalContextChange;
+    this.onSeriesSideChange = options.onSeriesSideChange;
     this.onSeriesComplete = options.onSeriesComplete;
     this.onSettingsChange = options.onSettingsChange;
     this.director = null;
@@ -53,6 +54,15 @@ export class PureBPStage extends LoLClientBPApp {
     this.initialSeriesSettings = null;
     this.initialSeriesOptions = null;
     this._renderedSeriesModalPhase = null;
+  }
+
+  #emitSeriesSideAssignments() {
+    this.onSeriesSideChange?.({
+      blueTeam: this.settings.blueTeam,
+      redTeam: this.settings.redTeam,
+      controllers: this.settings.controllers,
+      povConfig: this.settings.povConfig,
+    });
   }
 
   #mountGameBoard(stage, autoPlay = true) {
@@ -148,6 +158,7 @@ export class PureBPStage extends LoLClientBPApp {
       });
       // 第 1 局先进入抛硬币与选边阶段，待选边完成后再启动导演推演
       this.#mountGameBoard(stage, false);
+      this.#emitSeriesSideAssignments();
     } else {
       this.series = null;
       this.#mountGameBoard(stage, true);
@@ -248,6 +259,7 @@ export class PureBPStage extends LoLClientBPApp {
     }
     this.#mountGameBoard(this.currentStage, true);
     this.onTacticalContextChange?.();
+    this.#emitSeriesSideAssignments();
     return assignment;
   }
 

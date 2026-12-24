@@ -411,9 +411,9 @@ export async function runSmokeTest() {
       return buttons.map((btn) => ({ id: btn.dataset.hubTab, text: btn.textContent.trim() }));
     });
     const navTexts = navTabs.map((t) => t.text).join(' | ');
-    assert.ok(navTabs.some((t) => t.id === 'calendar' && t.text.includes('日历与抽签')), `Missing calendar tab: ${navTexts}`);
-    assert.ok(navTabs.some((t) => t.id === 'teams' && t.text.includes('LPL 战队')), `Missing teams tab: ${navTexts}`);
-    assert.ok(navTabs.some((t) => t.id === 'settings' && t.text.includes('设置与启动')), `Missing settings tab: ${navTexts}`);
+    assert.ok(navTabs.some((t) => t.id === 'calendar' && t.text.includes('赛事中心')), `Missing calendar tab: ${navTexts}`);
+    assert.ok(navTabs.some((t) => t.id === 'teams' && t.text.includes('战队档案')), `Missing teams tab: ${navTexts}`);
+    assert.ok(navTabs.some((t) => t.id === 'settings' && t.text.includes('对局设置')), `Missing settings tab: ${navTexts}`);
     checks.push({ name: 'hub_and_nav_tabs', ok: true, tabs: navTabs.map((t) => t.id) });
 
     // 3. Switch to Settings & Launch tab and verify [data-swap-seats] swaps blue/red team tags

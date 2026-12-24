@@ -3,6 +3,24 @@ import { fetchOnlineModels } from '../engine/opponent_ai_client.js';
 import { isPresetAvailable } from '../engine/worldbook_presets.js';
 import { detachPreset, escapeHtml } from './client_util.js';
 const deepClone = (value) => structuredClone(value);
+const OTHER_SIDE = { BLUE: 'RED', RED: 'BLUE' };
+
+/**
+ * 旧版 SETUP 弹窗的一键换边：保持“我方执子队伍/视角队伍”不随红蓝席位交换而改变。
+ * 当前主界面已不显示旧版 SETUP，但 LoLClientBPApp 兼容实例仍可能调用。
+ */
+export function swapLegacySetupSides(draft) {
+  if (!draft || typeof draft !== 'object') return draft;
+  [draft.blueTeam, draft.redTeam] = [draft.redTeam, draft.blueTeam];
+  if (OTHER_SIDE[draft.userSide]) draft.userSide = OTHER_SIDE[draft.userSide];
+  if (draft.controllers && typeof draft.controllers === 'object') {
+    [draft.controllers.BLUE, draft.controllers.RED] = [draft.controllers.RED, draft.controllers.BLUE];
+  }
+  if (draft.povConfig?.enabled && OTHER_SIDE[draft.povConfig.side]) {
+    draft.povConfig.side = OTHER_SIDE[draft.povConfig.side];
+  }
+  return draft;
+}
 
 export function renderLegacySetup() {
     // SETUP 摆盘与线上 API 设置弹窗
@@ -199,7 +217,7 @@ export function bindLegacySetup(root) {
 
       root.querySelector('#mc-swap-sides-btn')?.addEventListener('click', () => {
         syncFormDraft();
-        [draft.blueTeam, draft.redTeam] = [draft.redTeam, draft.blueTeam];
+        swapLegacySetupSides(draft);
         this.render();
       });
 

@@ -120,9 +120,10 @@ export class SettingsTab {
     this.audioImportTask = null;
   }
 
-  render({ saved, stage, stagePool = null, champions = null, presets, bridgeAvailable, seatDateIssues, profilesResolved, careerScheduleReady = true }) {
+  render({ saved, stage, stagePool = null, champions = null, presets, bridgeAvailable, seatDateIssues, profilesResolved, careerScheduleReady = true, seriesInProgress = false }) {
     const champsDict = champions || stagePool?.byId || {};
     const groups = groupWorldbookPresets(presets, stage, profilesResolved || saved.showCrossEraPresets, saved.currentDate);
+    const seatsLocked = Boolean(seriesInProgress);
     const errors = launchIssues(saved, stage, presets, bridgeAvailable, seatDateIssues);
     const thinkingMode = saved.thinkingMode === 'strategic' ? 'strategic' : 'fast';
     const apiPresets = Array.isArray(saved.apiPresets) ? saved.apiPresets : [];
@@ -156,12 +157,13 @@ export class SettingsTab {
       const list = groups.map((g) => `<optgroup label="${esc(g.label)}">${g.presets.map((p) => `<option value="${esc(p.preset_id)}" ${chosen(team?.preset_id, p.preset_id)}>[${esc(p.season)}] ${esc(p.team_name)}</option>`).join('')}</optgroup>`).join('');
       const hasActive = groups.some((g) => g.presets.some((p) => p.preset_id === team?.preset_id));
       const controls = Object.entries(CONTROLLER_LABELS).filter(([id]) => id !== 'SESSION_BRIDGE' || bridgeAvailable);
+      const lockAttr = seatsLocked ? ' disabled title="当前系列赛进行中，蓝红阵容与执子方已锁定"' : '';
       const isBlue = side === 'BLUE';
       const displayTag = team?.team_tag || team?.team_name || '未选战队';
       const displaySub = team?.team_name && team.team_name !== displayTag ? team.team_name : '';
       const sideRoleLabel = isBlue ? '蓝色方 · 先禁先选' : '红色方 · 后手 Counter';
-      return `<div class="mc-hub-card mc-seat-card ${isBlue ? 'is-seat-blue' : 'is-seat-red'}" data-seat-card="${side}"><h3 class="mc-team-inline mc-seat-card-head">${team ? renderTeamLogo(team, { date: saved.currentDate, size: 28 }) : ''}<span class="mc-seat-card-title"><strong>${esc(displayTag)}</strong>${displaySub ? `<small>${esc(displaySub)}</small>` : ''}</span><span class="mc-seat-side-tag ${isBlue ? 'is-blue' : 'is-red'}">${sideRoleLabel}</span></h3><label>阵容<select class="mc-select" data-seat="${side}"><option value="" ${hasActive ? '' : 'selected'}>${team?.preset_id && !hasActive ? '请选择当日阵容' : esc(team?.team_name || '请选择阵容')}</option>${list}</select></label>
-        <label>执子方<select class="mc-select" data-controller="${side}">${controls.map(([id, label]) => `<option value="${id}" ${chosen(saved.controllers[side], id)}>${esc(label)}</option>`).join('')}</select></label><button type="button" class="mc-tool-btn" data-customize="${side}">自定义阵容</button></div>`;
+      return `<div class="mc-hub-card mc-seat-card ${isBlue ? 'is-seat-blue' : 'is-seat-red'}" data-seat-card="${side}"><h3 class="mc-team-inline mc-seat-card-head">${team ? renderTeamLogo(team, { date: saved.currentDate, size: 28 }) : ''}<span class="mc-seat-card-title"><strong>${esc(displayTag)}</strong>${displaySub ? `<small>${esc(displaySub)}</small>` : ''}</span><span class="mc-seat-side-tag ${isBlue ? 'is-blue' : 'is-red'}">${sideRoleLabel}</span></h3><label>阵容<select class="mc-select" data-seat="${side}"${lockAttr}><option value="" ${hasActive ? '' : 'selected'}>${team?.preset_id && !hasActive ? '请选择当日阵容' : esc(team?.team_name || '请选择阵容')}</option>${list}</select></label>
+        <label>执子方<select class="mc-select" data-controller="${side}"${lockAttr}>${controls.map(([id, label]) => `<option value="${id}" ${chosen(saved.controllers[side], id)}>${esc(label)}</option>`).join('')}</select></label><button type="button" class="mc-tool-btn" data-customize="${side}"${lockAttr}>自定义阵容</button></div>`;
     }).join('');
     const channel = (id) => {
       const cfg = saved.apiChannels[id];
@@ -261,13 +263,14 @@ export class SettingsTab {
 
       <div class="mc-cal-panel" data-settings-panel="match" ${active === 'match' ? '' : 'hidden'}>
         <div class="mc-cal-stack">
+          ${seatsLocked ? `<p class="mc-series-lock-note" role="status">🔒 当前系列赛进行中：蓝红阵容、执子方与换边已锁定，避免与当前对局不一致。请返回当前对局完成系列赛后再修改。</p>` : ''}
           <div class="mc-hub-card">
             <h3>🎮 对战模式与赛制</h3>
             <div class="mc-hub-actions">
-              <button type="button" class="mc-tool-btn" data-match-mode="SINGLE">单人执子</button>
-              <button type="button" class="mc-tool-btn" data-match-mode="DUEL">双 AI 斗蛐蛐</button>
-              <button type="button" class="mc-tool-btn" data-match-mode="MANUAL">双人手动</button>
-              <button type="button" class="mc-tool-btn" data-swap-seats>⇄ 互换蓝红席位</button>
+              <button type="button" class="mc-tool-btn" data-match-mode="SINGLE"${seatsLocked ? ' disabled' : ''}>单人执子</button>
+              <button type="button" class="mc-tool-btn" data-match-mode="DUEL"${seatsLocked ? ' disabled' : ''}>双 AI 斗蛐蛐</button>
+              <button type="button" class="mc-tool-btn" data-match-mode="MANUAL"${seatsLocked ? ' disabled' : ''}>双人手动</button>
+              <button type="button" class="mc-tool-btn" data-swap-seats${seatsLocked ? ' disabled' : ''}>⇄ 互换蓝红席位</button>
               <label>比赛赛制<select class="mc-select" data-setting="seriesFormat"><option value="BO1" ${chosen(saved.seriesFormat || 'BO3', 'BO1')}>BO1（一局定胜负）</option><option value="BO3" ${chosen(saved.seriesFormat || 'BO3', 'BO3')}>BO3（三局两胜）</option><option value="BO5" ${chosen(saved.seriesFormat || 'BO3', 'BO5')}>BO5（五局三胜）</option></select></label>
               <label class="mc-switch-inline"><input type="checkbox" data-setting="showCrossEraPresets" ${bool(saved.showCrossEraPresets)}> 允许跨赛季或赛段的国际阵容（LPL 始终按日期）</label>
             </div>
@@ -447,7 +450,7 @@ export class SettingsTab {
     </section>`;
   }
 
-  bind(root, { saved, stage, stagePool = null, timeline = [], schedule = null, presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, persistPreferences = persist, notify, updateSummary, setTeam, customize, launch, resetCalendarProgress }) {
+  bind(root, { saved, stage, stagePool = null, timeline = [], schedule = null, presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, persistPreferences = persist, notify, updateSummary, setTeam, customize, launch, resetCalendarProgress, seriesInProgress = false }) {
     const seasonPresets = Array.isArray(allPresets) && allPresets.length ? allPresets : presets;
     const champsDict = champions || stagePool?.byId || {};
     const warnings = root.querySelector('[data-launch-issues]');
@@ -778,15 +781,21 @@ export class SettingsTab {
       return !issues.length;
     };
     for (const picker of root.querySelectorAll('[data-seat]')) picker.onchange = () => {
+      if (seriesInProgress) return;
       const profile = presets.find((p) => p.preset_id === picker.value);
       if (profile) setTeam(picker.dataset.seat, saved.teamOverrides[profile.preset_id] ?? profile);
     };
-    for (const button of root.querySelectorAll('[data-customize]')) button.onclick = () => customize(button.dataset.customize);
+    for (const button of root.querySelectorAll('[data-customize]')) button.onclick = () => {
+      if (seriesInProgress) return;
+      customize(button.dataset.customize);
+    };
     for (const input of root.querySelectorAll('[data-controller]')) input.onchange = () => {
+      if (seriesInProgress) return;
       saved.controllers[input.dataset.controller] = input.value;
       persistPreferences(); updateSummary(); validate();
     };
     for (const button of root.querySelectorAll('[data-match-mode]')) button.onclick = () => {
+      if (seriesInProgress) return;
       const mode = button.dataset.matchMode;
       const keep = ['BLUE', 'RED'].includes(saved.povConfig.side) ? saved.povConfig.side : 'RED';
       saved.controllers = mode === 'DUEL' ? { BLUE: 'LOCAL_SMART', RED: 'LOCAL_SMART' } : mode === 'MANUAL' ? { BLUE: 'HUMAN', RED: 'HUMAN' } : { BLUE: keep === 'BLUE' ? 'HUMAN' : 'LOCAL_SMART', RED: keep === 'RED' ? 'HUMAN' : 'LOCAL_SMART' };
@@ -795,6 +804,7 @@ export class SettingsTab {
       persistPreferences(); refresh();
     };
     root.querySelector('[data-swap-seats]')?.addEventListener('click', () => {
+      if (seriesInProgress) return;
       [saved.blueTeam, saved.redTeam] = [saved.redTeam, saved.blueTeam];
       [saved.controllers.BLUE, saved.controllers.RED] = [saved.controllers.RED, saved.controllers.BLUE];
       if (saved.povConfig?.enabled && ['BLUE', 'RED'].includes(saved.povConfig.side)) {
