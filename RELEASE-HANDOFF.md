@@ -1,9 +1,9 @@
-# SillyTavern-MicCheck v4.3.10 · 发布交接
+# SillyTavern-MicCheck v4.3.11 · 发布交接
 
 ## 给接手发布的人
 
 1. 把 ZIP 顶层 `SillyTavern-MicCheck` 里的**内容**放到 GitHub 仓库根目录。检查根目录直接有 [manifest.json](<manifest.json>)，不是再套一层目录；源码无需构建、不需要安装 npm 依赖。
-2. 用 Node.js 24 跑 `npm test`（当前 446 项）；同时运行 `npm run lint`、`npm run typecheck`，有 Chromium 时运行 `npm run test:smoke`。受工具沙箱约束时用 `node --test --test-isolation=none tests/*.test.mjs`。确认清单与包版本均为 `4.3.10`，再打 `v4.3.10` 标签。可将这个源码 ZIP 作为 GitHub Release 附件。
+2. 用 Node.js 24 跑 `npm test`（当前 485 项）；同时运行 `npm run lint`、`npm run typecheck`，有 Chromium 时运行 `npm run test:smoke`。受工具沙箱约束时用 `node --test --test-isolation=none tests/*.test.mjs`。确认清单与包版本均为 `4.3.11`，再打 `v4.3.11` 标签。可将这个源码 ZIP 作为 GitHub Release 附件。
 3. 项目现按 MIT 许可证发布，见 [LICENSE](<LICENSE>)；代码、历史数据和图片相关权利仍由权利人确认。没有打包原声音乐。勿提交 API Key、回合桥 Token、酒馆聊天或个人存档。
 4. 如要在酒馆扩展管理器显示仓库链接，发布方可在清单加入自己的 `homePage`，不要留占位地址；仓库发布后按 [README 的安装方式](<README.md#安装与预览方式>)验证实际安装。不要用编辑器/预览能打开来代替真酒馆验收。
 
@@ -29,3 +29,4 @@
 - 日期覆盖是内置的历史数据模板，不等同于逐日真实补丁和逐场首发。真实酒馆实例、移动浏览器、线上 API 与其他剧情扩展的组合由发布方验收；完整清单见 [LIVE_ACCEPTANCE_CHECKLIST.md](<docs/LIVE_ACCEPTANCE_CHECKLIST.md>)。
 - S10–S16 隐藏日历骨架、S6–S16 战术库、S6–S9 本地比赛模拟引擎及 S6 资源/环境模块是默认不接入主界面的底层模块，不改变当前 S6–S9 玩法和数据上限。
 - v4.3.9 中登记的红蓝换边遗留问题已在本版修复：手动反向选队、旧版 SETUP 一键互换、系列赛进行中设置页席位同步；系列赛进行中还会锁定对阵设置，避免与当前对局分叉。
+- v4.3.11 新增 14 张城市主题背景和 4 张赛事横幅；发布方仍需确认这些图片及相关数据的授权与署名要求。主分支中短暂出现的 S6 局内装备商店/模拟预览实验未纳入本正式版。
