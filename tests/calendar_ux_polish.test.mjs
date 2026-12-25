@@ -81,7 +81,7 @@ test('问题1：第一页底部统一收纳至 mc-cal-compact-meta，英雄变�
   assert.match(htmlOct11, /<div class="mc-cal-compact-meta">/);
   assert.match(htmlOct11, /<details class="mc-cal-champ-card is-compact">/);
   assert.match(htmlOct11, /<details class="mc-cal-sys-card is-realm-update is-compact">/);
-  assert.match(htmlOct11, /查看详情 ▾/);
+  assert.match(htmlOct11, /展开 ⌄/);
 });
 
 test('问题2：已结算比赛自动合拢沉底至同日赛程末尾，未打完比赛顶替 Hero 位；全部打完时 Hero 展示最后一场', () => {
@@ -360,3 +360,376 @@ test('问题3兜底：纯 DomStub 无局部容器且未渲染 _seasonHubCtx 时�
   assert.equal(tab.seasonTeamSearch, 'RNG');
   assert.equal(tab.mobileDrawer, 'transfers');
 });
+
+test('英雄上线与解禁 Tab：S7 按英雄合并横向时间线渲染并支持无 stagePool 安全回退', () => {
+  const calendar = createCalendarMaster(
+    baseOptions.timelineStages,
+    baseOptions.worldbookPresets,
+    baseOptions.calendarData,
+    baseOptions.championsDict,
+  );
+  const oct05 = calendar.resolve('2017-10-05');
+  const stagePool = {
+    byId: {
+      Xayah: { id: 'Xayah', epithet_cn: '逆羽', splash_url: 'https://cdn.example/Xayah_0.jpg' },
+      Rakan: { id: 'Rakan', epithet_cn: '幻翎', splash_url: 'https://cdn.example/Rakan_0.jpg' },
+      Kayn: { id: 'Kayn', epithet_cn: '影流之镰', splash_url: 'https://cdn.example/Kayn_0.jpg' },
+      Ornn: { id: 'Ornn', epithet_cn: '山隐之焰', splash_url: 'https://cdn.example/Ornn_0.jpg' },
+      Zoe: { id: 'Zoe', epithet_cn: '暮光星灵', splash_url: 'https://cdn.example/Zoe_0.jpg' },
+    },
+  };
+  const tab = new CalendarTab({
+    timelineStages: baseOptions.timelineStages,
+    worldbookPresets: baseOptions.worldbookPresets,
+    history: baseOptions.tournamentHistory,
+    lplSchedule: baseOptions.lplSchedule,
+  });
+
+  const html = tab.render(oct05.stage, stagePool, {}, '2017-10-05', {}, {}, null, '', null, { lazyPanels: true });
+  const releasesPanel = html.split('data-cal-highlight-panel="releases"')[1].split('data-cal-highlight-panel="reworks"')[0];
+
+  assert.match(releasesPanel, /champion_timeline\.jpg/);
+  assert.match(releasesPanel, /CHAMPION TIMELINE/);
+  assert.match(releasesPanel, /5 位新英雄 · 10 条记录/);
+
+  const rows = [...releasesPanel.matchAll(/class="mc-rel-row[^"]*"/g)];
+  assert.equal(rows.length, 5);
+  assert.match(releasesPanel, /逆羽/);
+  assert.match(releasesPanel, /33 天/);
+  assert.match(releasesPanel, /74 天/);
+  assert.match(releasesPanel, /04\.19/);
+  assert.match(releasesPanel, /05\.22/);
+  assert.match(releasesPanel, /08\.23/);
+  assert.match(releasesPanel, /11\.05/);
+  assert.match(releasesPanel, /Patch 7\.8/);
+  assert.match(releasesPanel, /Patch 7\.10/);
+  assert.match(releasesPanel, /Patch 7\.17/);
+  assert.match(releasesPanel, /Patch 7\.21/);
+  assert.match(releasesPanel, /data-cal-day="2017-04-19"/);
+  assert.match(releasesPanel, /data-cal-day="2017-08-23"/);
+  assert.match(releasesPanel, /https:\/\/cdn\.example\/Xayah_0\.jpg/);
+
+  // 无 stagePool 传入时安全回退到 DDragon splash_url 且不报错
+  const tabNoPool = new CalendarTab({
+    timelineStages: baseOptions.timelineStages,
+    worldbookPresets: baseOptions.worldbookPresets,
+    history: baseOptions.tournamentHistory,
+    lplSchedule: baseOptions.lplSchedule,
+  });
+  const htmlNoPool = tabNoPool.renderSystemCalendar(oct05.stage, {}, '2017-10-05');
+  const releasesNoPool = htmlNoPool.split('data-cal-highlight-panel="releases"')[1].split('data-cal-highlight-panel="reworks"')[0];
+  assert.equal([...releasesNoPool.matchAll(/class="mc-rel-row[^"]*"/g)].length, 5);
+  assert.match(releasesNoPool, /https:\/\/ddragon\.leagueoflegends\.com\/cdn\/img\/champion\/splash\/Xayah_0\.jpg/);
+});
+
+test('当日服务器更新富卡片：2017-01-11 美测服 7.2 + 韩服 7.1 双列渲染、自动数值对比与官方 Riot 素材', () => {
+  const calendar = createCalendarMaster(
+    baseOptions.timelineStages,
+    baseOptions.worldbookPresets,
+    baseOptions.calendarData,
+    baseOptions.championsDict,
+  );
+  const tab = new CalendarTab({
+    timelineStages: baseOptions.timelineStages,
+    worldbookPresets: baseOptions.worldbookPresets,
+    history: baseOptions.tournamentHistory,
+    lplSchedule: baseOptions.lplSchedule,
+  });
+
+  const jan11 = calendar.resolve('2017-01-11');
+  const html = tab.renderSystemCalendar(jan11.stage, {}, '2017-01-11');
+  const sysSection = html.split('<details class="mc-cal-sys-card is-realm-update is-compact">')[1].split('</details>')[0];
+
+  assert.match(sysSection, /mc-sys-summary-bar/);
+  assert.match(sysSection, /mc-sys-realm-grid/);
+  assert.equal([...sysSection.matchAll(/mc-sys-rich-card/g)].length, 4);
+
+  // 自动提取并渲染数值对比行
+  const diffLines = [...sysSection.matchAll(/<div class="mc-sys-diff-line">[\s\S]*?<\/div>/g)].map((m) => m[0]);
+  assert.equal(diffLines.length, 4);
+  const allDiffText = diffLines.join('\n');
+  assert.match(allDiffText, /5:00–5:30[\s\S]*6:00–6:30/);
+  assert.match(allDiffText, /40%[\s\S]*60%/);
+  assert.match(allDiffText, /210[\s\S]*200/);
+  assert.match(allDiffText, /150[\s\S]*120/);
+
+  // 官方本地装备图标与零 AI 生图路径
+  assert.match(sysSection, /\/assets\/items\/6\.18\/3134\.png/);
+  assert.match(sysSection, /\/assets\/items\/6\.18\/3512\.png/);
+  assert.doesNotMatch(html, /ai-generated/i);
+});
+
+test('重做与技能机制 Tab：S7 虚空之杖顶封 + 横向时间线渲染并支持无 stagePool 安全回退', () => {
+  const calendar = createCalendarMaster(
+    baseOptions.timelineStages,
+    baseOptions.worldbookPresets,
+    baseOptions.calendarData,
+    baseOptions.championsDict,
+  );
+  const oct05 = calendar.resolve('2017-10-05');
+  const stagePool = {
+    byId: {
+      Warwick: { id: 'Warwick', epithet_cn: '祖安怒兽', splash_url: 'https://cdn.example/Warwick_0.jpg' },
+      Galio: { id: 'Galio', epithet_cn: '正义巨像', splash_url: 'https://cdn.example/Galio_0.jpg' },
+      Maokai: { id: 'Maokai', epithet_cn: '扭曲树精', splash_url: 'https://cdn.example/Maokai_0.jpg' },
+      Urgot: { id: 'Urgot', epithet_cn: '无畏战车', splash_url: 'https://cdn.example/Urgot_0.jpg' },
+      Evelynn: { id: 'Evelynn', epithet_cn: '痛苦之拥', splash_url: 'https://cdn.example/Evelynn_0.jpg' },
+    },
+  };
+  const tab = new CalendarTab({
+    timelineStages: baseOptions.timelineStages,
+    worldbookPresets: baseOptions.worldbookPresets,
+    history: baseOptions.tournamentHistory,
+    lplSchedule: baseOptions.lplSchedule,
+  });
+
+  const html = tab.render(oct05.stage, stagePool, {}, '2017-10-05', {}, {}, null, '', null, { lazyPanels: true });
+  const reworksPanel = html.split('data-cal-highlight-panel="reworks"')[1].split('data-cal-highlight-panel="disabled"')[0];
+
+  assert.match(reworksPanel, /REWORK &amp; MECHANICS/);
+  assert.match(reworksPanel, /\/assets\/event_banners\/void_staff\.jpg/);
+  assert.doesNotMatch(reworksPanel, /3135\.png/);
+  assert.doesNotMatch(reworksPanel, /Malzahar_0\.jpg/);
+  assert.match(reworksPanel, /5 项重大改版/);
+
+  const rows = [...reworksPanel.matchAll(/class="mc-rw-row[^"]*"/g)];
+  assert.equal(rows.length, 5);
+  assert.match(reworksPanel, /沃里克/);
+  assert.match(reworksPanel, /加里奥/);
+  assert.match(reworksPanel, /茂凯 \/ 猪妹 \/ 扎克/);
+  assert.match(reworksPanel, /厄加特/);
+  assert.match(reworksPanel, /伊芙琳/);
+  assert.match(reworksPanel, /VGU 重做/);
+  assert.match(reworksPanel, /群体大改/);
+  assert.match(reworksPanel, /01\.25/);
+  assert.match(reworksPanel, /Patch 7\.2/);
+  assert.match(reworksPanel, /05\.03/);
+  assert.match(reworksPanel, /Patch 7\.9/);
+  assert.match(reworksPanel, /10\.11/);
+  assert.match(reworksPanel, /Patch 7\.20/);
+  assert.match(reworksPanel, /data-cal-day="2017-01-25"/);
+  assert.match(reworksPanel, /data-cal-day="2017-05-03"/);
+  assert.match(reworksPanel, /data-cal-day="2017-10-11"/);
+  assert.match(reworksPanel, /https:\/\/cdn\.example\/Warwick_0\.jpg/);
+
+  // 无 stagePool 传入时安全回退到 DDragon splash_url 且不报错
+  const tabNoPool = new CalendarTab({
+    timelineStages: baseOptions.timelineStages,
+    worldbookPresets: baseOptions.worldbookPresets,
+    history: baseOptions.tournamentHistory,
+    lplSchedule: baseOptions.lplSchedule,
+  });
+  const htmlNoPool = tabNoPool.renderSystemCalendar(oct05.stage, {}, '2017-10-05');
+  const reworksNoPool = htmlNoPool.split('data-cal-highlight-panel="reworks"')[1].split('data-cal-highlight-panel="disabled"')[0];
+  assert.equal([...reworksNoPool.matchAll(/class="mc-rw-row[^"]*"/g)].length, 5);
+  assert.match(reworksNoPool, /https:\/\/ddragon\.leagueoflegends\.com\/cdn\/img\/champion\/splash\/Warwick_0\.jpg/);
+});
+
+test('比赛禁用英雄 Tab：S7 死亡之帽顶封 + 横向时间线渲染、无 stagePool 安全回退与 S8 空状态', () => {
+  const calendar = createCalendarMaster(
+    baseOptions.timelineStages,
+    baseOptions.worldbookPresets,
+    baseOptions.calendarData,
+    baseOptions.championsDict,
+  );
+  const oct05 = calendar.resolve('2017-10-05');
+  const stagePool = {
+    byId: {
+      Xayah: { id: 'Xayah', epithet_cn: '逆羽', splash_url: 'https://cdn.example/Xayah_0.jpg' },
+      Rakan: { id: 'Rakan', epithet_cn: '幻翎', splash_url: 'https://cdn.example/Rakan_0.jpg' },
+      Ornn: { id: 'Ornn', epithet_cn: '山隐之焰', splash_url: 'https://cdn.example/Ornn_0.jpg' },
+    },
+  };
+  const tab = new CalendarTab({
+    timelineStages: baseOptions.timelineStages,
+    worldbookPresets: baseOptions.worldbookPresets,
+    history: baseOptions.tournamentHistory,
+    lplSchedule: baseOptions.lplSchedule,
+  });
+
+  const html = tab.render(oct05.stage, stagePool, {}, '2017-10-05', {}, {}, null, '', null, { lazyPanels: true });
+  const disabledPanel = html.split('data-cal-highlight-panel="disabled"')[1].split('data-cal-highlight-panel="mechanics"')[0];
+
+  assert.match(disabledPanel, /\/assets\/event_banners\/rabadon_hat\.jpg/);
+  assert.match(disabledPanel, /EVENT DISABLED/);
+  assert.match(disabledPanel, /3 位默认禁用/);
+
+  const rows = [...disabledPanel.matchAll(/class="mc-dis-row[^"]*"/g)];
+  assert.equal(rows.length, 3);
+  assert.match(disabledPanel, /霞/);
+  assert.match(disabledPanel, /洛/);
+  assert.match(disabledPanel, /奥恩/);
+  assert.match(disabledPanel, /12 天/);
+  assert.match(disabledPanel, /31 天/);
+  assert.match(disabledPanel, /Patch 7\.8/);
+  assert.match(disabledPanel, /Patch 7\.18/);
+  assert.match(disabledPanel, /data-cal-day="2017-05-10"/);
+  assert.match(disabledPanel, /data-cal-day="2017-10-05"/);
+  assert.match(disabledPanel, /https:\/\/cdn\.example\/Xayah_0\.jpg/);
+
+  // 无 stagePool 传入时安全回退到 DDragon splash_url 且不报错
+  const tabNoPool = new CalendarTab({
+    timelineStages: baseOptions.timelineStages,
+    worldbookPresets: baseOptions.worldbookPresets,
+    history: baseOptions.tournamentHistory,
+    lplSchedule: baseOptions.lplSchedule,
+  });
+  const htmlNoPool = tabNoPool.renderSystemCalendar(oct05.stage, {}, '2017-10-05');
+  const disabledNoPool = htmlNoPool.split('data-cal-highlight-panel="disabled"')[1].split('data-cal-highlight-panel="mechanics"')[0];
+  assert.equal([...disabledNoPool.matchAll(/class="mc-dis-row[^"]*"/g)].length, 3);
+  assert.match(disabledNoPool, /https:\/\/ddragon\.leagueoflegends\.com\/cdn\/img\/champion\/splash\/Ornn_0\.jpg/);
+
+  // S8 无官方比赛禁用英雄记录：仍展示 Hero 横幅 + 空状态提示
+  const s8Day = calendar.resolve('2018-10-10');
+  const tabS8 = new CalendarTab({
+    timelineStages: baseOptions.timelineStages,
+    worldbookPresets: baseOptions.worldbookPresets,
+    history: baseOptions.tournamentHistory,
+    lplSchedule: baseOptions.lplSchedule,
+  });
+  const htmlS8 = tabS8.renderSystemCalendar(s8Day.stage, {}, '2018-10-10');
+  const disabledS8 = htmlS8.split('data-cal-highlight-panel="disabled"')[1].split('data-cal-highlight-panel="mechanics"')[0];
+  assert.match(disabledS8, /\/assets\/event_banners\/rabadon_hat\.jpg/);
+  assert.match(disabledS8, /EVENT DISABLED/);
+  assert.match(disabledS8, /0 位默认禁用/);
+  assert.match(disabledS8, /2018 年暂无官方比赛禁用英雄记录/);
+  assert.equal([...disabledS8.matchAll(/class="mc-dis-row[^"]*"/g)].length, 0);
+});
+
+test('本月版本重构为版本×四服矩阵时间表 + 左侧显示筛选垂直金色复选框（2017-02-08）', () => {
+  const calendar = createCalendarMaster(
+    baseOptions.timelineStages,
+    baseOptions.worldbookPresets,
+    baseOptions.calendarData,
+    baseOptions.championsDict,
+  );
+  const feb08 = calendar.resolve('2017-02-08');
+  const tab = new CalendarTab({
+    timelineStages: baseOptions.timelineStages,
+    worldbookPresets: baseOptions.worldbookPresets,
+    history: baseOptions.tournamentHistory,
+    lplSchedule: baseOptions.lplSchedule,
+  });
+
+  const html = tab.renderSystemCalendar(feb08.stage, {}, '2017-02-08');
+  const mechanicsPanel = html.split('data-cal-highlight-panel="mechanics"')[1].split('class="mc-sh-mobile-bar"')[0];
+
+  // 1. mc-sh-month-updates-wrap 仍在 mc-sh-mech-timeline 之前
+  const updatesIdx = mechanicsPanel.indexOf('mc-sh-month-updates-wrap');
+  const timelineIdx = mechanicsPanel.indexOf('mc-sh-mech-timeline');
+  assert.notEqual(updatesIdx, -1, '应包含 mc-sh-month-updates-wrap');
+  assert.notEqual(timelineIdx, -1, '应包含 mc-sh-mech-timeline');
+  assert.ok(updatesIdx < timelineIdx, '本月版本应位于峡谷机制时间线之前');
+
+  // 2. 本月版本矩阵包含表头、版本行、日期按钮、7.2/7.3、查看 2 月 8 日更新及跳转属性
+  const monthSection = html.split('aria-label="本月版本"')[1].split('</section>')[0];
+  assert.match(monthSection, /class="mc-mu-matrix-head[^"]*"/);
+  assert.match(monthSection, /class="mc-mu-matrix-row[^"]*"/);
+  assert.match(monthSection, /class="mc-mu-day-btn[^"]*"/);
+  assert.match(monthSection, />7\.2</);
+  assert.match(monthSection, />7\.3</);
+  assert.match(monthSection, /查看 2 月 8 日更新/);
+  assert.match(monthSection, /data-cal-jump-sys-date="2017-02-08"/);
+
+  // 3. 左侧显示筛选面板包含 .mc-filter-check，且保留全部 9 个 data-cal-filter-key 与 3 个预设按钮
+  const filterPanel = html.split('data-cal-filter-panel')[1].split('class="mc-sidebar-divider"')[0];
+  assert.match(filterPanel, /class="mc-filter-check"/);
+  const filterKeys = [...filterPanel.matchAll(/data-cal-filter-key="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(filterKeys.length, 9);
+  assert.deepEqual(filterKeys, [
+    'matches', 'champion', 'system', 'transfer',
+    'realmPBE', 'realmTR', 'realmCN', 'realmKR', 'hotfix',
+  ]);
+  const presets = [...filterPanel.matchAll(/data-cal-filter-preset="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(presets, ['all', 'minimal', 'patches']);
+});
+
+test('手机端适配：第二页横向赛事分类条 + 第一页悬浮完整月历弹层开关与选日自动收起', () => {
+  const calendar = createCalendarMaster(
+    baseOptions.timelineStages,
+    baseOptions.worldbookPresets,
+    baseOptions.calendarData,
+    baseOptions.championsDict,
+  );
+  const oct05 = calendar.resolve('2017-10-05');
+  const tab = new CalendarTab({
+    timelineStages: baseOptions.timelineStages,
+    worldbookPresets: baseOptions.worldbookPresets,
+    history: baseOptions.tournamentHistory,
+    lplSchedule: baseOptions.lplSchedule,
+  });
+
+  const html = tab.renderSystemCalendar(oct05.stage, {}, '2017-10-05');
+
+  // 1. 第二页手机端横向分类条 .mc-sh-mobile-cats 及 4 个分类按钮
+  assert.match(html, /class="mc-sh-mobile-cats"/);
+  const mobileCatsBlock = html.split('class="mc-sh-mobile-cats"')[1].split('class="mc-sh-hero')[0];
+  const mcatBtns = [...mobileCatsBlock.matchAll(/<button[^>]*class="mc-sh-mcat-btn[^"]*"[^>]*data-cal-season-cat="([^"]+)"[^>]*>[\s\S]*?<span>([^<]+)<\/span>/g)];
+  assert.equal(mcatBtns.length, 4);
+  const labels = mcatBtns.map((m) => m[2]);
+  assert.ok(labels.includes('全球总决赛'));
+  assert.ok(labels.includes('MSI'));
+  assert.ok(labels.includes('冒泡赛'));
+  assert.ok(labels.includes('季后赛'));
+
+  // 2. 第一页悬浮月历唤起条、弹层头与遮罩结构
+  assert.match(html, /class="mc-mobile-cal-bar"/);
+  assert.match(html, /data-cal-mobile-cal-toggle/);
+  assert.match(html, /data-cal-mobile-cal-open-filter/);
+  assert.match(html, /class="mc-mobile-cal-head"/);
+  assert.match(html, /class="mc-mobile-cal-backdrop"/);
+
+  // 3. DomStub 交互验证：原地开关弹层不触发 onRefresh，点击日期自动收起
+  const root = new DomStub('div');
+  const splitEl = new DomStub('div');
+  const toggleBtn = new DomStub('button');
+  const openFilterBtn = new DomStub('button');
+  const closeBtn = new DomStub('button');
+  const filterToggleBtn = new DomStub('button');
+  const filterPanelEl = new DomStub('div');
+  filterPanelEl.hidden = true;
+  const dayBtn = new DomStub('button', { calDay: '2017-10-06', calDayStage: oct05.stage.id });
+
+  root.selectors.set('.mc-cal-split', splitEl);
+  root.selectors.set('[data-cal-filter-toggle]', filterToggleBtn);
+  root.selectors.set('[data-cal-filter-panel]', filterPanelEl);
+  root.selectorAll.set('[data-cal-mobile-cal-toggle]', [toggleBtn]);
+  root.selectorAll.set('[data-cal-mobile-cal-open-filter]', [openFilterBtn]);
+  root.selectorAll.set('[data-cal-mobile-cal-close]', [closeBtn]);
+  root.selectorAll.set('[data-cal-day]', [dayBtn]);
+
+  let refreshCount = 0;
+  let pickedDate = null;
+  tab.renderedStage = oct05.stage;
+  tab.bind(root, {
+    onStage: () => {},
+    onDate: (d) => { pickedDate = d; return true; },
+    onRefresh: () => { refreshCount += 1; },
+  });
+
+  assert.equal(tab.mobileCalOpen, false);
+
+  toggleBtn.click();
+  assert.equal(tab.mobileCalOpen, true);
+  assert.equal(splitEl.classList.contains('is-mobile-cal-open'), true);
+  assert.equal(refreshCount, 0);
+
+  closeBtn.click();
+  assert.equal(tab.mobileCalOpen, false);
+  assert.equal(splitEl.classList.contains('is-mobile-cal-open'), false);
+  assert.equal(refreshCount, 0);
+
+  openFilterBtn.click();
+  assert.equal(tab.mobileCalOpen, true);
+  assert.equal(tab.filterPanelOpen, true);
+  assert.equal(filterPanelEl.hidden, false);
+  assert.equal(splitEl.classList.contains('is-mobile-cal-open'), true);
+  assert.equal(refreshCount, 0);
+
+  dayBtn.click();
+  assert.equal(pickedDate, '2017-10-06');
+  assert.equal(tab.mobileCalOpen, false);
+  assert.equal(splitEl.classList.contains('is-mobile-cal-open'), false);
+});
+
+

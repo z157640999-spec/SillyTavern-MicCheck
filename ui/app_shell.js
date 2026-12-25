@@ -1367,10 +1367,15 @@ export class AppShell {
     const content = this.tab === 'calendar'
       ? tab.render(stage, stagePool, this.config.teamOverrides, this.selection.currentDate, this.config.calendarDrawOverrides, this.config.matchResults, this.config.careerMode, dateControl, careerView, { lazyPanels: true, displayFilters: this.config.calendarDisplayFilters })
       : tab.render(options);
+    const hasActiveMatch = this.pure.hasActiveMatch();
     const activeSeriesLabel = this.pure.series?.phase === 'IN_GAME' && this.pure.board
-      ? `（第 ${this.pure.series.currentGame} 局 · 蓝 ${esc(this.pure.board.blueTeam?.team_tag || '')} vs 红 ${esc(this.pure.board.redTeam?.team_tag || '')}）`
+      ? `（第 ${this.pure.series.currentGame} 局 · 蓝 ${this.pure.board.blueTeam?.team_tag || ''} vs 红 ${this.pure.board.redTeam?.team_tag || ''}）`
       : '';
-    const resumeBtn = this.pure.hasActiveMatch() ? `<button class="mc-tool-btn is-pick-ready mc-hub-resume-btn" data-hub-resume>▶ 返回对局${activeSeriesLabel}</button>` : '';
+    const playIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+    const resumeBtn = hasActiveMatch
+      ? `<button type="button" class="mc-hub-gold-btn mc-hub-resume-btn" data-hub-resume title="${esc(`返回比赛${activeSeriesLabel}`)}" aria-label="${esc(`返回比赛${activeSeriesLabel}`)}">${playIcon}<span>返回比赛</span></button>`
+      : '';
+    const showQuickStart = !hasActiveMatch || Boolean(this.pendingCalendarLaunch);
     const soundOn = this.config.soundEnabled !== false;
     const soundIcon = soundOn
       ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
@@ -1386,7 +1391,10 @@ export class AppShell {
       <button type="button" class="mc-mobile-nav-item ${mobileNavMetaActive ? 'is-active' : ''}" data-mobile-nav-tab="calendar" data-mobile-subtab="meta"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>资料</span></button>
       <button type="button" class="mc-mobile-nav-item ${this.tab === 'settings' ? 'is-active' : ''}" data-mobile-nav-tab="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>设置</span></button>
     </nav>`;
-    root.innerHTML = `<div class="mc-client-shell mc-hub-shell"><header class="mc-hub-header"><div class="mc-hub-header-main"><span class="mc-hub-brand"><img class="mc-hub-brand-icon" src="${esc(LOL_LAUNCHER_ICON_URL)}" alt="" aria-hidden="true" draggable="false" /><span>传奇永不灭</span></span><nav class="mc-hub-nav" aria-label="大厅">${Object.entries(TABS).map(([id, name]) => `<button class="mc-hub-tab-btn ${this.tab === id ? 'is-active is-pick-ready' : ''}" data-hub-tab="${id}" aria-current="${this.tab === id ? 'page' : 'false'}">${name}</button>`).join('')}</nav><div data-hub-summary class="mc-hub-summary mc-sr-only">${this.renderSummaryHtml()}</div></div><div class="mc-hub-actions">${resumeBtn}<button type="button" class="mc-hub-icon-btn" data-hub-sound-toggle aria-pressed="${soundOn}" title="${soundOn ? '关闭音效' : '开启音效'}" aria-label="${soundOn ? '关闭音效' : '开启音效'}">${soundIcon}</button><button type="button" class="mc-hub-ghost-btn" data-hub-tactical-board title="战术板">${boardIcon}<span>战术板</span></button><button type="button" class="mc-hub-gold-btn" data-hub-quick-start ${inspection ? 'disabled title="请先返回当前生涯日或跳转到预览日"' : ''}>${swordIcon}<span>${this.pure.hasActiveMatch() ? '新开 BP' : '自由 BP'}</span></button><button type="button" class="mc-hub-close-btn" data-hub-close title="收起大厅" aria-label="收起大厅">${closeIcon}</button></div></header>
+    const quickStartBtn = showQuickStart
+      ? `<button type="button" class="mc-hub-gold-btn" data-hub-quick-start ${inspection ? 'disabled title="请先返回当前生涯日或跳转到预览日"' : ''}>${swordIcon}<span>${hasActiveMatch ? '新开 BP' : '自由 BP'}</span></button>`
+      : '';
+    root.innerHTML = `<div class="mc-client-shell mc-hub-shell"><header class="mc-hub-header"><div class="mc-hub-header-main"><span class="mc-hub-brand"><img class="mc-hub-brand-icon" src="${esc(LOL_LAUNCHER_ICON_URL)}" alt="" aria-hidden="true" draggable="false" /><span>传奇永不灭</span></span><nav class="mc-hub-nav" aria-label="大厅">${Object.entries(TABS).map(([id, name]) => `<button class="mc-hub-tab-btn ${this.tab === id ? 'is-active is-pick-ready' : ''}" data-hub-tab="${id}" aria-current="${this.tab === id ? 'page' : 'false'}">${name}</button>`).join('')}</nav><div data-hub-summary class="mc-hub-summary mc-sr-only">${this.renderSummaryHtml()}</div></div><div class="mc-hub-actions">${resumeBtn}<button type="button" class="mc-hub-icon-btn" data-hub-sound-toggle aria-pressed="${soundOn}" title="${soundOn ? '关闭音效' : '开启音效'}" aria-label="${soundOn ? '关闭音效' : '开启音效'}">${soundIcon}</button><button type="button" class="mc-hub-ghost-btn" data-hub-tactical-board title="战术板">${boardIcon}<span>战术板</span></button>${quickStartBtn}<button type="button" class="mc-hub-close-btn" data-hub-close title="收起大厅" aria-label="收起大厅">${closeIcon}</button></div></header>
     <p class="mc-error-strip" data-hub-notice role="status" ${this.notice ? '' : 'hidden'}>${esc(this.notice)}</p><p class="mc-error-strip" data-hub-save-warning role="status" ${this.saveWarning ? '' : 'hidden'}>${esc(this.saveWarning)}</p><main class="mc-hub-body">${content}</main>${mobileBottomNav}${inspection ? '' : this.renderPreMatchModal()}</div>`;
     root.querySelector('[data-hub-close]').onclick = () => this.close();
     root.querySelector('[data-hub-sound-toggle]')?.addEventListener('click', () => {
@@ -1408,14 +1416,17 @@ export class AppShell {
     root.querySelector('[data-hub-tactical-board]')?.addEventListener('click', () => this.toggleTacticalBoard());
     root.querySelector('[data-hub-resume]')?.addEventListener('click', () => { this.close(); this.pure.resume(); });
     const quickStart = root.querySelector('[data-hub-quick-start]');
-    quickStart.onclick = () => this.launch();
-    if (this.pendingCalendarLaunch) {
-      const { date, blue, red } = this.pendingCalendarLaunch;
-      quickStart.textContent = '继续日历比赛';
-      const launch = root.querySelector('[data-hub-launch]');
-      if (launch) launch.textContent = `继续日历比赛 · ${date} ${blue} vs ${red}`;
-      quickStart.insertAdjacentHTML('afterend', '<button class="mc-tool-btn" data-cancel-calendar-launch>改为自由对练</button>');
-      root.querySelector('[data-cancel-calendar-launch]').onclick = () => this.cancelCalendarLaunch();
+    if (quickStart) {
+      quickStart.onclick = () => this.launch();
+      if (this.pendingCalendarLaunch) {
+        const { date, blue, red } = this.pendingCalendarLaunch;
+        quickStart.textContent = '继续日历比赛';
+        const launch = root.querySelector('[data-hub-launch]');
+        if (launch) launch.textContent = `继续日历比赛 · ${date} ${blue} vs ${red}`;
+        quickStart.insertAdjacentHTML('afterend', '<button class="mc-tool-btn" data-cancel-calendar-launch>改为自由对练</button>');
+        const cancelBtn = root.querySelector('[data-cancel-calendar-launch]');
+        if (cancelBtn) cancelBtn.onclick = () => this.cancelCalendarLaunch();
+      }
     }
     root.querySelectorAll('[data-hub-tab]').forEach((button) => {
       button.onclick = () => {

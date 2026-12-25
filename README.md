@@ -1,6 +1,18 @@
-# ⚔️ 传奇永不灭 · SillyTavern-MicCheck v4.3.11
+# ⚔️ 传奇永不灭 · SillyTavern-MicCheck v4.3.12
 
 S6–S9（2016–2019）《英雄联盟》职业赛场 BP 模拟器。可在 SillyTavern（酒馆）中运行，也可独立预览。**赛前及终局指令只复制，由你手动粘贴；插件不读取、不写入、不发送酒馆聊天草稿。**
+
+## v4.3.12 更新
+
+**升级前建议备份酒馆站点数据，尤其是生涯存档 `st_miccheck_v3_config`。** 本次不改变现有生涯存档结构。
+
+- **S6 局内对局模拟器（独立预览）**：新增 `match_preview.html`，内置 SKT vs ROX、EDG vs RNG、SSG vs H2K 三个 S6 6.18.1 对阵预设；支持执子方/双 AI 观战、小地图、防御塔与资源事件、装备购买、解说频道、公共事件桌和终局统计。作为独立预览页提供，不替换现有 BP 主流程。
+- **S6 局内装备商店（独立预览）**：新增 `shop_preview.html`，提供 6.18 装备图标、合成路径、购买/出售/撤销、预购队列、分路推荐与属性战力面板；相关装备数据、模拟导演和地图模块均有测试覆盖。
+- **日历视觉与交互升级**：官方英雄原画与本地装备/符文图标映射；当日服务器更新改为富卡片和补丁数值对比；英雄上线与解禁、重做与机制、比赛禁用页改为横向时间线；“本月版本”改为版本×四服矩阵；手机端增加横向赛事分类条与悬浮完整月历。
+- **进行中比赛顶栏**：有对局进行时只保留“返回比赛”，不再同时显示容易误操作的“新开 BP”；有待处理的日历启动时保留对应入口。
+- **测试**：自动化测试由 485 项增加到 **518 项**，lint、类型检查和 Chromium 冒烟继续保留。
+
+完整修复记录见 [更新说明](<CHANGELOG.md>)，可直接发布的版本介绍见 [v4.3.12 更新公告](<更新公告-v4.3.12.md>)。
 
 ## v4.3.11 更新
 
@@ -71,7 +83,7 @@ v4.3.9 已知问题（已在 v4.3.10 修复）：设置页通过两个“阵容�
 需要 **SillyTavern 1.13.2 或更新版本**。两种方式任选其一，不要重复安装：
 
 - **GitHub 安装**：在酒馆「扩展 → 安装扩展」里粘贴 [GitHub 仓库链接](https://github.com/z157640999-spec/SillyTavern-MicCheck)。仓库根目录必须直接有 [manifest.json](<manifest.json>)。
-- **源码 ZIP 手动安装**：从 [v4.3.11 发布页](https://github.com/z157640999-spec/SillyTavern-MicCheck/releases/tag/v4.3.11) 下载 `SillyTavern-MicCheck-v4.3.11.zip`。解压，把直接包含清单的目录重命名为 `SillyTavern-MicCheck`，放进酒馆的 `data/<用户目录>/extensions/`。若要让所有用户可用，可放进 `public/scripts/extensions/third-party/`。升级前先备份旧扩展和站点数据。
+- **源码 ZIP 手动安装**：从 [v4.3.12 发布页](https://github.com/z157640999-spec/SillyTavern-MicCheck/releases/tag/v4.3.12) 下载 `SillyTavern-MicCheck-v4.3.12.zip`。解压，把直接包含清单的目录重命名为 `SillyTavern-MicCheck`，放进酒馆的 `data/<用户目录>/extensions/`。若要让所有用户可用，可放进 `public/scripts/extensions/third-party/`。升级前先备份旧扩展和站点数据。
 
 刷新网页，从右下角悬浮球、扩展菜单或 `/bp` 打开。酒馆内使用不需要额外的 Node 服务，也不需要 npm 安装依赖。
 
@@ -80,6 +92,8 @@ v4.3.9 已知问题（已在 v4.3.10 修复）：设置页通过两个“阵容�
 在项目根目录用 Node.js 22+ 运行 `node dev_server.mjs`，打开 `http://127.0.0.1:8787/preview.html`。没有 Key 也可以试玩，选本地模拟棋手即可。
 
 日历与抽签也能单独调试：同一服务下打开 `http://127.0.0.1:8787/calendar_preview.html`。该页与主界面共用同一套 `engine/`、`data/` 资源；继续对外拆包开发时，按 [日历模块交接说明](<HANDOFF_日历独立开发与回迁说明.md>) 的路径回迁。
+
+S6 局内对局模拟器与装备商店可作为独立预览打开：`http://127.0.0.1:8787/match_preview.html`、`http://127.0.0.1:8787/shop_preview.html`。这两个页面使用本地装备/英雄图标和 S6 6.18.1 模拟数据，不能代替真实酒馆扩展的主界面验收。
 
 ## 使用
 

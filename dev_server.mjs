@@ -1,6 +1,8 @@
 import { LOCAL_MARKS } from './ui/team_marks.js';
 import { LOADOUT_ICON_PUBLIC_PATHS } from './ui/prep_icons.js';
 import { CITY_THEME_PUBLIC_PATHS } from './ui/city_themes.js';
+import { S6_ITEM_ICON_PUBLIC_PATHS } from './ui/item_shop_icons.js';
+import { S6_MATCH_ASSET_PUBLIC_PATHS } from './ui/match_sim_assets.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,16 +34,26 @@ const PUBLIC_ASSETS = new Set([
   '/assets/event_banners/msi_trophy.jpg',
   '/assets/event_banners/lpl_regional.jpg',
   '/assets/event_banners/lpl_playoffs.jpg',
+  '/assets/event_banners/champion_timeline.jpg',
+  '/assets/event_banners/void_staff.jpg',
+  '/assets/event_banners/rabadon_hat.jpg',
   '/engine/rift_patches.js', '/ui/team_marks.js', '/ui/prep_icons.js', '/ui/prep_runes.js', '/ui/prep_sanctuary.webp', '/ui/city_themes.js',
   ...LOCAL_MARKS.map(tag => '/ui/team_marks/' + tag + '.webp'),
   ...LOADOUT_ICON_PUBLIC_PATHS,
   ...CITY_THEME_PUBLIC_PATHS,
-  '/preview.html', '/calendar_preview.html', '/index.js', '/style.css', '/manifest.json',
+  ...S6_ITEM_ICON_PUBLIC_PATHS,
+  ...S6_MATCH_ASSET_PUBLIC_PATHS,
+  '/preview.html', '/calendar_preview.html', '/shop_preview.html', '/match_preview.html', '/index.js', '/style.css', '/manifest.json',
+  '/ui/item_shop.js', '/ui/item_shop_icons.js',
+  '/ui/match_sim_assets.js', '/ui/match_sim_minimap.js', '/ui/match_sim_panel.js',
+  '/engine/match_sim/item_shop.js', '/engine/match_sim/economy.js', '/engine/match_sim/power_model.js', '/engine/match_sim/stack_power.js', '/engine/match_sim/s6_environment.js',
+  '/engine/match_sim/index.js', '/engine/match_sim/tactics.js', '/engine/match_sim/objectives.js', '/engine/match_sim/resolve.js', '/engine/match_sim/map_coords.js', '/engine/match_sim/narrator_s6.js', '/engine/match_sim/director.js',
+  '/data/items_s6_6_18.json', '/data/s6_worlds_benchmark.json', '/data/s6_power_profiles.json',
   '/ui/bp_client_app.js', '/engine/bp_board_state.js', '/engine/caster_data.js', '/engine/caster_commentary.js', '/engine/champion_classes.js', '/engine/directive_builder.js', '/engine/loadout_data.js', '/engine/loadout_rules.js',
   '/engine/opponent_ai_client.js', '/engine/session_opponent.js', '/engine/timeline_rules.js', '/engine/tournament_draw_scripts.js',
   '/engine/worldbook_presets.js', '/engine/stage_team_profile.js', '/engine/draft_director.js', '/engine/ai_coach_client.js', '/engine/tactical_board_client.js',
   '/engine/future_calendar_data.js', '/engine/future_calendar.js', '/engine/tactical_library.js', '/engine/tactics/s06.js', '/engine/tactics/s07.js', '/engine/tactics/s08.js', '/engine/tactics/s09.js', '/engine/tactics/s10.js', '/engine/tactics/s11.js', '/engine/tactics/s12.js', '/engine/tactics/s13.js', '/engine/tactics/s14.js', '/engine/tactics/s15.js', '/engine/tactics/s16.js',
-  '/ui/client_util.js', '/ui/hub_storage.js', '/ui/audio_zip_import.js', '/ui/bp_sound.js', '/ui/team_logo_vectors.js', '/ui/team_logo.js', '/ui/champion_pool_picker.js', '/ui/player_profiles_db.js', '/ui/legacy_setup.js', '/ui/app_shell.js', '/ui/pure_bp_stage.js', '/ui/calendar_helpers.js', '/ui/tab_calendar_draw.js', '/ui/tab_lpl_teams.js', '/ui/tab_settings_launch.js', '/ui/tactical_board.js', '/ui/tactical_board_store.js',
+  '/ui/client_util.js', '/ui/hub_storage.js', '/ui/audio_zip_import.js', '/ui/bp_sound.js', '/ui/team_logo_vectors.js', '/ui/team_logo.js', '/ui/champion_pool_picker.js', '/ui/player_profiles_db.js', '/ui/legacy_setup.js', '/ui/app_shell.js', '/ui/pure_bp_stage.js', '/ui/calendar_helpers.js', '/ui/patch_artwork.js', '/ui/tab_calendar_draw.js', '/ui/tab_lpl_teams.js', '/ui/tab_settings_launch.js', '/ui/tactical_board.js', '/ui/tactical_board_store.js',
   '/engine/calendar_master.js', '/engine/roster_manager.js', '/engine/series_manager.js', '/data/calendar_config.json', '/data/lpl_schedule.json',
   '/data/champions.json', '/data/timeline_meta.json', '/data/future_timeline_meta.json', '/data/worldbook_presets.json', '/data/tournament_history.json',
   '/audio/way_too_long.mp3',
