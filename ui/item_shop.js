@@ -60,6 +60,7 @@ function formatReason(quote) {
   if (quote.canBuy) return '';
   switch (quote.reason) {
     case 'NOT_PURCHASABLE': return '不可直接购买';
+    case 'ITEM_CONFLICT': return '与已持有的装备互斥';
     case 'MAX_STACK': return '已达堆叠上限';
     case 'INVENTORY_FULL': return '装备栏已满';
     case 'INSUFFICIENT_GOLD': return `还差 ${quote.shortfall} 金`;
@@ -489,6 +490,14 @@ export function mountItemShop(container, options) {
   };
 
   const onChange = typeof options.onChange === 'function' ? options.onChange : null;
+  // 独立预览直接使用商店；对局中每次操作只由导演执行一次，返回权威背包。
+  const trade = options.trade ?? {
+    buy: id => buyItem(state.catalog, state.inventory, id),
+    sell: index => sellSlot(state.catalog, state.inventory, index),
+    consume: index => consumeSlot(state.catalog, state.inventory, index),
+    trinket: id => setTrinket(state.catalog, state.inventory, id),
+    undo: () => undoLastAction(state.catalog, state.inventory),
+  };
   let noticeTimer = null;
 
   function flashNotice(message) {
@@ -654,9 +663,7 @@ export function mountItemShop(container, options) {
       handleAction(() => {
         const item = getItem(state.catalog, itemId);
         const quote = quotePurchase(state.catalog, state.inventory, itemId);
-        const next = item?.isTrinket
-          ? setTrinket(state.catalog, state.inventory, itemId)
-          : buyItem(state.catalog, state.inventory, itemId);
+        const next = item?.isTrinket ? trade.trinket(itemId) : trade.buy(itemId);
         if (item?.isTrinket) {
           flashNotice(`已切换饰品：${item.name}`);
         } else {
@@ -676,7 +683,7 @@ export function mountItemShop(container, options) {
       handleAction(() => {
         const slot = state.inventory.slots[idx];
         const item = slot ? getItem(state.catalog, slot.itemId) : null;
-        const next = sellSlot(state.catalog, state.inventory, idx);
+        const next = trade.sell(idx);
         state.selectedSlotIndex = next.slots[idx] ? idx : null;
         if (item) flashNotice(`已出售 ${item.name}`);
         return next;
@@ -689,7 +696,7 @@ export function mountItemShop(container, options) {
       handleAction(() => {
         const slot = state.inventory.slots[idx];
         const item = slot ? getItem(state.catalog, slot.itemId) : null;
-        const next = consumeSlot(state.catalog, state.inventory, idx);
+        const next = trade.consume(idx);
         state.selectedSlotIndex = next.slots[idx] ? idx : null;
         if (item) flashNotice(`已使用 ${item.name}`);
         return next;
@@ -699,7 +706,7 @@ export function mountItemShop(container, options) {
 
     if (target.dataset.shopUndo) {
       handleAction(() => {
-        const next = undoLastAction(state.catalog, state.inventory);
+        const next = trade.undo();
         state.selectedSlotIndex = null;
         flashNotice('已撤销上一步操作');
         return next;

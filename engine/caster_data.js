@@ -630,6 +630,70 @@ export const CASTERS = [
 export const CASTERS_BY_ID = Object.fromEntries(CASTERS.map((c) => [c.id, c]));
 
 /**
+ * 解说退役 / 离任真实赛季元数据（含 S9 之后至 S16）。
+ * 未列入本表的解说代表持续活跃 / 未正式退役，前台展示严禁追加「–S9」结尾标号。
+ * 内部 activeTo/seasons 仍保留用于 S6–S9 防穿越筛选，互不冲突。
+ */
+export const CASTER_RETIREMENT_META = Object.freeze({
+  monte_doa: Object.freeze({ retiredSeason: 'S6', retiredDate: '2016-12-31', retiredStatus: 'departed', retiredNote: '告别 LCK 英文流官方解说席' }),
+  haokai: Object.freeze({ retiredSeason: 'S7', retiredDate: '2017-12-31', retiredStatus: 'departed', retiredNote: '退出 LPL 官方主舞台解说席，转向海外赛事与直播' }),
+  suxiaoyan: Object.freeze({ retiredSeason: 'S8', retiredDate: '2018-02-05', retiredStatus: 'retired', retiredNote: '正式告别 LPL 官方解说席并深造转型' }),
+  deficio: Object.freeze({ retiredSeason: 'S8', retiredDate: '2018-11-30', retiredStatus: 'departed', retiredNote: '离开 LEC 解说台转型战队管理' }),
+  jatt: Object.freeze({ retiredSeason: 'S8', retiredDate: '2018-12-31', retiredStatus: 'departed', retiredNote: '离开 LCS 全职解说席转入拳头平衡组' }),
+  zhihuan: Object.freeze({ retiredSeason: 'S8', retiredDate: '2018-12-31', retiredStatus: 'departed', retiredNote: '淡出 LPL 官方解说席，转向直播与复盘内容' }),
+  papasmithy: Object.freeze({ retiredSeason: 'S9', retiredDate: '2019-08-31', retiredStatus: 'departed', retiredNote: '告别 LCK 英文流解说席，转任 100T 总经理' }),
+  ls: Object.freeze({ retiredSeason: 'S10', retiredDate: '2020-12-31', retiredStatus: 'departed', retiredNote: '结束 LCK 英文流常驻解说工作，转向教练与内容创作' }),
+  zhoushuyi: Object.freeze({ retiredSeason: 'S10', retiredDate: '2020-12-31', retiredStatus: 'departed', retiredNote: '退出 LPL 常驻官方解说席，转向全职直播' }),
+  chashao: Object.freeze({ retiredSeason: 'S10', retiredDate: '2020-12-31', retiredStatus: 'departed', retiredNote: '告别常驻分析台，全面转任 LPL 战队主教练' }),
+  froskurinn: Object.freeze({ retiredSeason: 'S11', retiredDate: '2021-01-12', retiredStatus: 'retired', retiredNote: '告别 LEC 官方解说团队（2023 年全面退圈）' }),
+  changmao: Object.freeze({ retiredSeason: 'S11', retiredDate: '2021-12-20', retiredStatus: 'departed', retiredNote: '发文正式辞去 LPL 官方解说职务' }),
+  phreak: Object.freeze({ retiredSeason: 'S12', retiredDate: '2022-11-15', retiredStatus: 'retired', retiredNote: '正式从 LCS 解说台退役，转入拳头游戏平衡组' }),
+  wawa: Object.freeze({ retiredSeason: 'S12', retiredDate: '2022-12-31', retiredStatus: 'departed', retiredNote: '淡出 LPL 官方解说席，重心转向经商与生活' }),
+  remember: Object.freeze({ retiredSeason: 'S13', retiredDate: '2023-03-06', retiredStatus: 'departed', retiredNote: '发文正式辞去 LPL 官方解说职务' }),
+  quickshot: Object.freeze({ retiredSeason: 'S14', retiredDate: '2024-03-19', retiredStatus: 'departed', retiredNote: '离开拳头并告别 LEC 官方解说台' }),
+  xiaoxiao_xika: Object.freeze({ retiredSeason: 'S14', retiredDate: '2024-09-01', retiredStatus: 'retired', retiredNote: '德云色宣布解散，告别赛事解说圈' }),
+  yutong: Object.freeze({ retiredSeason: 'S15', retiredDate: '2025-03-15', retiredStatus: 'departed', retiredNote: '辞去 LPL 官方解说职务，转投无畏契约解说' }),
+  kimdongjun: Object.freeze({ retiredSeason: 'S16', retiredDate: '2026-01-15', retiredStatus: 'departed', retiredNote: '告别 LCK 韩文流官方解说阵容' }),
+});
+
+/**
+ * 解析解说职业周期与退役状态（未退役者绝不附加「–S9」标号）。
+ */
+export function getCasterCareerStatus(caster) {
+  const id = typeof caster === 'string' ? caster : caster?.id;
+  const obj = typeof caster === 'object' && caster ? caster : (id ? CASTERS_BY_ID[id] : null);
+  const startSeason = Array.isArray(obj?.seasons) && obj.seasons.length ? obj.seasons[0] : 'S6';
+  const meta = id && Object.prototype.hasOwnProperty.call(CASTER_RETIREMENT_META, id)
+    ? CASTER_RETIREMENT_META[id]
+    : null;
+  if (!meta) {
+    return {
+      startSeason,
+      isRetired: false,
+      retiredSeason: null,
+      retiredDate: null,
+      retiredStatus: null,
+      retiredNote: '',
+      spanLabel: `${startSeason} 起`,
+      statusBadge: '未退役',
+    };
+  }
+  const verb = meta.retiredStatus === 'retired' ? '退役' : '离任';
+  return {
+    startSeason,
+    isRetired: true,
+    retiredSeason: meta.retiredSeason,
+    retiredDate: meta.retiredDate,
+    retiredStatus: meta.retiredStatus,
+    retiredNote: meta.retiredNote,
+    spanLabel: startSeason === meta.retiredSeason
+      ? `${startSeason}`
+      : `${startSeason}–${meta.retiredSeason}`,
+    statusBadge: `${meta.retiredSeason} ${verb}`,
+  };
+}
+
+/**
  * 黄金搭档组合库（系统会在符合当期日期/赛季前提下优先匹配，确保化学反应）
  */
 export const CASTER_PAIRINGS = [
@@ -761,4 +825,188 @@ export function getAvailableCasters({
     }
     return true;
   });
+}
+
+const FORBIDDEN_OVERRIDE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const OVERRIDE_STRING_FIELDS = ['nickname', 'styleSummary', 'draftLens', 'innovationReaction'];
+const CUSTOM_MILESTONE_TYPES = new Set(['debut', 'milestone', 'farewell']);
+const MAIN_DATE_MIN = '2016-01-01';
+const MAIN_DATE_MAX = '2019-12-31';
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isValidIsoDate(value) {
+  const str = String(value || '').trim();
+  const m = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+}
+
+function sanitizeOverrideEntry(rawEntry) {
+  if (!isPlainObject(rawEntry)) return null;
+  const clean = {};
+  let hasAny = false;
+  for (const field of OVERRIDE_STRING_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(rawEntry, field)) continue;
+    if (typeof rawEntry[field] !== 'string') continue;
+    const trimmed = rawEntry[field].trim();
+    if (trimmed) {
+      clean[field] = trimmed;
+      hasAny = true;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(rawEntry, 'catchphrases') && Array.isArray(rawEntry.catchphrases)) {
+    const phrases = rawEntry.catchphrases
+      .filter((item) => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (phrases.length > 0) {
+      clean.catchphrases = phrases;
+      hasAny = true;
+    }
+  }
+  return hasAny ? clean : null;
+}
+
+function sanitizeCustomMilestoneItem(item, index, seenIds) {
+  if (!isPlainObject(item)) return null;
+  const casterId = typeof item.casterId === 'string' ? item.casterId.trim() : '';
+  if (!casterId || FORBIDDEN_OVERRIDE_KEYS.has(casterId) || !Object.prototype.hasOwnProperty.call(CASTERS_BY_ID, casterId)) {
+    return null;
+  }
+  const date = typeof item.date === 'string' ? item.date.trim() : '';
+  if (!isValidIsoDate(date)) return null;
+  const label = typeof item.label === 'string' ? item.label.trim().slice(0, 120) : '';
+  if (!label) return null;
+  const rawType = typeof item.type === 'string' ? item.type.trim().toLowerCase() : 'milestone';
+  const type = CUSTOM_MILESTONE_TYPES.has(rawType) ? rawType : 'milestone';
+  const detail = typeof item.detail === 'string' ? item.detail.trim().slice(0, 600) : '';
+  const hiddenCalendarBucket = date < MAIN_DATE_MIN
+    ? 'PRE_S6'
+    : date > MAIN_DATE_MAX
+      ? 'FUTURE_S10_PLUS'
+      : null;
+  const visibleInMainCalendar = hiddenCalendarBucket === null;
+  const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+  let id = rawId && !FORBIDDEN_OVERRIDE_KEYS.has(rawId)
+    ? rawId
+    : `custom_${casterId}_${date}_${type}_${index}`;
+  while (seenIds.has(id)) {
+    id = `${id}_${seenIds.size}`;
+  }
+  seenIds.add(id);
+  return {
+    id,
+    casterId,
+    date,
+    type,
+    label,
+    detail,
+    visibleInMainCalendar,
+    hiddenCalendarBucket,
+    approx: Boolean(item.approx),
+    isCustom: true,
+  };
+}
+
+/**
+ * 纯函数：安全合并解说档案覆写配置（不修改原对象）
+ * 防御 __proto__/constructor/prototype；仅合并非空字符串与非空字符串数组字段。
+ */
+export function applyCasterOverrides(caster, casterOverrides) {
+  if (!isPlainObject(caster)) return caster;
+  if (!isPlainObject(casterOverrides)) return caster;
+  const casterId = typeof caster.id === 'string' ? caster.id : '';
+  if (!casterId || FORBIDDEN_OVERRIDE_KEYS.has(casterId)) return caster;
+  if (!Object.prototype.hasOwnProperty.call(casterOverrides, casterId)) return caster;
+
+  const patch = sanitizeOverrideEntry(casterOverrides[casterId]);
+  if (!patch) return caster;
+
+  const next = {
+    ...caster,
+    ...(Array.isArray(caster.catchphrases) ? { catchphrases: [...caster.catchphrases] } : {}),
+  };
+  let changed = false;
+
+  for (const field of OVERRIDE_STRING_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(patch, field) && patch[field] !== caster[field]) {
+      next[field] = patch[field];
+      changed = true;
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(patch, 'catchphrases')) {
+    const orig = Array.isArray(caster.catchphrases) ? caster.catchphrases : [];
+    const same = orig.length === patch.catchphrases.length
+      && orig.every((item, idx) => item === patch.catchphrases[idx]);
+    if (!same) {
+      next.catchphrases = [...patch.catchphrases];
+      changed = true;
+    }
+  }
+
+  if (!changed) return caster;
+  next.isOverridden = true;
+  return next;
+}
+
+/**
+ * 安全清洗持久化解说偏好配置，供 hub_storage.js 与 UI 复用
+ */
+export function normalizeCasterPreferences(raw) {
+  const result = {
+    casterOverrides: {},
+    preferredPairingId: '',
+    preferredCasterIds: [],
+    customMilestones: [],
+  };
+  if (!isPlainObject(raw)) return result;
+
+  if (isPlainObject(raw.casterOverrides)) {
+    for (const key of Object.keys(raw.casterOverrides)) {
+      if (FORBIDDEN_OVERRIDE_KEYS.has(key)) continue;
+      if (!Object.prototype.hasOwnProperty.call(CASTERS_BY_ID, key)) continue;
+      const cleanEntry = sanitizeOverrideEntry(raw.casterOverrides[key]);
+      if (cleanEntry) result.casterOverrides[key] = cleanEntry;
+    }
+  }
+
+  if (typeof raw.preferredPairingId === 'string') {
+    const pid = raw.preferredPairingId.trim();
+    if (pid && !FORBIDDEN_OVERRIDE_KEYS.has(pid) && CASTER_PAIRINGS.some((p) => p.id === pid)) {
+      result.preferredPairingId = pid;
+    }
+  }
+
+  if (Array.isArray(raw.preferredCasterIds)) {
+    const seen = new Set();
+    for (const item of raw.preferredCasterIds) {
+      if (typeof item !== 'string') continue;
+      const cid = item.trim();
+      if (!cid || FORBIDDEN_OVERRIDE_KEYS.has(cid) || seen.has(cid)) continue;
+      if (!Object.prototype.hasOwnProperty.call(CASTERS_BY_ID, cid)) continue;
+      seen.add(cid);
+      result.preferredCasterIds.push(cid);
+      if (result.preferredCasterIds.length >= 3) break;
+    }
+  }
+
+  if (Array.isArray(raw.customMilestones)) {
+    const seenIds = new Set();
+    for (let i = 0; i < raw.customMilestones.length; i += 1) {
+      const normalized = sanitizeCustomMilestoneItem(raw.customMilestones[i], i, seenIds);
+      if (normalized) result.customMilestones.push(normalized);
+    }
+    result.customMilestones.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  }
+
+  return result;
 }

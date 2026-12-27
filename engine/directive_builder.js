@@ -232,6 +232,9 @@ export function buildTavernCommentaryDirective(state, options = {}) {
     commentaryMode = 'AUTO',
     commentaryVariant = 0,
     casterPresetId = null,
+    casterOverrides = null,
+    preferredPairingId = '',
+    preferredCasterIds = [],
   } = options;
 
   const stage = state.stagePool.stage;
@@ -260,6 +263,9 @@ export function buildTavernCommentaryDirective(state, options = {}) {
     commentaryMode,
     commentaryVariant,
     casterPresetId,
+    casterOverrides,
+    preferredPairingId,
+    preferredCasterIds,
     riftMechanics,
     heading: '### 三、 BP 后·开局前解说席点评脚本（解说阵容理解 & 配装科研拆解）',
   });

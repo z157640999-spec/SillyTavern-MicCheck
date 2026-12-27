@@ -1,10 +1,14 @@
 // S6（6.18）对战导演引擎：无 DOM、无网络，串联 createMatch、10 人 item_shop、map_coords 与 narrator_s6。
 import { createMatch } from './index.js';
 import { ROLES } from './economy.js';
+import { selectAction } from './tactics.js';
 import {
-  S6_ROLE_RECOMMENDATIONS,
   buyItem,
+  commitInventory,
+  consumeSlot,
   createInventory,
+  getItem,
+  planAutoPurchases,
   quotePurchase,
   sellSlot,
   setEarnedGold,
@@ -240,6 +244,13 @@ function clonePrebuys(prebuys) {
   };
 }
 
+// 令牌只用于识别本地对局实例，不参与随机流；相同种子重开也不能沿用旧按钮。
+let matchSerial = 0;
+
+/** 单个面板只能执一方，或双 AI 观战。换边须新开对局。
+ * 手动提交：submitTurn({turnKey: state.snapshot.next.turnKey, [己方]: 行动ID})。
+ * 自动提交同时托管战术和装备；对手的牌、预购及交易历史不会发给面板。
+ */
 export function createS6MatchDirector({
   board,
   catalog,
@@ -269,24 +280,26 @@ export function createS6MatchDirector({
 
   let activeMode = mode === 'A' ? 'A' : 'B';
   let activeChannel = ['official', 'casual', 'hype'].includes(channel) ? channel : 'official';
-  let activeControllers = {
-    BLUE: controllers?.BLUE === 'LOCAL_AI' ? 'LOCAL_AI' : 'HUMAN',
-    RED: controllers?.RED === 'LOCAL_AI' ? 'LOCAL_AI' : 'HUMAN',
-  };
-
+  const activeControllers = { BLUE: controllers?.BLUE, RED: controllers?.RED };
+  if (SIDES.some(side => !['LOCAL_AI', 'HUMAN'].includes(activeControllers[side])) ||
+      SIDES.every(side => activeControllers[side] === 'HUMAN')) {
+    throw new Error('对战面板仅支持单方执子或双 AI 观战');
+  }
+  const humanSide = SIDES.find(side => activeControllers[side] === 'HUMAN');
+  if (typeof runId !== 'string' || !runId.length) throw new Error('无效对战编号');
   const match = createMatch(board, {
     seed,
-    runId,
+    runId: `${runId}:${++matchSerial}`,
     powerProfiles,
     currentSides,
   });
 
-  const inventories = {
+  let inventories = {
     BLUE: createSideInventories(),
     RED: createSideInventories(),
   };
 
-  const prebuys = {
+  let prebuys = {
     BLUE: createSidePrebuys(),
     RED: createSidePrebuys(),
   };
@@ -312,38 +325,27 @@ export function createS6MatchDirector({
     if (!ROLES.includes(role)) throw new Error(`无效位置: ${role}`);
   }
 
-  function syncAllGold() {
-    const snap = match.snapshot();
-    for (const side of SIDES) {
-      const players = snap.teams[side]?.players ?? [];
-      for (const p of players) {
-        if (!ROLES.includes(p.role)) continue;
-        const nextGold = Math.max(0, Math.floor(Number(p.gold) || 0));
-        inventories[side][p.role] = setEarnedGold(catalog, inventories[side][p.role], nextGold);
-      }
-    }
+  function requireControl(side) {
+    checkSide(side);
+    if (side !== humanSide) throw new Error('不能操作非执子方');
+    if (match.snapshot().winningSide) throw new Error('小局已经结束');
   }
 
-  function ownedItemIds(inv) {
-    const set = new Set();
-    for (const slot of inv.slots) {
-      if (slot && slot.itemId) set.add(slot.itemId);
-    }
-    return set;
-  }
-
-  function getCatalogItem(itemId) {
-    if (!catalog?.byId) return null;
-    if (catalog.byId instanceof Map) return catalog.byId.get(itemId) ?? null;
-    return catalog.byId[itemId] ?? null;
+  function checkPurchase(side, role, itemId) {
+    const item = getItem(catalog, itemId);
+    if (!item) throw new Error(`未知装备 ID: ${itemId}`);
+    if (!item.gold.purchasable) throw new Error('该装备不可直接购买');
+    const champId = initialSnapshot.teams[side].players.find(p => p.role === role).champId;
+    if (item.requiredChampion && item.requiredChampion !== champId) throw new Error('该装备为其他英雄专属');
+    if (champId === 'Cassiopeia' && item.isBoots) throw new Error('卡西奥佩娅不能购买鞋子');
   }
 
   function addPrebuy(side, role, itemId) {
-    checkSide(side);
+    requireControl(side);
     checkRole(role);
-    const item = getCatalogItem(itemId);
-    if (!item) {
-      throw new Error(`未知装备 ID: ${itemId}`);
+    checkPurchase(side, role, itemId);
+    if (quotePurchase(catalog, inventories[side][role], itemId).reason === 'ITEM_CONFLICT') {
+      throw new Error('与已持有的装备互斥');
     }
     const queue = prebuys[side][role];
     if (queue.length < MAX_PREBUY_ITEMS && !queue.includes(itemId)) {
@@ -353,7 +355,7 @@ export function createS6MatchDirector({
   }
 
   function removePrebuy(side, role, indexOrItemId) {
-    checkSide(side);
+    requireControl(side);
     checkRole(role);
     const queue = prebuys[side][role];
     if (typeof indexOrItemId === 'number') {
@@ -370,115 +372,88 @@ export function createS6MatchDirector({
   }
 
   function clearPrebuy(side, role) {
-    checkSide(side);
+    requireControl(side);
     checkRole(role);
     prebuys[side][role] = [];
     return [];
   }
 
-  function processPrebuysForSide(side) {
-    checkSide(side);
-    syncAllGold();
+  function fillPrebuys(side, bags, queues) {
     const executed = [];
     for (const role of ROLES) {
-      const queue = prebuys[side][role];
-      while (queue.length > 0) {
+      const queue = queues[role];
+      while (queue.length) {
         const itemId = queue[0];
-        const inv = inventories[side][role];
-        const quote = quotePurchase(catalog, inv, itemId);
-        if (!quote.canBuy) {
-          break;
-        }
-        try {
-          inventories[side][role] = buyItem(catalog, inv, itemId);
+        const quote = quotePurchase(catalog, bags[role], itemId);
+        // 手动购买或前一单可能已占用互斥类别；失效订单不应永久阻塞托管。
+        if (quote.reason === 'ITEM_CONFLICT') {
           queue.shift();
-          const item = getCatalogItem(itemId);
-          const ev = {
-            side,
-            role,
-            itemId,
-            itemName: item?.name_cn ?? item?.name ?? itemId,
-            cost: Number(quote.cost ?? quote.finalCost ?? 0),
-          };
-          executed.push(ev);
-          lastPrebuyEvents.push(ev);
-        } catch {
-          break;
+          continue;
         }
+        if (!quote.canBuy) break;
+        bags[role] = buyItem(catalog, bags[role], itemId);
+        queue.shift();
+        executed.push({ side, role, itemId, itemName: quote.item.name, cost: quote.effectiveCost });
       }
     }
     return executed;
   }
 
-  function autoBuyForSide(side) {
-    checkSide(side);
-    syncAllGold();
+  function processPrebuysForSide(side) {
+    requireControl(side);
+    const bags = { ...inventories[side] };
+    const queues = structuredClone(prebuys[side]);
+    const events = fillPrebuys(side, bags, queues);
+    inventories[side] = bags;
+    prebuys[side] = queues;
+    lastPrebuyEvents.push(...events);
+    return structuredClone(events);
+  }
+
+  function equip(players, bags, queues) {
     const bought = [];
-    for (const role of ROLES) {
-      if (prebuys[side][role].length > 0) continue;
-      const rec = S6_ROLE_RECOMMENDATIONS[role];
-      if (!rec) continue;
-      const candidates = [
-        ...rec.core,
-        ...rec.boots,
-        ...rec.situational,
-        ...rec.starter,
-      ];
-      let inv = inventories[side][role];
-      let purchasedCount = 0;
-      for (const itemId of candidates) {
-        if (purchasedCount >= 2) break;
-        const owned = ownedItemIds(inv);
-        if (owned.has(itemId)) continue;
-        const quote = quotePurchase(catalog, inv, itemId);
-        if (!quote.canBuy) continue;
-        try {
-          inv = buyItem(catalog, inv, itemId);
-          inventories[side][role] = inv;
-          bought.push({ role, itemId });
-          purchasedCount++;
-        } catch {
-          // 跳过无法购买的装备，保证 spentGold <= earnedGold 永不越界
-        }
+    for (const { role, champId, level } of players) {
+      if (queues[role].length) continue; // 不动用为预购保留的金币。
+      const start = bags[role];
+      const plan = planAutoPurchases(catalog, start, role, champId, { level });
+      for (const itemId of plan) {
+        bags[role] = buyItem(catalog, bags[role], itemId);
+        bought.push({ role, itemId });
       }
+      // 只在能立即换成下一件大件时卖掉上轮的多兰装，不为散件腾格或撤掉本轮手动购买。
+      const full = bags[role];
+      if (start.history.length || full.slots.includes(null)) continue;
+      const index = full.slots.findIndex(s => ['1054', '1055', '1056'].includes(s.itemId));
+      if (index < 0) continue;
+      const sold = sellSlot(catalog, full, index);
+      const [upgrade] = planAutoPurchases(catalog, sold, role, champId, { level });
+      if (!getItem(catalog, upgrade)?.isCore) continue;
+      bags[role] = buyItem(catalog, sold, upgrade);
+      bought.push({ role, itemId: upgrade, soldItemId: full.slots[index].itemId });
     }
     return bought;
   }
 
-  function buildCombatState(snap) {
+  function autoBuyForSide(side) {
+    requireControl(side);
+    const bags = { ...inventories[side] };
+    const bought = equip(match.snapshot().teams[side].players, bags, prebuys[side]);
+    inventories[side] = bags;
+    return bought;
+  }
+
+  function buildCombatState(bags) {
     const combatState = {};
     for (const side of SIDES) {
-      const sideKey = currentSides[side];
-      combatState[sideKey] = {};
-      const players = snap.teams[side]?.players ?? [];
-      for (const p of players) {
-        if (!ROLES.includes(p.role)) continue;
-        const inv = inventories[side][p.role];
-        const facts = toPowerFacts(catalog, inv);
-        const maxGold = Math.max(0, Math.floor(Number(p.gold) || 0));
-        const safeSpent = Math.min(facts.spentGold, maxGold);
-        const entry = { spentGold: safeSpent };
-        if (safeSpent > 0 && facts.coreItems.length > 0) {
-          entry.coreItems = facts.coreItems;
-        }
-        combatState[sideKey][p.role] = entry;
-      }
+      combatState[currentSides[side]] = Object.fromEntries(
+        ROLES.map(role => [role, toPowerFacts(catalog, bags[side][role])]),
+      );
     }
     return combatState;
   }
 
-  function computeOffers(snap) {
-    if (snap.winningSide) return { BLUE: null, RED: null };
-    return {
-      BLUE: match.choices('BLUE'),
-      RED: match.choices('RED'),
-    };
-  }
-
   function computeNeedsHumanInput(snap) {
-    if (snap.winningSide) return false;
-    const hasHuman = activeControllers.BLUE === 'HUMAN' || activeControllers.RED === 'HUMAN';
-    if (!hasHuman) return false;
+    if (snap.winningSide || !humanSide) return false;
     if (activeMode === 'A') {
       const keyTurn = snap.next?.keyTurn;
       return keyTurn === 'OPENING' || keyTurn === 'HERALD';
@@ -575,7 +550,8 @@ export function createS6MatchDirector({
     const snap = match.snapshot();
     const turrets = computeTurretStates(snap.teams.BLUE.progress, snap.teams.RED.progress);
     const result = match.result();
-    const offers = computeOffers(snap);
+    const offers = { BLUE: null, RED: null };
+    if (humanSide && snap.next) offers[humanSide] = match.choices(humanSide);
     const needsHumanInput = computeNeedsHumanInput(snap);
     return {
       status: getStatus(snap),
@@ -586,7 +562,7 @@ export function createS6MatchDirector({
       snapshot: snap,
       offers,
       inventories: cloneInventories(inventories),
-      prebuys: clonePrebuys(prebuys),
+      prebuys: humanSide ? { [humanSide]: structuredClone(prebuys[humanSide]) } : {},
       lastPrebuyEvents: structuredClone(lastPrebuyEvents),
       publicEvents: buildPublicEvents(snap),
       turrets,
@@ -626,88 +602,69 @@ export function createS6MatchDirector({
     return getState();
   }
 
-  function setControllers(next = {}) {
-    activeControllers = {
-      BLUE: next.BLUE === 'LOCAL_AI' ? 'LOCAL_AI' : next.BLUE === 'HUMAN' ? 'HUMAN' : activeControllers.BLUE,
-      RED: next.RED === 'LOCAL_AI' ? 'LOCAL_AI' : next.RED === 'HUMAN' ? 'HUMAN' : activeControllers.RED,
-    };
-    return getState();
-  }
-
-  function buyForPlayer(side, role, itemId) {
-    checkSide(side);
+  function trade(side, role, operation, arg) {
+    requireControl(side);
     checkRole(role);
-    syncAllGold();
-    inventories[side][role] = buyItem(catalog, inventories[side][role], itemId);
-    return structuredClone(inventories[side][role]);
+    if (operation === buyItem) checkPurchase(side, role, arg);
+    const updated = operation(catalog, inventories[side][role], arg);
+    inventories[side][role] = updated;
+    return structuredClone(updated);
   }
 
-  function sellForPlayer(side, role, slotIndex) {
-    checkSide(side);
-    checkRole(role);
-    inventories[side][role] = sellSlot(catalog, inventories[side][role], slotIndex);
-    return structuredClone(inventories[side][role]);
-  }
-
-  function undoForPlayer(side, role) {
-    checkSide(side);
-    checkRole(role);
-    inventories[side][role] = undoLastAction(catalog, inventories[side][role]);
-    return structuredClone(inventories[side][role]);
-  }
-
-  function setTrinketForPlayer(side, role, itemId) {
-    checkSide(side);
-    checkRole(role);
-    inventories[side][role] = setTrinket(catalog, inventories[side][role], itemId);
-    return structuredClone(inventories[side][role]);
-  }
-
-  function submitTurn(decisions = { BLUE: 'AUTO', RED: 'AUTO' }) {
-    const beforeSnap = match.snapshot();
-    if (beforeSnap.winningSide) {
-      throw new Error('小局已经结束');
-    }
-
-    lastPrebuyEvents = [];
-    syncAllGold();
+  function submitTurn(command) {
+    const before = match.snapshot();
+    if (!before.next) throw new Error('小局已经结束');
+    const turnKey = command?.turnKey;
+    if (turnKey !== before.next.turnKey) throw new Error('缺少回合令牌，或回合过期、重复提交');
+    const decisions = { BLUE: 'AUTO', RED: 'AUTO' };
     for (const side of SIDES) {
-      processPrebuysForSide(side);
-    }
-    for (const side of SIDES) {
-      if (activeControllers[side] === 'LOCAL_AI') {
-        autoBuyForSide(side);
+      const id = command[side];
+      if (side === humanSide) {
+        selectAction(match.choices(side), id);
+        decisions[side] = id;
+      } else if (id !== undefined && id !== 'AUTO') {
+        throw new Error('不能指定 AI 的行动');
       }
     }
 
-    const combatState = buildCombatState(beforeSnap);
-    const turnKey = beforeSnap.next.turnKey;
-    const event = match.step(turnKey, decisions, combatState);
+    // 先验证，再在草稿购物。商店函数返回新背包，队列则会原位出队，必须独立复制。
+    const bags = { BLUE: { ...inventories.BLUE }, RED: { ...inventories.RED } };
+    const queues = clonePrebuys(prebuys);
+    const orders = humanSide ? fillPrebuys(humanSide, bags[humanSide], queues[humanSide]) : [];
+    for (const side of SIDES) {
+      if (decisions[side] === 'AUTO') equip(before.teams[side].players, bags[side], queues[side]);
+    }
 
-    const afterSnap = match.snapshot();
-    syncAllGold();
-
-    const frames = buildTurnFramePositions(event, {
-      BLUE: afterSnap.teams.BLUE.progress,
-      RED: afterSnap.teams.RED.progress,
+    let record;
+    match.step(turnKey, decisions, buildCombatState(bags), (event, after) => {
+      for (const side of SIDES) {
+        for (const { role, gold } of after.teams[side].players) {
+          const locked = commitInventory(bags[side][role]);
+          if (gold < locked.earnedGold) throw new Error('回合收入不能回退');
+          bags[side][role] = setEarnedGold(catalog, locked, gold);
+        }
+      }
+      const progress = { BLUE: after.teams.BLUE.progress, RED: after.teams.RED.progress };
+      record = {
+        event,
+        frames: buildTurnFramePositions(event, progress),
+        cast: formatTurnCast(event, after, { channel: activeChannel, teamNames: resolvedTeamNames }),
+        turrets: computeTurretStates(progress.BLUE, progress.RED),
+      };
     });
-    const cast = formatTurnCast(event, afterSnap, {
-      channel: activeChannel,
-      teamNames: resolvedTeamNames,
-    });
-    const turrets = computeTurretStates(afterSnap.teams.BLUE.progress, afterSnap.teams.RED.progress);
-
-    lastEvent = event;
-    lastFramePositions = frames;
-    lastCast = cast;
-    history.push({ event, frames, cast, turrets });
-    handoffCursor = event.turn;
-
+    inventories = bags;
+    prebuys = queues;
+    lastPrebuyEvents = orders;
+    lastEvent = record.event;
+    lastFramePositions = record.frames;
+    lastCast = record.cast;
+    history.push(record);
+    handoffCursor = lastEvent.turn;
     return getState();
   }
 
-  function autoPlayTurn() {
-    return submitTurn({ BLUE: 'AUTO', RED: 'AUTO' });
+  function autoPlayTurn(turnKey = match.snapshot().next?.turnKey) {
+    return submitTurn({ turnKey, BLUE: 'AUTO', RED: 'AUTO' });
   }
 
   function autoPlayUntilPause() {
@@ -751,15 +708,8 @@ export function createS6MatchDirector({
   }
 
   function getPendingHumanChoices() {
-    const snap = match.snapshot();
-    if (snap.winningSide) return {};
-    const pending = {};
-    for (const side of SIDES) {
-      if (activeControllers[side] === 'HUMAN') {
-        pending[side] = match.choices(side);
-      }
-    }
-    return pending;
+    if (!humanSide || match.snapshot().winningSide) return {};
+    return { [humanSide]: match.choices(humanSide) };
   }
 
   function getPlayerView(side, role) {
@@ -784,11 +734,11 @@ export function createS6MatchDirector({
     getState,
     setChannel,
     setMode,
-    setControllers,
-    buyForPlayer,
-    sellForPlayer,
-    undoForPlayer,
-    setTrinketForPlayer,
+    buyForPlayer: (side, role, itemId) => trade(side, role, buyItem, itemId),
+    sellForPlayer: (side, role, index) => trade(side, role, sellSlot, index),
+    consumeForPlayer: (side, role, index) => trade(side, role, consumeSlot, index),
+    undoForPlayer: (side, role) => trade(side, role, undoLastAction),
+    setTrinketForPlayer: (side, role, itemId) => trade(side, role, setTrinket, itemId),
     addPrebuy,
     removePrebuy,
     clearPrebuy,

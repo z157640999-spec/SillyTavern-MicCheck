@@ -464,9 +464,27 @@ export function setEarnedGold(catalog, inventory, nextEarnedGold) {
   });
 }
 
+/** 提交本回合的装备变更，下一回合不能撤销已提交的操作。 */
+export function commitInventory(inventory) {
+  return makeInventoryState({ ...inventory, history: [] });
+}
+
 function unitPaidGold(slot) {
   if (!slot || slot.count <= 0) return 0;
   return Math.floor(slot.paidGold / slot.count);
+}
+
+// Jungle 标签也包含药水、饰品和须同时参与合成的 1039 + 1041；只限制打野刀及其附魔。
+const S6_JUNGLE_BLADES = new Set(['3706', '3711', '3715']);
+const S6_HEALTH_POTIONS = new Set(['2003', '2031', '2032', '2033']);
+
+function exclusiveGroup(item) {
+  if (!item) return null;
+  if (item.isBoots) return 'BOOTS';
+  if (item.tags.includes('GoldPer')) return 'GOLD_INCOME';
+  if (S6_JUNGLE_BLADES.has(item.id) || item.from.some((id) => S6_JUNGLE_BLADES.has(id))) return 'JUNGLE';
+  if (S6_HEALTH_POTIONS.has(item.id)) return 'HEALTH_POTION';
+  return null;
 }
 
 /**
@@ -535,8 +553,11 @@ export function quotePurchase(catalog, inventory, itemId) {
   }
 
   // 可堆叠消耗品处理
-  if (item.maxStack > 1) {
+  const stackable = item.maxStack > 1;
+  let stacksIntoSlot = null;
+  if (stackable) {
     const existingIndex = inventory.slots.findIndex((s) => s && s.itemId === item.id);
+    stacksIntoSlot = existingIndex >= 0 ? existingIndex : null;
     const totalOwned = inventory.slots.reduce((acc, s) => acc + (s && s.itemId === item.id ? s.count : 0), 0);
     if (totalOwned >= item.maxStack) {
       return {
@@ -548,33 +569,13 @@ export function quotePurchase(catalog, inventory, itemId) {
         consumedSlots: [],
         matchedItemIds: [],
         resultingSlotCount: usedCount,
-        stacksIntoSlot: existingIndex >= 0 ? existingIndex : null,
+        stacksIntoSlot,
         isTrinket: false,
         canBuy: false,
         reason: 'MAX_STACK',
         shortfall: 0,
       };
     }
-    const stacksIntoSlot = existingIndex >= 0 ? existingIndex : null;
-    const resultingSlotCount = stacksIntoSlot !== null ? usedCount : usedCount + 1;
-    const hasSpace = resultingSlotCount <= INVENTORY_SLOTS;
-    const hasGold = baseCost <= inventory.pocketGold;
-    const canBuy = hasSpace && hasGold;
-    return {
-      itemId: item.id,
-      item,
-      baseCost,
-      effectiveCost: baseCost,
-      creditedGold: 0,
-      consumedSlots: [],
-      matchedItemIds: [],
-      resultingSlotCount,
-      stacksIntoSlot,
-      isTrinket: false,
-      canBuy,
-      reason: !hasSpace ? 'INVENTORY_FULL' : (!hasGold ? 'INSUFFICIENT_GOLD' : null),
-      shortfall: Math.max(0, baseCost - inventory.pocketGold),
-    };
   }
 
   // 普通装备 / 合成装：自顶向下贪心匹配已拥有的组件（支持重复组件如多把长剑）
@@ -602,17 +603,24 @@ export function quotePurchase(catalog, inventory, itemId) {
     }
   }
 
-  if (item.from.length > 0) {
+  if (!stackable && item.from.length > 0) {
     matchChildren(item);
   }
+
+  // 只检查购买后仍会独立存在的栏位，允许原件升级及同种药水续叠。
+  const group = exclusiveGroup(item);
+  const conflict = group && inventory.slots.some((slot, idx) =>
+    slot && idx !== stacksIntoSlot && !reserved.has(idx) && exclusiveGroup(getItem(catalog, slot.itemId)) === group);
 
   consumedSlots.sort((a, b) => a - b);
   creditedGold = Math.min(baseCost, creditedGold);
   const effectiveCost = Math.max(0, baseCost - creditedGold);
-  const resultingSlotCount = usedCount - consumedSlots.length + 1;
-  const hasSpace = resultingSlotCount <= INVENTORY_SLOTS;
+  const resultingSlotCount = usedCount - consumedSlots.length + (stacksIntoSlot === null ? 1 : 0);
   const hasGold = effectiveCost <= inventory.pocketGold;
-  const canBuy = hasSpace && hasGold;
+  let reason = null;
+  if (conflict) reason = 'ITEM_CONFLICT';
+  else if (resultingSlotCount > INVENTORY_SLOTS) reason = 'INVENTORY_FULL';
+  else if (!hasGold) reason = 'INSUFFICIENT_GOLD';
 
   return {
     itemId: item.id,
@@ -623,10 +631,10 @@ export function quotePurchase(catalog, inventory, itemId) {
     consumedSlots,
     matchedItemIds,
     resultingSlotCount,
-    stacksIntoSlot: null,
+    stacksIntoSlot,
     isTrinket: false,
-    canBuy,
-    reason: !hasSpace ? 'INVENTORY_FULL' : (!hasGold ? 'INSUFFICIENT_GOLD' : null),
+    canBuy: reason === null,
+    reason,
     shortfall: Math.max(0, effectiveCost - inventory.pocketGold),
   };
 }
@@ -689,11 +697,14 @@ export function buyItem(catalog, inventory, itemId) {
     const labels = {
       ITEM_NOT_FOUND: '装备不存在',
       NOT_PURCHASABLE: '该装备不可直接购买',
+      ITEM_CONFLICT: '装备冲突：该装备与已有装备互斥',
       MAX_STACK: '已达最大堆叠上限',
       INVENTORY_FULL: '装备栏已满',
       INSUFFICIENT_GOLD: `金币不足，还差 ${quote.shortfall}`,
     };
-    throw new Error(labels[quote.reason] || '无法购买该装备');
+    const error = new Error(labels[quote.reason] || '无法购买该装备');
+    error.reason = quote.reason;
+    throw error;
   }
 
   if (quote.isTrinket) {
@@ -828,19 +839,16 @@ export function consumeSlot(catalog, inventory, slotIndex) {
   });
 }
 
-/** 撤销最近一次买卖/消耗/换饰品操作。 */
+/** 只撤销商店操作，不回滚之后获得的收入。 */
 export function undoLastAction(catalog, inventory) {
   if (!inventory.history.length) return inventory;
   const nextHistory = [...inventory.history];
-  const last = nextHistory.pop();
-  return makeInventoryState({
-    earnedGold: last.prev.earnedGold,
-    spentGold: last.prev.spentGold,
-    realizedLoss: last.prev.realizedLoss,
-    trinketId: last.prev.trinketId,
-    slots: last.prev.slots,
-    history: nextHistory,
-  });
+  const { prev } = nextHistory.pop();
+  // 出售后若向前回拨时间轴，当前收入可能已不足以恢复原装备。
+  if (prev.spentGold + prev.realizedLoss > inventory.earnedGold) {
+    throw new Error('当前金币不足，无法撤销该操作');
+  }
+  return makeInventoryState({ ...prev, earnedGold: inventory.earnedGold, history: nextHistory });
 }
 
 /**
@@ -891,4 +899,149 @@ export function toCombatStatePatch(catalog, sideKey, role, inventory, extra = {}
       [role]: facts,
     },
   };
+}
+
+// 6.18：出门装、第一大件、鞋、后续大件。按位置匹配英雄，避免把别路的打野刀/工资装带过来。
+// 核心对照 s6_power_profiles；魔切、炽天使只买合法前身，蛇女不买鞋。
+const S6_AUTO_BUILDS = {
+  Top: {
+    default: ['1054', '3071', '3047', '3742', '3065', '3143', '3026'],
+    Poppy:   ['1054', '3068', '3111', '3025', '3065', '3026', '3143'],
+    Kennen:  ['1055', '3152', '3020', '3157', '3001', '3135', '3089'],
+    Gnar:    ['1055', '3071', '3047', '3022', '3065', '3143', '3026'],
+    Rumble:  ['1054', '3151', '3020', '3116', '3157', '3135', '3089'],
+    Jayce:   ['1055', '3142', '3158', '3071', '3156', '3036', '3026'],
+    Trundle: ['1054', '3068', '3111', '3065', '3748', '3143', '3026'],
+  },
+  Jungle: {
+    default: ['1041', '1408', '3111', '3071', '3742', '3065', '3026'],
+    Olaf:    ['1039', '1401', '3009', '3065', '3742', '3071', '3026'],
+    LeeSin:  ['1041', '1400', '3117', '3071', '3742', '3065', '3026'],
+    RekSai:  ['1041', '1401', '3111', '3748', '3065', '3742', '3026'],
+    Graves:  ['1041', '1412', '3047', '3046', '3071', '3156', '3026'],
+    Nidalee: ['1039', '1402', '3158', '3116', '3157', '3135', '3089'],
+    Elise:   ['1039', '1402', '3020', '3116', '3151', '3157', '3135'],
+  },
+  Mid: {
+    default:    ['1056', '3165', '3020', '3116', '3157', '3135', '3089'],
+    Orianna:    ['1056', '3165', '3020', '3116', '3089', '3135', '3157'],
+    Syndra:     ['1056', '3165', '3020', '3116', '3135', '3089', '3157'],
+    Viktor:     ['1056', '3198', '3020', '3116', '3100', '3135', '3089'],
+    Ryze:       ['1027', '3027', '3158', '3003', '3116', '3135', '3089'],
+    Cassiopeia: ['1027', '3003', null,   '3116', '3151', '3135', '3089', '3157'],
+    Vladimir:   ['1054', '3152', '3158', '3116', '3157', '3135', '3089'],
+  },
+  ADC: {
+    default: ['1055', '3031', '3006', '3094', '3036', '3072', '3026'],
+    Ezreal:  ['1055', '3004', '3158', '3025', '3153', '3036', '3139'],
+    Jhin:    ['1055', '3142', '3009', '3147', '3094', '3031', '3036'],
+    Caitlyn: ['1055', '3031', '3006', '3085', '3094', '3036', '3072'],
+    Lucian:  ['1055', '3142', '3158', '3071', '3094', '3031', '3036'],
+    Sivir:   ['1055', '3508', '3006', '3046', '3031', '3036', '3072'],
+    Ashe:    ['1055', '3508', '3006', '3085', '3031', '3036', '3072'],
+  },
+  Support: {
+    default: ['3301', '2302', '3117', '3190', '3222', '3504', '3050'],
+    Karma:   ['3303', '2301', '3158', '3190', '3504', '3222', '3174'],
+    Zyra:    ['3303', '2301', '3020', '3116', '3151', '3135', '3157'],
+    Nami:    ['3303', '2301', '3158', '3190', '3504', '3222', '3174'],
+    Alistar: ['3302', '2303', '3117', '3190', '3110', '3143', '3065'],
+    Braum:   ['3302', '2303', '3111', '3190', '3143', '3050', '3065'],
+    Bard:    ['3303', '2301', '3117', '3190', '3050', '3222', '3742'],
+  },
+};
+
+// 接管手动出装时保留已有惩戒颜色和工资装路线；已成型的不另买一套。
+function autoShopFirstItem(catalog, first, owned) {
+  const target = getItem(catalog, first);
+  if (exclusiveGroup(target) === 'JUNGLE') {
+    const blade = owned.find((item) => exclusiveGroup(item) === 'JUNGLE');
+    if (blade?.isCore) return blade.id;
+    if (blade && !target.from.includes(blade.id)) {
+      // 同附魔不同惩戒的配方共用非打野刀部件。
+      return blade.into.find((id) => getItem(catalog, id).from.some((part) => target.from.includes(part))) ?? first;
+    }
+  }
+  if (target?.goldGen) {
+    const income = owned.find((item) => item.goldGen);
+    if (income?.isCore) return income.from.includes('2049') ? income.id : '2045';
+    const kind = income?.goldGen.kind ?? target.goldGen.kind;
+    const needSightstone = !owned.some((item) => item.id === '2045');
+    return catalog.items.find((item) => item.isCore && item.goldGen?.kind === kind &&
+      item.from.includes('2049') === needSightstone)?.id ?? first;
+  }
+  return first;
+}
+
+// 只为当前目标垫小件；优先惩戒、眼石、女神泪、遗失的章节，再选能合出的高阶组件。
+function autoShopComponent(catalog, inv, goal, champId) {
+  const parts = new Set(goal.item.from);
+  for (const id of parts) {
+    for (const child of getItem(catalog, id).from) parts.add(child);
+  }
+  const priority = (item) => S6_JUNGLE_BLADES.has(item.id) || ['2049', '3070', '3802'].includes(item.id);
+  const candidates = [...parts].map((id) => getItem(catalog, id))
+    .sort((a, b) => priority(b) - priority(a) || b.gold.total - a.gold.total);
+  for (const part of candidates) {
+    if (part.requiredChampion && part.requiredChampion !== champId) continue;
+    const q = quotePurchase(catalog, inv, part.id);
+    if (!q.canBuy || !q.effectiveCost) continue;
+    // 最后一格留给成装；满格仍可原位升级、合并已有散件。
+    if (q.resultingSlotCount === INVENTORY_SLOTS && !q.consumedSlots.length) continue;
+    const next = buyItem(catalog, inv, part.id);
+    const after = quotePurchase(catalog, next, goal.itemId);
+    // 复用商店的多级抵扣与重复件匹配：每一金都须真正推进目标，不能多买一把剑卡格。
+    if (after.reason === 'INSUFFICIENT_GOLD' && goal.effectiveCost - after.effectiveCost === q.effectiveCost) {
+      return part.id;
+    }
+  }
+  return null;
+}
+
+/** 纯规划：结果按顺序逐次 buyItem 即可，不自动出售、消耗、进化或改动玩家饰品。 */
+export function planAutoPurchases(catalog, inventory, role, champId, { level = 1 } = {}) {
+  const builds = ROLES.includes(role) ? S6_AUTO_BUILDS[role] : S6_AUTO_BUILDS.ADC;
+  const [starter, first, boots, ...later] = Object.hasOwn(builds, champId) ? builds[champId] : builds.default;
+  const owned = inventory.slots.filter(Boolean).map((slot) => getItem(catalog, slot.itemId)).filter(Boolean);
+  // 只在开局买一次。药水不会自动消耗，不用它填满余额；囤金或中途接管直接走合成路线。
+  if (level <= 1 && inventory.earnedGold <= 500) {
+    return !owned.some((item) => !item.consumed) && quotePurchase(catalog, inventory, starter).canBuy ? [starter] : [];
+  }
+
+  const targets = [autoShopFirstItem(catalog, first, owned), boots, ...later].filter(Boolean);
+  const done = new Set(owned.map((item) => item.id));
+  if (done.has('3040')) done.add('3003');
+  if (done.has('3042')) done.add('3004');
+  if (owned.some((item) => item.isBoots && item.id !== '1001')) done.add(boots);
+  if (first === '3027' && !done.has(first) && !done.has('3003') && !quotePurchase(catalog, inventory, first).canBuy) {
+    targets.unshift('3070'); // 瑞兹先垫泪，时光后再合大天使。
+  }
+
+  const plan = [];
+  let inv = inventory;
+  // 每步重报价，能整买就不拆单。满格或互斥时继续找可升级项；仅缺金币时不跳去买下一件。
+  while (inv.pocketGold > 0 && plan.length < INVENTORY_SLOTS * 2) {
+    let nextId = null;
+    for (const id of targets) {
+      if (done.has(id)) continue;
+      const q = quotePurchase(catalog, inv, id);
+      if (q.item?.requiredChampion && q.item.requiredChampion !== champId) continue;
+      if (q.canBuy) {
+        nextId = id;
+        done.add(id);
+        break;
+      }
+      if (q.reason !== 'INSUFFICIENT_GOLD') continue;
+      nextId = autoShopComponent(catalog, inv, q, champId);
+      if (!nextId && boots && !done.has(boots)) {
+        const base = quotePurchase(catalog, inv, '1001');
+        if (base.canBuy && base.resultingSlotCount < INVENTORY_SLOTS) nextId = '1001';
+      }
+      break;
+    }
+    if (!nextId) break;
+    inv = buyItem(catalog, inv, nextId);
+    plan.push(nextId);
+  }
+  return plan;
 }

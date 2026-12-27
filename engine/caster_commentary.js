@@ -13,7 +13,9 @@ import { getActiveRealmPatches } from './rift_patches.js';
 import {
   CASTER_PAIRINGS,
   CASTERS_BY_ID,
+  applyCasterOverrides,
   getAvailableCasters,
+  isCasterActiveOn,
   resolveSeasonFromDate,
   resolveStageReferenceDate,
 } from './caster_data.js';
@@ -253,6 +255,52 @@ function pickIntlMainDesk(activeIntl, preferredRegions, { seed, variant = 0, cas
   return desk.length ? desk : activeIntl.slice(0, 3);
 }
 
+function describeUnavailableCasters(memberIds, allowedPool, { season, referenceDate, participantTokens, regionLabel }) {
+  const allowedIds = new Set(allowedPool.map((c) => c.id));
+  const reasons = [];
+  for (const rawId of memberIds) {
+    const id = String(rawId || '').trim();
+    if (!id) continue;
+    const caster = Object.prototype.hasOwnProperty.call(CASTERS_BY_ID, id) ? CASTERS_BY_ID[id] : null;
+    if (!caster) {
+      reasons.push(`未知解说（${id}）`);
+      continue;
+    }
+    if (allowedIds.has(id)) continue;
+    if (casterHasConflict(caster, participantTokens)) {
+      reasons.push(`${caster.name} 与本场参赛人员冲突`);
+    } else if (!isCasterActiveOn(caster, { season, date: referenceDate })) {
+      if (caster.activeFrom && referenceDate < caster.activeFrom) {
+        reasons.push(`${caster.name} 于 ${referenceDate} 尚未出道`);
+      } else if (caster.activeTo && referenceDate > caster.activeTo) {
+        reasons.push(`${caster.name} 于 ${referenceDate} 已离场`);
+      } else {
+        reasons.push(`${caster.name} 在 ${season} 未活跃`);
+      }
+    } else if (regionLabel) {
+      reasons.push(`${caster.name}（${caster.region}）不适用于当前${regionLabel}`);
+    } else {
+      reasons.push(`${caster.name} 当前不可用`);
+    }
+  }
+  return reasons.join('、');
+}
+
+function buildCustomDeskFromIds(ids, pool, seed, variant = 0) {
+  const poolById = new Map(pool.map((c) => [c.id, c]));
+  const picked = ids.map((id) => poolById.get(id)).filter(Boolean).slice(0, 3);
+  if (picked.length === 1) {
+    const first = picked[0];
+    const remaining = pool.filter((c) => c.id !== first.id);
+    const complementary = remaining.filter((c) => c.role !== first.role);
+    const partnerPool = complementary.length ? complementary : remaining;
+    if (partnerPool.length > 0) {
+      picked.push(partnerPool[((seed >>> 1) + variant) % partnerPool.length]);
+    }
+  }
+  return picked;
+}
+
 /**
  * 解析本局合法的解说席编排
  */
@@ -261,6 +309,9 @@ export function resolveCommentaryDesk(state, options = {}) {
     commentaryMode = 'AUTO',
     commentaryVariant = 0,
     casterPresetId = null,
+    casterOverrides = null,
+    preferredPairingId = '',
+    preferredCasterIds = [],
   } = options;
 
   const stage = state?.stagePool?.stage || {};
@@ -301,19 +352,142 @@ export function resolveCommentaryDesk(state, options = {}) {
 
   let primaryDesk = [];
   let intlDesk = [];
-  let deskLabel = '';
+  let usedPreferredDesk = false;
+  let preferredFallbackReason = '';
 
+  const cleanPreferredPairingId = typeof preferredPairingId === 'string' ? preferredPairingId.trim() : '';
+  const cleanPreferredCasterIds = Array.isArray(preferredCasterIds)
+    ? [...new Set(preferredCasterIds.filter((id) => typeof id === 'string').map((id) => id.trim()).filter(Boolean))]
+    : [];
+
+  // 先按默认规则（含最高优先级 casterPresetId）解析出合法兜底席位
   if (intl && effectiveMode === 'INTL_NICKNAME') {
     primaryDesk = pickIntlMainDesk(activeIntl, preferredForeignRegions, { seed, variant: variantOffset, casterPresetId });
     intlDesk = [];
-    deskLabel = `外区外号解说主舞台席（${primaryDesk.map((c) => c.name).join(' / ')}）`;
   } else if (intl && effectiveMode === 'AUTO') {
     primaryDesk = pickLplDesk(activeLpl, { seed, variant: variantOffset, wantThird, casterPresetId });
     intlDesk = pickIntlGuestPair(activeIntl, preferredForeignRegions, (seed + 3) >>> 0, variantOffset);
-    deskLabel = `LPL 官方派驻席（${primaryDesk.map((c) => c.name).join(' / ')}）+ 外区外号联动席（${intlDesk.map((c) => c.name).join(' / ')}）`;
   } else {
     primaryDesk = pickLplDesk(activeLpl, { seed, variant: variantOffset, wantThird, casterPresetId });
     intlDesk = [];
+  }
+
+  // 若未指定最高优先级 casterPresetId，则按 preferredPairingId > preferredCasterIds 尝试应用偏好席位（严格防穿越）
+  const activeLplIds = new Set(activeLpl.map((c) => c.id));
+  const activeIntlIds = new Set(activeIntl.map((c) => c.id));
+  const presetMatched = Boolean(casterPresetId) && CASTER_PAIRINGS.some((p) => {
+    if (p.id !== casterPresetId) return false;
+    if (intl && effectiveMode === 'INTL_NICKNAME') return p.region === 'INTL' && p.members.every((id) => activeIntlIds.has(id));
+    return p.region === 'LPL' && p.members.every((id) => activeLplIds.has(id));
+  });
+
+  if (!presetMatched) {
+    if (cleanPreferredPairingId) {
+      const pairing = CASTER_PAIRINGS.find((p) => p.id === cleanPreferredPairingId);
+      if (!pairing) {
+        preferredFallbackReason = `常驻组合「${cleanPreferredPairingId}」不存在，已自动回退到当期合法解说席`;
+      } else if (intl && effectiveMode === 'INTL_NICKNAME') {
+        if (pairing.region === 'INTL' && pairing.members.every((id) => activeIntlIds.has(id))) {
+          primaryDesk = pairing.members.map((id) => CASTERS_BY_ID[id]).filter(Boolean);
+          usedPreferredDesk = true;
+        } else {
+          const detail = describeUnavailableCasters(pairing.members, activeIntl, {
+            season,
+            referenceDate,
+            participantTokens,
+            regionLabel: '外区主舞台解说席',
+          });
+          preferredFallbackReason = `常驻组合「${pairing.label}」不可用（${detail || '不适用于当前模式'}），已自动回退`;
+        }
+      } else if (intl && effectiveMode === 'AUTO') {
+        if (pairing.region === 'LPL' && pairing.members.every((id) => activeLplIds.has(id))) {
+          primaryDesk = pairing.members.map((id) => CASTERS_BY_ID[id]).filter(Boolean);
+          usedPreferredDesk = true;
+        } else if (pairing.region === 'INTL' && pairing.members.every((id) => activeIntlIds.has(id))) {
+          intlDesk = pairing.members.map((id) => CASTERS_BY_ID[id]).filter(Boolean);
+          usedPreferredDesk = true;
+        } else {
+          const targetPool = pairing.region === 'INTL' ? activeIntl : activeLpl;
+          const detail = describeUnavailableCasters(pairing.members, targetPool, {
+            season,
+            referenceDate,
+            participantTokens,
+            regionLabel: pairing.region === 'INTL' ? '外区联动席' : 'LPL 官方席',
+          });
+          preferredFallbackReason = `常驻组合「${pairing.label}」不可用（${detail || '当期无合法席位'}），已自动回退`;
+        }
+      } else {
+        if (pairing.region === 'LPL' && pairing.members.every((id) => activeLplIds.has(id))) {
+          primaryDesk = pairing.members.map((id) => CASTERS_BY_ID[id]).filter(Boolean);
+          usedPreferredDesk = true;
+        } else {
+          const detail = describeUnavailableCasters(pairing.members, activeLpl, {
+            season,
+            referenceDate,
+            participantTokens,
+            regionLabel: 'LPL 官方解说席',
+          });
+          preferredFallbackReason = `常驻组合「${pairing.label}」不可用（${detail || '不适用于当前赛段'}），已自动回退`;
+        }
+      }
+    } else if (cleanPreferredCasterIds.length > 0) {
+      if (intl && effectiveMode === 'INTL_NICKNAME') {
+        if (cleanPreferredCasterIds.every((id) => activeIntlIds.has(id))) {
+          primaryDesk = buildCustomDeskFromIds(cleanPreferredCasterIds, activeIntl, seed, variantOffset);
+          usedPreferredDesk = true;
+        } else {
+          const detail = describeUnavailableCasters(cleanPreferredCasterIds, activeIntl, {
+            season,
+            referenceDate,
+            participantTokens,
+            regionLabel: '外区主舞台解说席',
+          });
+          preferredFallbackReason = `常驻解说不可用（${detail}），已自动回退到当期合法席位`;
+        }
+      } else if (intl && effectiveMode === 'AUTO') {
+        if (cleanPreferredCasterIds.every((id) => activeLplIds.has(id))) {
+          primaryDesk = buildCustomDeskFromIds(cleanPreferredCasterIds, activeLpl, seed, variantOffset);
+          usedPreferredDesk = true;
+        } else if (cleanPreferredCasterIds.every((id) => activeIntlIds.has(id))) {
+          intlDesk = buildCustomDeskFromIds(cleanPreferredCasterIds, activeIntl, (seed + 3) >>> 0, variantOffset);
+          usedPreferredDesk = true;
+        } else {
+          const combinedAllowed = [...activeLpl, ...activeIntl];
+          const detail = describeUnavailableCasters(cleanPreferredCasterIds, combinedAllowed, {
+            season,
+            referenceDate,
+            participantTokens,
+            regionLabel: '',
+          });
+          preferredFallbackReason = `常驻解说不可用（${detail || '跨席位混编无法直接应用'}），已自动回退到当期合法席位`;
+        }
+      } else {
+        if (cleanPreferredCasterIds.every((id) => activeLplIds.has(id))) {
+          primaryDesk = buildCustomDeskFromIds(cleanPreferredCasterIds, activeLpl, seed, variantOffset);
+          usedPreferredDesk = true;
+        } else {
+          const detail = describeUnavailableCasters(cleanPreferredCasterIds, activeLpl, {
+            season,
+            referenceDate,
+            participantTokens,
+            regionLabel: 'LPL 官方解说席',
+          });
+          preferredFallbackReason = `常驻解说不可用（${detail}），已自动回退到当期合法席位`;
+        }
+      }
+    }
+  }
+
+  // 对所有入选解说应用档案自定义覆写（不修改原对象）
+  primaryDesk = primaryDesk.map((c) => applyCasterOverrides(c, casterOverrides));
+  intlDesk = intlDesk.map((c) => applyCasterOverrides(c, casterOverrides));
+
+  let deskLabel = '';
+  if (intl && effectiveMode === 'INTL_NICKNAME') {
+    deskLabel = `外区外号解说主舞台席（${primaryDesk.map((c) => c.name).join(' / ')}）`;
+  } else if (intl && effectiveMode === 'AUTO') {
+    deskLabel = `LPL 官方派驻席（${primaryDesk.map((c) => c.name).join(' / ')}）+ 外区外号联动席（${intlDesk.map((c) => c.name).join(' / ')}）`;
+  } else {
     deskLabel = `${season} LPL 官方解说席（${primaryDesk.map((c) => c.name).join(' / ')}）`;
   }
 
@@ -326,6 +500,8 @@ export function resolveCommentaryDesk(state, options = {}) {
     primaryDesk,
     intlDesk,
     deskLabel,
+    ...(usedPreferredDesk ? { usedPreferredDesk: true } : {}),
+    ...(preferredFallbackReason ? { preferredFallbackReason } : {}),
   };
 }
 
@@ -790,11 +966,21 @@ export function buildCommentaryScriptSection(state, options = {}) {
     commentaryMode = 'AUTO',
     commentaryVariant = 0,
     casterPresetId = null,
+    casterOverrides = null,
+    preferredPairingId = '',
+    preferredCasterIds = [],
     riftMechanics = null,
     heading = '### 三、 BP 后·开局前解说席点评脚本（阵容理解 & 配装拆解）',
   } = options;
 
-  const desk = resolveCommentaryDesk(state, { commentaryMode, commentaryVariant, casterPresetId });
+  const desk = resolveCommentaryDesk(state, {
+    commentaryMode,
+    commentaryVariant,
+    casterPresetId,
+    casterOverrides,
+    preferredPairingId,
+    preferredCasterIds,
+  });
   const analysis = analyzeDraftForCommentary(state, desk, riftMechanics);
   const loadoutReport = detectLoadoutInnovations(state);
 

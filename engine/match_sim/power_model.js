@@ -116,7 +116,7 @@ export function evaluatePlayerPower(profile, p, facts, scene, enemies = []) {
  * 现有上/下半区是多人事件，不伪装成单线对决。LANE 留给后续单线模拟调用纯评估入口。
  */
 export function encounterPower(teams, group, frame, actions, kind, state = {}) {
-  if (!group.some(i => teams.A.players[i].profile || teams.B.players[i].profile)) return null;
+  // 档案只决定个人修正。即使十人都没有档案，也按交锋当秒的装备和等级计算。
   check(state, ['atSec', 'A', 'B']);
   const targets = frame.windows.filter(o => o.id === actions.A.objectiveId || o.id === actions.B.objectiveId);
   const objective = kind !== 'RACE' && targets.length > 0;

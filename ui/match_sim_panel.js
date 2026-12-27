@@ -5,7 +5,7 @@ import { renderMinimapHtml, mountMinimap } from './match_sim_minimap.js';
 import { mountItemShop } from './item_shop.js';
 import { s6ItemIcon } from './item_shop_icons.js';
 import { NARRATOR_CHANNELS } from '../engine/match_sim/narrator_s6.js';
-import { toPowerFacts } from '../engine/match_sim/item_shop.js';
+import { getItem } from '../engine/match_sim/item_shop.js';
 
 const ROLE_LABELS = Object.freeze({
   Top: '上单',
@@ -115,7 +115,7 @@ function renderPrebuyChipsHtml(queue, side, role, catalog) {
   }
   return list
     .map((itemId, idx) => {
-      const name = catalog?.byId?.[itemId]?.name || itemId;
+      const name = getItem(catalog, itemId)?.name || itemId;
       return `<span class="mc-sim-prebuy-chip" title="${esc(name)}">
         ${s6ItemIcon(itemId, name, 'mc-sim-prebuy-img')}
         <button type="button" class="mc-sim-prebuy-x" data-sim-remove-prebuy="${idx}" data-sim-prebuy-side="${esc(side)}" data-sim-prebuy-role="${esc(role)}" aria-label="取消预购 ${esc(name)}">×</button>
@@ -131,7 +131,7 @@ function renderPrebuyToastHtml(state, catalog) {
     .slice(0, 4)
     .map((ev) => {
       const ign = ev?.ign || ev?.playerName || ROLE_LABELS[ev?.role] || ev?.role || '队友';
-      const itemName = ev?.itemName || catalog?.byId?.[ev?.itemId]?.name || ev?.itemId || '装备';
+      const itemName = ev?.itemName || getItem(catalog, ev?.itemId)?.name || ev?.itemId || '装备';
       return `${ign} 已自动购买 ${itemName}`;
     })
     .join(' · ');
@@ -310,14 +310,15 @@ function renderRosterHtml(state, uiState = {}) {
     const champName = player?.champName || champId || role;
     const ign = player?.ign || role;
     const level = Math.max(1, Math.min(18, Math.floor(Number(player?.level ?? 1) || 1)));
-    const availGold = Math.max(0, Math.round((Number(inv.earnedGold ?? player?.gold ?? 0)) - (Number(inv.spentGold ?? 0))));
+    const availGold = inv.pocketGold ?? Math.max(0, (inv.earnedGold ?? player.gold ?? 0) - (inv.spentGold ?? 0) - (inv.realizedLoss ?? 0));
+    const canShop = !state.winningSide && rosterSide === resolveHumanSide(state);
     const isSelected = sel.side === rosterSide && sel.role === role;
 
     const slotHtmls = [];
     for (let i = 0; i < 6; i++) {
       const slot = inv.slots?.[i] || null;
       if (slot && slot.itemId) {
-        const itemName = catalog?.byId?.[slot.itemId]?.name || slot.itemId;
+        const itemName = getItem(catalog, slot.itemId)?.name || slot.itemId;
         slotHtmls.push(
           `<span class="mc-sim-mini-slot is-filled" title="${esc(itemName)}">${s6ItemIcon(slot.itemId, itemName, 'mc-sim-mini-img')}</span>`,
         );
@@ -326,7 +327,7 @@ function renderRosterHtml(state, uiState = {}) {
       }
     }
     const trinketId = inv.trinketId || null;
-    const trinketName = trinketId ? (catalog?.byId?.[trinketId]?.name || trinketId) : '无饰品';
+    const trinketName = trinketId ? (getItem(catalog, trinketId)?.name || trinketId) : '无饰品';
     const trinketHtml = trinketId
       ? `<span class="mc-sim-mini-slot is-trinket" title="${esc(trinketName)}">${s6ItemIcon(trinketId, trinketName, 'mc-sim-mini-img')}</span>`
       : '<span class="mc-sim-mini-slot is-trinket is-empty"></span>';
@@ -346,8 +347,8 @@ function renderRosterHtml(state, uiState = {}) {
         <span class="mc-sim-mini-divider" aria-hidden="true"></span>
         ${trinketHtml}
       </div>
-      <div class="mc-sim-prebuy-chips">${renderPrebuyChipsHtml(queue, rosterSide, role, catalog)}</div>
-      <button type="button" class="mc-sim-btn is-compact is-gold mc-sim-roster-shop-btn" data-sim-open-shop="1" data-sim-shop-side="${esc(rosterSide)}" data-sim-shop-role="${esc(role)}">商店/预购</button>
+      ${canShop ? `<div class="mc-sim-prebuy-chips">${renderPrebuyChipsHtml(queue, rosterSide, role, catalog)}</div>
+      <button type="button" class="mc-sim-btn is-compact is-gold mc-sim-roster-shop-btn" data-sim-open-shop="1" data-sim-shop-side="${esc(rosterSide)}" data-sim-shop-role="${esc(role)}">商店/预购</button>` : ''}
     </div>`;
   }).join('');
 
@@ -410,7 +411,7 @@ function renderPlayerCardHtml(state, uiState = {}) {
   for (let i = 0; i < 6; i++) {
     const slot = inv.slots?.[i] || null;
     if (slot && slot.itemId) {
-      const itemName = catalog?.byId?.[slot.itemId]?.name || slot.itemId;
+      const itemName = getItem(catalog, slot.itemId)?.name || slot.itemId;
       slotHtmls.push(
         `<span class="mc-sim-item-slot is-filled" title="${esc(itemName)}">${s6ItemIcon(slot.itemId, itemName, 'mc-sim-item-img')}</span>`,
       );
@@ -419,7 +420,7 @@ function renderPlayerCardHtml(state, uiState = {}) {
     }
   }
   const trinketId = inv.trinketId || null;
-  const trinketName = trinketId ? (catalog?.byId?.[trinketId]?.name || trinketId) : '无饰品';
+  const trinketName = trinketId ? (getItem(catalog, trinketId)?.name || trinketId) : '无饰品';
   const trinketHtml = trinketId
     ? `<span class="mc-sim-item-slot is-trinket" title="${esc(trinketName)}">${s6ItemIcon(trinketId, trinketName, 'mc-sim-item-img')}</span>`
     : '<span class="mc-sim-item-slot is-trinket is-empty"></span>';
@@ -442,7 +443,7 @@ function renderPlayerCardHtml(state, uiState = {}) {
           <span>装备投入 <strong>${spent.toLocaleString()}g</strong></span>
         </div>
       </div>
-      <button type="button" class="mc-sim-btn is-gold" data-sim-open-shop="1" data-sim-shop-side="${esc(sel.side)}" data-sim-shop-role="${esc(sel.role)}">打开 S6 装备商店</button>
+      ${!state.winningSide && sel.side === resolveHumanSide(state) ? `<button type="button" class="mc-sim-btn is-gold" data-sim-open-shop="1" data-sim-shop-side="${esc(sel.side)}" data-sim-shop-role="${esc(sel.role)}">打开 S6 装备商店</button>` : ''}
     </div>
     <div class="mc-sim-player-items">
       ${slotHtmls.join('')}
@@ -655,7 +656,7 @@ function renderDecisionsHtml(state, uiState = {}) {
       </div>`;
 
   return `
-  <section class="mc-sim-decisions" aria-label="本回合战术决策">
+  <section class="mc-sim-decisions" data-sim-turn-key="${esc(offer.turnKey)}" aria-label="本回合战术决策">
     ${renderPublicEventsHtml(state)}
     <div class="mc-sim-cards-grid">
       ${cardsHtml}
@@ -811,7 +812,7 @@ export function mountMatchSimPanel(container, { director, catalog, onBack, onCon
   }
 
   function openShop(side, role) {
-    if (!catalog) return;
+    if (!catalog || state.winningSide || side !== resolveHumanSide(state)) return;
     destroyShop();
     uiState.shopOpen = true;
     uiState.shopSide = side;
@@ -824,49 +825,24 @@ export function mountMatchSimPanel(container, { director, catalog, onBack, onCon
     updateShopHeader();
 
     const view = director.getPlayerView(side, role);
-    let lastInv = view.inventory;
-
     shopInstance = mountItemShop(host, {
       catalog,
       role,
-      inventory: lastInv,
+      inventory: view.inventory,
       playerContext: {
         champion: view.player?.champName || view.player?.champId || '',
         level: view.player?.level || 1,
       },
-      onChange(shopState) {
-        const nextInv = shopState?.inventory;
-        if (!nextInv) return;
-        try {
-          if (nextInv.trinketId !== lastInv.trinketId && nextInv.trinketId) {
-            director.setTrinketForPlayer(side, role, nextInv.trinketId);
-          } else if (nextInv.history && lastInv.history && nextInv.history.length < lastInv.history.length) {
-            director.undoForPlayer(side, role);
-          } else {
-            // 同步买卖变更：对比槽位差异
-            let synced = false;
-            for (let i = 0; i < 6; i++) {
-              const prevSlot = lastInv.slots?.[i] || null;
-              const nextSlot = nextInv.slots?.[i] || null;
-              if (prevSlot && !nextSlot) {
-                director.sellForPlayer(side, role, i);
-                synced = true;
-              } else if (nextSlot && (!prevSlot || prevSlot.itemId !== nextSlot.itemId || (nextSlot.count || 1) > (prevSlot.count || 1))) {
-                director.buyForPlayer(side, role, nextSlot.itemId);
-                synced = true;
-              }
-            }
-            if (!synced && nextInv.spentGold !== lastInv.spentGold && nextInv.slots?.length) {
-              const latest = nextInv.slots.find((s) => s && s.itemId);
-              if (latest) director.buyForPlayer(side, role, latest.itemId);
-            }
-          }
-          lastInv = director.getPlayerView(side, role).inventory;
-          state = director.getState();
-          updateInfoColumn();
-        } catch {
-          // 保持商店 UI 可继续操作
-        }
+      trade: {
+        buy: id => director.buyForPlayer(side, role, id),
+        sell: index => director.sellForPlayer(side, role, index),
+        consume: index => director.consumeForPlayer(side, role, index),
+        trinket: id => director.setTrinketForPlayer(side, role, id),
+        undo: () => director.undoForPlayer(side, role),
+      },
+      onChange() {
+        state = director.getState();
+        updateInfoColumn();
       },
     });
   }
@@ -965,8 +941,8 @@ export function mountMatchSimPanel(container, { director, catalog, onBack, onCon
     }
 
     if (btn.dataset.simAutoTurn) {
-      if (!state.winningSide) {
-        director.autoPlayTurn();
+      if (!state.winningSide && event.detail <= 1) {
+        director.autoPlayTurn(state.snapshot.next.turnKey);
         refresh(true);
       }
       return;
@@ -1015,28 +991,17 @@ export function mountMatchSimPanel(container, { director, catalog, onBack, onCon
       return;
     }
 
-    if (btn.dataset.simPickTactic) {
+    const action = btn.dataset.simPickTactic || btn.dataset.simPickSpotlight;
+    if (action) {
       const humanSide = resolveHumanSide(state);
-      if (!humanSide || state.winningSide) return;
-      const tactic = btn.dataset.simPickTactic;
-      const otherSide = humanSide === 'BLUE' ? 'RED' : 'BLUE';
-      const decisions = {
-        [humanSide]: tactic,
-        [otherSide]: 'AUTO',
-      };
-      director.submitTurn(decisions);
-      refresh(true);
-      return;
-    }
-
-    if (btn.dataset.simPickSpotlight) {
-      const humanSide = resolveHumanSide(state);
-      if (!humanSide || state.winningSide) return;
-      const otherSide = humanSide === 'BLUE' ? 'RED' : 'BLUE';
-      director.submitTurn({
-        [humanSide]: { action: 'AUTO', spotlight: true },
-        [otherSide]: 'AUTO',
-      });
+      if (!humanSide || state.winningSide || event.detail > 1) return;
+      // 令牌来自实际渲染的牌桌，不得用提交时的新回合替代。
+      const turnKey = btn.closest('[data-sim-turn-key]')?.dataset.simTurnKey;
+      if (!turnKey || turnKey !== director.getState().snapshot.next?.turnKey) {
+        refresh(false);
+        return;
+      }
+      director.submitTurn({ turnKey, [humanSide]: action });
       refresh(true);
       return;
     }
@@ -1064,8 +1029,7 @@ export function mountMatchSimPanel(container, { director, catalog, onBack, onCon
     if (btn.dataset.simAddPrebuy) {
       const side = uiState.shopSide || resolveRosterSide(state, uiState);
       const role = uiState.shopRole || 'Mid';
-      const badge = container.querySelector('.mc-sim-shop-host .mc-shop-id-badge');
-      const rawId = (badge?.textContent || '').replace(/[^0-9]/g, '').trim();
+      const rawId = shopInstance?.getState().selectedItemId;
       if (!rawId) {
         uiState.shopPrebuyStatus = '请先在商店中选中一件装备';
         updateShopHeader();
@@ -1085,7 +1049,7 @@ export function mountMatchSimPanel(container, { director, catalog, onBack, onCon
       try {
         director.addPrebuy(side, role, rawId);
         state = director.getState();
-        const itemName = uiState.catalog?.byId?.[rawId]?.name || rawId;
+        const itemName = getItem(catalog, rawId)?.name || rawId;
         uiState.shopPrebuyStatus = `已预购 ${itemName}`;
         updateInfoColumn();
         updateShopHeader();

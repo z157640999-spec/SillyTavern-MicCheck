@@ -1,10 +1,11 @@
 import { ROLES, ROLE_LABELS_CN, resolveMatchPerspective } from '../engine/bp_board_state.js';
+import { normalizeCasterPreferences } from '../engine/caster_data.js';
 import { buildPreMatchDirective } from '../engine/directive_builder.js';
 import { getStageSignatures } from '../engine/stage_team_profile.js';
 import { buildStageChampionPool } from '../engine/timeline_rules.js';
 import { isPresetAvailable } from '../engine/worldbook_presets.js';
 import { createCalendarMaster, DATE_MIN, DATE_MAX, DEFAULT_DATE, isCalendarDate } from '../engine/calendar_master.js';
-import { calibrateTimelineOnDateChange, validateCareerDateAdvance } from '../engine/roster_manager.js';
+import { calibrateTimelineOnDateChange, normalizeTeamProfile, resolveEffectiveTeam, syncSeatedTeams, validateCareerDateAdvance } from '../engine/roster_manager.js';
 import {
   apiPresetKeyId,
   captureDialogTrigger,
@@ -34,7 +35,7 @@ const LAUNCHER_CLICK_DEBOUNCE_MS = 220;
 
 const V2 = 'st_miccheck_v2_config';
 const V3 = 'st_miccheck_v3_config';
-const TABS = { calendar: '赛事中心', teams: '战队档案', settings: '对局设置' };
+const TABS = { calendar: '赛事中心', teams: '相关人员', settings: '对局设置' };
 const clone = (value) => structuredClone(value);
 const key = (side) => side === 'BLUE' ? 'blueTeam' : 'redTeam';
 const sameSelectedTeam = (left, right) => {
@@ -143,6 +144,7 @@ export function makeHubConfig(options, storage, apiKeyStore = createApiKeyStore(
     nativeCleanMode: saved.nativeCleanMode === true,
     mobileBpMode: saved.mobileBpMode === true,
     calendarDisplayFilters: normalizeCalendarDisplayFilters(saved.calendarDisplayFilters),
+    casterPreferences: normalizeCasterPreferences(saved.casterPreferences),
     teamOverrides: saved.teamOverrides && typeof saved.teamOverrides === 'object' ? saved.teamOverrides : {},
     calendarDrawOverrides: saved.calendarDrawOverrides && typeof saved.calendarDrawOverrides === 'object' ? saved.calendarDrawOverrides : {},
     calendarDerivedDrawKeys: Array.isArray(saved.calendarDerivedDrawKeys) ? saved.calendarDerivedDrawKeys : [],
@@ -206,6 +208,8 @@ export class AppShell {
       ...options,
       mountRoot,
       onReturn: (targetTab = 'settings') => this.open(targetTab),
+      getCasterPreferences: () => this.config.casterPreferences,
+      onOpenCasterArchive: (casterId) => this.openCasterArchive(casterId),
       onToggleTacticalBoard: () => this.toggleTacticalBoard(),
       onVisibilityChange: () => this.syncTacticalBoardVisibility(),
       onMatchLifecycleChange: (event) => this.handleBpLifecycleChange(event),
@@ -748,6 +752,69 @@ export class AppShell {
     return Boolean(phase && ['COIN_TOSS', 'SIDE_SELECT', 'IN_GAME'].includes(phase));
   }
 
+  saveCasterPreferences(nextPrefs) {
+    this.config.casterPreferences = normalizeCasterPreferences(nextPrefs);
+    this.persist({ preferencesOnly: true });
+    this.render();
+  }
+
+  openCasterArchive(casterId = '') {
+    this.tabs.teams.openCaster(casterId);
+    this.open('teams');
+  }
+
+  signTalentPlayer({ player, targetPresetId } = {}) {
+    const preset = (this.presets || []).find((p) => p.preset_id === targetPresetId);
+    const cleanIgn = String(player?.ign || '').trim();
+    if (!preset || !cleanIgn) {
+      this.notify('未找到目标战队档案或选手信息，签入失败。');
+      return { ok: false, reason: 'not_found' };
+    }
+    const profile = normalizeTeamProfile(clone(this.config.teamOverrides?.[targetPresetId] ?? preset));
+    const ignKey = cleanIgn.toLowerCase();
+    const inStarters = ROLES.some((r) => String(profile.players?.[r]?.ign || '').trim().toLowerCase() === ignKey);
+    const inBench = (profile.bench || []).some((b) => String(b?.ign || '').trim().toLowerCase() === ignKey);
+    if (inStarters || inBench) {
+      this.notify(`${cleanIgn} 已在 ${profile.team_tag} ${inStarters ? '首发阵容' : '替补席'}中，无需重复签入。`);
+      return { ok: false, reason: 'duplicate' };
+    }
+    // 同一赛季的其他战队/分期阵容中已存在该选手时，不允许从人才市场重复签入；跨队调整走战队转会流程。
+    const seasonTag = String(preset.season || this.selection?.stage?.season || '').toUpperCase();
+    const stageId = this.selection?.stage?.id || '';
+    const seasonPresets = (this.presets || []).filter((candidate) => candidate?.preset_id
+      && (!seasonTag || String(candidate.season || '').toUpperCase() === seasonTag));
+    for (const candidate of seasonPresets) {
+      if (candidate.preset_id === targetPresetId) continue;
+      const effective = resolveEffectiveTeam(candidate, this.config.teamOverrides || {}, stageId);
+      if (!effective) continue;
+      const elsewhere = ROLES.some((r) => String(effective.players?.[r]?.ign || '').trim().toLowerCase() === ignKey)
+        || (effective.bench || []).some((b) => String(b?.ign || '').trim().toLowerCase() === ignKey);
+      if (elsewhere) {
+        this.notify(`${cleanIgn} 已在 ${effective.team_tag || candidate.preset_id} 本赛季阵容中，不能重复签入；跨队调整请使用战队页转会。`);
+        return { ok: false, reason: 'already_rostered' };
+      }
+    }
+    const validResidencies = new Set(['LPL', 'LCK', 'EU', 'NA', 'LMS', 'VCS', 'WILDCARD']);
+    const rawRes = String(player.residency || player.subRegion || player.region || profile.region || 'LPL').trim().toUpperCase();
+    const residency = validResidencies.has(rawRes) ? rawRes : 'WILDCARD';
+    const role = ROLES.includes(player.role) ? player.role : 'Mid';
+    const ovrRaw = Number(player.ovr ?? player.ovrEstimate);
+    const ovr = Number.isFinite(ovrRaw) ? Math.min(99, Math.max(60, Math.round(ovrRaw))) : 80;
+    const signatures = Array.isArray(player.signatures)
+      ? [...new Set(player.signatures.map((s) => String(s || '').trim()).filter(Boolean))]
+      : [];
+    profile.bench = [...(profile.bench || []), { ign: cleanIgn, role, ovr, residency, signatures }];
+    const nextProfile = normalizeTeamProfile(profile);
+    this.config.teamOverrides[targetPresetId] = clone(nextProfile);
+    if (!this.isSeriesInProgress()) {
+      syncSeatedTeams(this.config, new Map([[targetPresetId, nextProfile]]));
+    }
+    this.persist();
+    this.notify(`已将 ${cleanIgn}（${ROLE_LABELS_CN[role] || role} · OVR ${ovr}）签入 ${nextProfile.team_tag} 替补席。`);
+    this.render();
+    return { ok: true, team: nextProfile };
+  }
+
   setTeam(side, profile) {
     if (this.isSeriesInProgress()) {
       return this.notify('当前系列赛进行中，蓝红阵容与执子方已锁定；请先完成或退出系列赛。');
@@ -872,8 +939,8 @@ export class AppShell {
       return;
     }
     this.alignSideAssignmentsForPair(b, r);
-    this.config.blueTeam = clone(this.config.teamOverrides[b.preset_id] ?? b);
-    this.config.redTeam = clone(this.config.teamOverrides[r.preset_id] ?? r);
+    this.config.blueTeam = resolveEffectiveTeam(b, this.config.teamOverrides, this.selection.stage?.id);
+    this.config.redTeam = resolveEffectiveTeam(r, this.config.teamOverrides, this.selection.stage?.id);
     const pair = { blue: b.team_tag, red: r.team_tag };
     this.pendingCalendarLaunch = null;
     this.practiceSeries = ['BO1', 'BO3', 'BO5'].includes(seriesOptions?.format) ? {
@@ -921,8 +988,8 @@ export class AppShell {
     this.config.currentDate = date;
     this.config.stageId = stage.id;
     this.alignSideAssignmentsForPair(b, r);
-    this.config.blueTeam = clone(this.config.teamOverrides[b.preset_id] ?? b);
-    this.config.redTeam = clone(this.config.teamOverrides[r.preset_id] ?? r);
+    this.config.blueTeam = resolveEffectiveTeam(b, this.config.teamOverrides, stage.id);
+    this.config.redTeam = resolveEffectiveTeam(r, this.config.teamOverrides, stage.id);
     this.pendingCalendarLaunch = null;
     this.practiceSeries = null;
     if (!this.preMatch) this._lastPreMatchTrigger = captureDialogTrigger();
@@ -1354,6 +1421,14 @@ export class AppShell {
       ineligiblePlayers: (team) => this.calendar.ineligiblePlayers(team, this.selection.currentDate),
       careerScheduleReady: Array.isArray(this.careerSchedule),
       seriesInProgress: this.isSeriesInProgress(),
+      casterPreferences: this.config.casterPreferences,
+      onSaveCasterPreferences: (nextPrefs) => this.saveCasterPreferences(nextPrefs),
+      onJumpToDate: (date) => {
+        if (this.browseCalendarDate(date)) {
+          this.tabs.calendar.subTab = 'calendar';
+          this.open('calendar');
+        }
+      },
     };
     const tab = this.tabs[this.tab];
     const careerEnabled = Boolean(this.config.careerMode?.enabled);
@@ -1365,7 +1440,7 @@ export class AppShell {
     const dateTitle = careerEnabled ? '选择预览日期，不会推进生涯' : '年月日总控：切换任意日期';
     const dateControl = `<label class="mc-date-pill" for="mc-current-date" title="${esc([dateTitle, ...(dateNote.length ? [`${dateNote.join('；')}，非逐日史料。`] : [])].join(' · '))}"><span>${careerEnabled ? '预览日期' : '跳转日期'}</span><input class="mc-date-pill-input" id="mc-current-date" type="date" min="${DATE_MIN}" max="${DATE_MAX}" value="${esc(viewed.currentDate)}"></label>`;
     const content = this.tab === 'calendar'
-      ? tab.render(stage, stagePool, this.config.teamOverrides, this.selection.currentDate, this.config.calendarDrawOverrides, this.config.matchResults, this.config.careerMode, dateControl, careerView, { lazyPanels: true, displayFilters: this.config.calendarDisplayFilters })
+      ? tab.render(stage, stagePool, this.config.teamOverrides, this.selection.currentDate, this.config.calendarDrawOverrides, this.config.matchResults, this.config.careerMode, dateControl, careerView, { lazyPanels: true, displayFilters: this.config.calendarDisplayFilters, customCasterMilestones: this.config.casterPreferences?.customMilestones || [] })
       : tab.render(options);
     const hasActiveMatch = this.pure.hasActiveMatch();
     const activeSeriesLabel = this.pure.series?.phase === 'IN_GAME' && this.pure.board
@@ -1387,7 +1462,7 @@ export class AppShell {
     const mobileNavMetaActive = this.tab === 'calendar' && this.tabs.calendar.subTab !== 'calendar';
     const mobileBottomNav = `<nav class="mc-mobile-bottom-nav" aria-label="移动端主导航">
       <button type="button" class="mc-mobile-nav-item ${mobileNavCalActive ? 'is-active' : ''}" data-mobile-nav-tab="calendar" data-mobile-subtab="calendar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span>赛程</span></button>
-      <button type="button" class="mc-mobile-nav-item ${this.tab === 'teams' ? 'is-active' : ''}" data-mobile-nav-tab="teams"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>战队</span></button>
+      <button type="button" class="mc-mobile-nav-item ${this.tab === 'teams' ? 'is-active' : ''}" data-mobile-nav-tab="teams"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>人员</span></button>
       <button type="button" class="mc-mobile-nav-item ${mobileNavMetaActive ? 'is-active' : ''}" data-mobile-nav-tab="calendar" data-mobile-subtab="meta"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>资料</span></button>
       <button type="button" class="mc-mobile-nav-item ${this.tab === 'settings' ? 'is-active' : ''}" data-mobile-nav-tab="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>设置</span></button>
     </nav>`;
@@ -1447,6 +1522,7 @@ export class AppShell {
         },
         onDate: (date, stageId) => this.browseCalendarDate(date, stageId),
         onGoTeams: () => this.open('teams'),
+        onOpenCasterArchive: (casterId) => this.openCasterArchive(casterId),
         onLoadMatch: (b, r, options) => this.loadMatch(b, r, options),
         onOpenMatch: (match) => this.openPreMatch(match),
         onDrawOverride: (stageId, pairs) => {
@@ -1483,7 +1559,22 @@ export class AppShell {
       persist: () => this.persist(), persistPreferences: () => this.persist({ preferencesOnly: true }),
       notify: (message) => this.notify(message), setTeam: (side, team) => this.setTeam(side, team),
       updateSummary: () => { const el = root.querySelector('[data-hub-summary]'); if (el) el.innerHTML = this.renderSummaryHtml(); },
-      customize: (side) => { this.tabs.teams.editSide = side; this.open('teams'); }, launch: () => this.launch(),
+      customize: (side) => { this.tabs.teams.subTab = 'teams'; this.tabs.teams.editSide = side; this.open('teams'); }, launch: () => this.launch(),
+      onSignTalentPlayer: (payload) => this.signTalentPlayer(payload),
+      onOpenTeam: (presetId) => {
+        const target = this.presets.find((p) => p.preset_id === presetId);
+        if (target && !this.profiles.some((p) => p.preset_id === presetId)) {
+          const targetDate = target.active_from || this.calendar.dateForStage(target.stage_ids?.[0]) || (target.season === 'S6' ? '2016-10-01' : '');
+          if (targetDate && !this.config.careerMode?.enabled) {
+            this.setDate(targetDate);
+          } else {
+            this.config.showCrossEraPresets = true;
+            this.persist({ preferencesOnly: true });
+          }
+        }
+        this.tabs.teams.openTeamPreset(presetId);
+        this.render();
+      },
       resetCalendarProgress: () => this.resetCalendarProgress(),
     });
     this.bindPreMatchModal(root);

@@ -8,6 +8,7 @@ import {
   INVENTORY_SLOTS,
   ITEM_TIERS,
   buyItem,
+  commitInventory,
   consumeSlot,
   createInventory,
   createItemCatalog,
@@ -39,6 +40,7 @@ function assertInvariants(inv) {
   assert(inv.earnedGold >= 0 && Number.isSafeInteger(inv.earnedGold));
   assert(inv.spentGold >= 0 && Number.isSafeInteger(inv.spentGold));
   assert(inv.spentGold <= inv.earnedGold);
+  assert(inv.realizedLoss >= 0 && Number.isSafeInteger(inv.realizedLoss));
   assert(inv.pocketGold >= 0 && Number.isSafeInteger(inv.pocketGold));
   assert.equal(inv.spentGold + inv.pocketGold + inv.realizedLoss, inv.earnedGold);
   assert.equal(inv.slots.length, INVENTORY_SLOTS);
@@ -155,6 +157,87 @@ test('S6 shop: full 6-slot synthesis allowed, unrelated buy rejected', () => {
   assertInvariants(inv);
 });
 
+function inventoryWith(...ids) {
+  return ids.reduce((inv, id) => buyItem(catalog, inv, id), createInventory({ earnedGold: 6000 }));
+}
+
+function assertConflicts(inv, ...ids) {
+  const before = structuredClone(inv);
+  for (const id of ids) {
+    const quote = quotePurchase(catalog, inv, id);
+    assert.equal(quote.canBuy, false, id);
+    assert.equal(quote.reason, 'ITEM_CONFLICT', id);
+    assert.throws(() => buyItem(catalog, inv, id), { reason: 'ITEM_CONFLICT', message: /装备冲突/ });
+  }
+  assert.deepEqual(inv, before);
+}
+
+test('S6 shop: one pair of boots, including upgrades at six slots and resale', () => {
+  const full = inventoryWith('1001', '1042', '1042', '1036', '1036', '2003');
+  assertConflicts(full, '1001');
+  const quote = quotePurchase(catalog, full, '3006');
+  assert.equal(quote.canBuy, true);
+  assert.deepEqual(quote.consumedSlots, [0, 1]);
+  assert.equal(quote.effectiveCost, 500);
+  const upgraded = buyItem(catalog, full, '3006');
+  assert.equal(upgraded.slots[0].paidGold, 1100);
+  assert.equal(upgraded.slots[2].itemId, '1042');
+  assertConflicts(upgraded, '1001', '3006', '3020', '3111');
+  const sold = sellSlot(catalog, upgraded, 0);
+  assert.equal(buyItem(catalog, sold, '3111').slots[0].itemId, '3111');
+  assertConflicts(undoLastAction(catalog, sold), '3111');
+});
+
+test('S6 shop: income lines conflict unless the exact owned component is consumed', () => {
+  const starter = buyItem(catalog, createInventory(), '3301');
+  assertConflicts(starter, '3302');
+  assert.equal(quotePurchase(catalog, starter, '3096').reason, 'INSUFFICIENT_GOLD');
+  const coin = inventoryWith('3301', '2049');
+  // 合成守望之眼也会用掉眼石，但不会用掉上古钱币，不能据此放行。
+  assertConflicts(coin, '3301', '3302', '3098', '2301', '3401');
+  const quote = quotePurchase(catalog, coin, '2302');
+  assert.deepEqual(quote.consumedSlots, [0, 1]);
+  assert.equal(quote.effectiveCost, 1050);
+  const eye = buyItem(catalog, coin, '2302');
+  assert.equal(eye.spentGold, 2200);
+  assertConflicts(eye, '3301', '3096', '2303', '3069');
+  const queen = inventoryWith('3303', '3098', '3092');
+  assert.equal(queen.slots.filter(Boolean).length, 1);
+  assertConflicts(queen, '3303', '3097', '2301');
+});
+
+test('S6 shop: jungle blades and enchantments exclude each other, not their ingredients or potions', () => {
+  const parts = inventoryWith('1039', '1041', '2031', '3341');
+  assert.equal(parts.trinketId, '3341');
+  const quote = quotePurchase(catalog, parts, '3706');
+  assert.deepEqual(quote.consumedSlots, [0, 1]);
+  assert.equal(quote.effectiveCost, 300);
+  const blade = buyItem(catalog, parts, '3706');
+  assertConflicts(blade, '3706', '3711', '3715', '1408', '1419');
+  const enchanted = buyItem(catalog, blade, '1400');
+  assert.equal(enchanted.slots[0].paidGold, 2625);
+  assertConflicts(enchanted, '3706', '3711', '1400', '1402', '1418', '1413');
+  const upgraded = buyItem(catalog, enchanted, '2032');
+  assert.deepEqual(upgraded.slots.filter(Boolean).map((slot) => slot.itemId), ['1400', '2032']);
+  assertInvariants(upgraded);
+});
+
+test('S6 shop: one health potion type, with stacking, refillable upgrades and independent wards', () => {
+  const full = inventoryWith('2003', '2043', '3706', '1001', '1036', '1036');
+  const stack = buyItem(catalog, buyItem(catalog, full, '2003'), '2043');
+  assert.equal(stack.slots[0].count, 2);
+  assert.equal(stack.slots[1].count, 2);
+  assert.equal(quotePurchase(catalog, stack, '2043').reason, 'MAX_STACK');
+  assertConflicts(stack, '2031', '2032', '2033');
+  const empty = consumeSlot(catalog, consumeSlot(catalog, stack, 0), 0);
+  const refillable = buyItem(catalog, empty, '2031');
+  assertConflicts(refillable, '2003', '2031');
+  const corrupting = buyItem(catalog, refillable, '2033');
+  assert.equal(corrupting.slots[0].paidGold, 500);
+  assertConflicts(corrupting, '2003', '2031', '2032', '2033');
+  assertInvariants(corrupting);
+});
+
 test('S6 shop: sell, undo, stackable consumables, trinket isolation & earnedGold updates', () => {
   let inv = createInventory({ earnedGold: 2000, trinketId: '3340' });
   inv = buyItem(catalog, inv, '2003'); // 红药 50
@@ -212,6 +295,47 @@ test('S6 shop: sell, undo, stackable consumables, trinket isolation & earnedGold
   assert.equal(reset.spentGold, 0);
   assert.equal(reset.pocketGold, 200);
   assertInvariants(reset);
+});
+
+test('S6 shop: committing keeps the entire inventory but starts a fresh undo stack', () => {
+  const purchases = inventoryWith('1001', '1042', '3006', '2003', '2003', '1036', '3341');
+  const inv = sellSlot(catalog, purchases, 2);
+  const before = structuredClone(inv);
+  const committed = commitInventory(inv);
+  assert.deepEqual(inv, before);
+  assert.deepEqual(committed, { ...before, history: [] });
+  assert.notEqual(committed.slots, inv.slots);
+  assert.notEqual(committed.slots[0], inv.slots[0]);
+  assert.equal(committed.realizedLoss, 105);
+  assert.equal(undoLastAction(catalog, committed), committed);
+  const next = consumeSlot(catalog, committed, 1);
+  assert.equal(next.history.length, 1);
+  assert.deepEqual(undoLastAction(catalog, next), committed);
+  assertInvariants(committed);
+});
+
+test('S6 shop: undo restores equipment and loss without rewinding current income', () => {
+  const base = inventoryWith('1036', '2003');
+  const consumed = consumeSlot(catalog, base, 1);
+  const sold = sellSlot(catalog, consumed, 0);
+  const changed = setTrinket(catalog, sold, '3341');
+  const bought = buyItem(catalog, changed, '1001');
+  let inv = setEarnedGold(catalog, bought, 7200);
+  for (const prev of [changed, sold, consumed, base]) {
+    inv = undoLastAction(catalog, inv);
+    assert.equal(inv.earnedGold, 7200);
+    assert.deepEqual(inv, { ...prev, earnedGold: 7200, pocketGold: prev.pocketGold + 1200 });
+    assertInvariants(inv);
+  }
+
+  // 恢复长剑需 350，另有红药折损 50；不能以降低折损、凭空增加收入等方式补差额。
+  const short = setEarnedGold(catalog, sold, 399);
+  const before = structuredClone(short);
+  assert.throws(() => undoLastAction(catalog, short), /金币不足/);
+  assert.deepEqual(short, before);
+  const exact = undoLastAction(catalog, setEarnedGold(catalog, short, 400));
+  assert.deepEqual(exact, { ...consumed, earnedGold: 400, pocketGold: 0 });
+  assertInvariants(exact);
 });
 
 test('S6 shop: search aliases, build tree, role recommendations & filters', () => {

@@ -153,6 +153,25 @@ test('match: both intent IDs validated atomically; revision rejects stale select
   assert.equal(game.snapshot().completedTurns, 1);
 });
 
+test('match: a late failure preparing the director report rolls back the whole turn, including claims and random offers', () => {
+  const game = createMatch(board('6.18'), { seed: 14 });
+  step(game, 'DU', 'DU');
+  const before = game.snapshot(), offer = game.choices('BLUE');
+  const moves = { BLUE: 'AU', RED: 'AU' };
+  assert.throws(() => game.step(offer.turnKey, moves, {}, (event, after) => {
+    assert.equal(event.objective.kind, 'HERALD');
+    assert.equal(after.completedTurns, 2);
+    assert.equal(after.teams[event.winner].claims.length, 1);
+    throw new Error('战报生成失败');
+  }), /战报生成失败/);
+  assert.deepEqual(game.snapshot(), before);
+  assert.deepEqual(game.choices('BLUE'), offer);
+  const other = createMatch(board('6.18'), { seed: 14 });
+  step(other, 'DU', 'DU');
+  assert.deepEqual(game.step(offer.turnKey, moves), step(other, 'AU', 'AU'));
+  assert.deepEqual(game.run(), other.run());
+});
+
 test('match: first-turn action matrix distinguishes contact, trade, race, and double guard', () => {
   const actions = ['AU', 'AL', 'DU', 'DL'];
   const expected = [['FIGHT','RACE','COUNTER','MISS'], ['RACE','FIGHT','MISS','COUNTER'],

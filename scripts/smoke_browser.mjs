@@ -412,7 +412,7 @@ export async function runSmokeTest() {
     });
     const navTexts = navTabs.map((t) => t.text).join(' | ');
     assert.ok(navTabs.some((t) => t.id === 'calendar' && t.text.includes('赛事中心')), `Missing calendar tab: ${navTexts}`);
-    assert.ok(navTabs.some((t) => t.id === 'teams' && t.text.includes('战队档案')), `Missing teams tab: ${navTexts}`);
+    assert.ok(navTabs.some((t) => t.id === 'teams' && t.text.includes('相关人员')), `Missing teams tab: ${navTexts}`);
     assert.ok(navTabs.some((t) => t.id === 'settings' && t.text.includes('对局设置')), `Missing settings tab: ${navTexts}`);
     checks.push({ name: 'hub_and_nav_tabs', ok: true, tabs: navTabs.map((t) => t.id) });
 
@@ -496,6 +496,49 @@ export async function runSmokeTest() {
     ));
     assert.equal(boardReady, true, 'Expected active BP draft board (.mc-top-bar + .mc-board-body)');
     checks.push({ name: 'series_to_draft_board', ok: true, seriesFlow });
+
+    // Exercise the actual panel, not just the simulation API: seed 3 offers a support spotlight.
+    await session.goto(`http://127.0.0.1:${port}/match_preview.html`);
+    await waitForCondition(() => session.evaluate(() => !!document.querySelector('[data-sim-turn-key]')),
+      { label: 'S6 decision table' });
+    const sim = await session.evaluate(() => {
+      const get = selector => document.querySelector(selector);
+      const click = selector => {
+        const button = get(selector);
+        if (!button || button.disabled) throw new Error(`Missing or disabled simulator action: ${selector}`);
+        button.click();
+      };
+      get('#mc-sim-seed').value = '3';
+      click('#mc-sim-start');
+      click('[data-sim-roster-side="RED"]');
+      const enemyShop = !!get('[data-sim-open-shop]');
+      click('[data-sim-roster-side="BLUE"]');
+      click('[data-sim-shop-role="ADC"]');
+      click('[data-shop-mode="ALL"]');
+      click('[data-shop-select="2003"]');
+      click('[data-shop-buy="2003"]');
+      click('[data-shop-consume]');
+      const balance = get('[data-sim-roster-row="BLUE:ADC"] em').textContent;
+      click('[data-shop-undo]');
+      click('[data-shop-undo]');
+      click('[data-shop-select="1055"]');
+      click('[data-sim-add-prebuy]');
+      click('[data-sim-close-shop]');
+      click('[data-sim-pick-spotlight="H_Support_AL"]');
+      const first = get('.mc-sim-clock').textContent;
+      const item = get('[data-sim-roster-row="BLUE:ADC"] .mc-sim-mini-slot').title;
+      click('[data-sim-shop-role="ADC"]');
+      const locked = get('[data-shop-undo]').disabled;
+      click('[data-sim-close-shop]');
+      click('[data-sim-pick-tactic]');
+      const second = get('.mc-sim-clock').textContent;
+      click('[data-sim-auto-end]');
+      click('[data-sim-confirm]');
+      return { enemyShop, balance, first, item, locked, second, status: get('.mc-sim-panel').dataset.simStatus };
+    });
+    assert.deepEqual(sim, { enemyShop: false, balance: '450G', first: '03:00', item: '多兰之刃',
+      locked: true, second: '08:00', status: 'CONFIRMED' });
+    checks.push({ name: 's6_shop_spotlight_and_commit', ok: true });
 
     // Give any late async resource fetches a brief moment to settle
     await delay(250);

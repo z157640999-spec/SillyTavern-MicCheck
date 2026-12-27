@@ -682,6 +682,22 @@ test('9. 两步导出分别保存收尾与备注，第二步承接第一步不�
     assert.equal(app.exportDirectiveDraft, null);
     assert.equal(app.exportCommentaryDraft, null);
     assert.match(app.getCurrentCommentaryDirectiveText(), /BP 后·开局前解说席点评脚本/);
+
+    // 从解说步骤打开解说档案前需确认手动草稿，并丢弃依赖旧席位的解说草稿。
+    app.exportStep = 'COMMENTARY';
+    app.exportCommentaryDraft = '手动解说草稿';
+    app.exportDirectiveDraft = '手动 BP 草稿';
+    let openedArchive = 0;
+    app.close = () => {};
+    app.onOpenCasterArchive = () => { openedArchive += 1; };
+    app.render();
+    const openCasters = rootStub.querySelector('#mc-export-open-casters');
+    assert.ok(openCasters, '解说步骤应渲染打开解说档案入口');
+    globalThis.confirm = () => true;
+    openCasters.dispatchEvent(new Event('click'));
+    assert.equal(app.exportCommentaryDraft, null, '打开解说档案后旧解说草稿应失效');
+    assert.equal(app.exportDirectiveDraft, '手动 BP 草稿', 'BP 正文草稿不应被误解说档案入口清空');
+    assert.equal(openedArchive, 1);
   } finally {
     globalThis.document = prevDoc;
     globalThis.localStorage = prevStorage;

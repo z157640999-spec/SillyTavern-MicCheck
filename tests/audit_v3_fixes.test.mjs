@@ -392,15 +392,16 @@ test('v3 模块化战队：替补席仅可与同位置首发互换，且支持�
   const edg = normalizeTeamProfile(worldbookPresets.find((p) => p.team_tag === 'EDG' && isPresetAvailable(p, stage)));
   const rng = normalizeTeamProfile(worldbookPresets.find((p) => p.team_tag === 'RNG' && isPresetAvailable(p, stage)));
   edg.bench.push({ ign: 'Clearlove7', role: 'Jungle', ovr: 91, signatures: ['LeeSin', 'RekSai'] });
+  const jgBenchIdx = edg.bench.length - 1;
 
   // 队内替补禁止跨位置顶替，必须同位置互换
-  assert.throws(() => swapBenchWithStarter(edg, 0, 'Top'), /同位置限制/);
+  assert.throws(() => swapBenchWithStarter(edg, jgBenchIdx, 'Top'), /同位置限制/);
   const origJg = edg.players.Jungle.ign;
-  const subRes = swapBenchWithStarter(edg, 0, 'Jungle');
+  const subRes = swapBenchWithStarter(edg, jgBenchIdx, 'Jungle');
   assert.equal(subRes.team.players.Jungle.ign, 'Clearlove7');
-  assert.equal(subRes.team.bench[0].ign, origJg);
+  assert.equal(subRes.team.bench[jgBenchIdx].ign, origJg);
 
-  // 跨队替补交换：EDG 替补席 0 号（原打野）与 RNG 首发打野互换
+  // 跨队替补交换：EDG 新加入的替补席（原打野）与 RNG 首发打野互换
   const saved = { teamOverrides: { [edg.preset_id]: subRes.team }, blueTeam: null, redTeam: null, rosterLedger: [] };
   const origRngJg = rng.players.Jungle.ign;
   const crossRes = swapBenchBetweenTeams({
@@ -410,14 +411,14 @@ test('v3 模块化战队：替补席仅可与同位置首发互换，且支持�
     timelineStages,
     currentDate: '2017-05-10',
     teamAId: edg.preset_id,
-    benchIndexA: 0,
+    benchIndexA: jgBenchIdx,
     teamBId: rng.preset_id,
     targetRoleB: 'Jungle',
     propagateSeason: true,
   });
   assert.equal(crossRes.ok, true);
   assert.equal(saved.teamOverrides[rng.preset_id].players.Jungle.ign, origJg);
-  assert.equal(saved.teamOverrides[edg.preset_id].bench[0].ign, origRngJg);
+  assert.equal(saved.teamOverrides[edg.preset_id].bench[jgBenchIdx].ign, origRngJg);
 });
 
 test('v3 官方转会期强限制：非转会期拒绝跨队交易，转会期边界精确匹配并在日历明确标注', () => {
@@ -604,11 +605,13 @@ test('v3 拳头官方外援规定（2-Import Rule）与战队页默认全部展�
 
   // 3. 替补换人严格校验同位置限制与一换一外援顶替：iG 已有 TheShy+Rookie 双韩援，韩援打野替补不能换本土打野 Ning，Duke(Top)只能同位置换 TheShy
   const ig = normalizeTeamProfile(worldbookPresets.find((p) => p.preset_id === 'S8_IG_WORLDS' || p.preset_id === 'S8_IG'));
+  const dukeIdx = ig.bench.length;
   ig.bench.push({ ign: 'Duke', role: 'Top', ovr: 86, residency: 'LCK', signatures: ['Gnar', 'Ornn'] });
+  const haruIdx = ig.bench.length;
   ig.bench.push({ ign: 'Haru', role: 'Jungle', ovr: 86, residency: 'LCK', signatures: ['LeeSin'] });
-  assert.throws(() => swapBenchWithStarter(ig, 0, 'Jungle', '2018-10-20'), /同位置限制/);
-  assert.throws(() => swapBenchWithStarter(ig, 1, 'Jungle', '2018-10-20'), /违反拳头官方外援规定/);
-  const okSwap = swapBenchWithStarter(ig, 0, 'Top', '2018-10-20');
+  assert.throws(() => swapBenchWithStarter(ig, dukeIdx, 'Jungle', '2018-10-20'), /同位置限制/);
+  assert.throws(() => swapBenchWithStarter(ig, haruIdx, 'Jungle', '2018-10-20'), /违反拳头官方外援规定/);
+  const okSwap = swapBenchWithStarter(ig, dukeIdx, 'Top', '2018-10-20');
   assert.equal(okSwap.team.players.Top.ign, 'Duke');
   assert.equal(evaluateImportRule(okSwap.team, '2018-10-20').importCount, 2);
 

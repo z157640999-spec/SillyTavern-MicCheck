@@ -30,7 +30,7 @@ import {
   computeSmartFallbackMove,
 } from '../engine/opponent_ai_client.js';
 import { buildTavernBPDirective, buildTavernCommentaryDirective } from '../engine/directive_builder.js';
-import { listCommentaryDeskOptions } from '../engine/caster_commentary.js';
+import { listCommentaryDeskOptions, resolveCommentaryDesk } from '../engine/caster_commentary.js';
 import {
   applyTacticalRuneProposal,
   ensureBoardLoadouts,
@@ -68,12 +68,14 @@ function deepClone(obj) {
 }
 
 export class LoLClientBPApp {
-  constructor({ championsDict, timelineStages, worldbookPresets, mountRoot = document.body, sessionOpponentAvailable = false, startSessionOpponent = false }) {
+  constructor({ championsDict, timelineStages, worldbookPresets, mountRoot = document.body, sessionOpponentAvailable = false, startSessionOpponent = false, getCasterPreferences = null, onOpenCasterArchive = null }) {
     this.championsDict = championsDict;
     this.timelineStages = timelineStages;
     this.worldbookPresets = worldbookPresets;
     this.mountRoot = mountRoot;
     this.sessionOpponentAvailable = sessionOpponentAvailable;
+    this.getCasterPreferences = typeof getCasterPreferences === 'function' ? getCasterPreferences : null;
+    this.onOpenCasterArchive = typeof onOpenCasterArchive === 'function' ? onOpenCasterArchive : null;
     this.coachRequest = null;
     this.modelRequest = null;
     this.searchComposing = false;
@@ -904,13 +906,29 @@ export class LoLClientBPApp {
     });
   }
 
+  getActiveCasterPreferences() {
+    const raw = this.getCasterPreferences?.() ?? this.settings?.casterPreferences ?? this.config?.casterPreferences ?? null;
+    if (!raw || typeof raw !== 'object') {
+      return { casterOverrides: {}, preferredPairingId: '', preferredCasterIds: [] };
+    }
+    return {
+      casterOverrides: raw.casterOverrides && typeof raw.casterOverrides === 'object' ? raw.casterOverrides : {},
+      preferredPairingId: typeof raw.preferredPairingId === 'string' ? raw.preferredPairingId : '',
+      preferredCasterIds: Array.isArray(raw.preferredCasterIds) ? raw.preferredCasterIds : [],
+    };
+  }
+
   getCurrentCommentaryDirectiveText() {
+    const casterPrefs = this.getActiveCasterPreferences();
     return this.exportCommentaryDraft ?? buildTavernCommentaryDirective(this.board, {
       endingMode: this.exportCommentaryEndingMode,
       previousBpEndingMode: this.exportBpEndingMode,
       commentaryMode: this.exportCommentaryMode,
       commentaryVariant: this.exportCommentaryVariant,
       extraContextNote: this.exportCommentaryNote,
+      casterOverrides: casterPrefs.casterOverrides,
+      preferredPairingId: casterPrefs.preferredPairingId,
+      preferredCasterIds: casterPrefs.preferredCasterIds,
     });
   }
 
@@ -1393,6 +1411,31 @@ export class LoLClientBPApp {
       const selectedCommentaryMode = commentaryOptions.some((opt) => opt.id === this.exportCommentaryMode)
         ? this.exportCommentaryMode
         : commentaryOptions[0]?.id || 'AUTO';
+      const casterPrefs = this.getActiveCasterPreferences();
+      const deskInfo = isCommentaryStep
+        ? resolveCommentaryDesk(this.board, {
+            commentaryMode: selectedCommentaryMode,
+            commentaryVariant: this.exportCommentaryVariant,
+            casterOverrides: casterPrefs.casterOverrides,
+            preferredPairingId: casterPrefs.preferredPairingId,
+            preferredCasterIds: casterPrefs.preferredCasterIds,
+          })
+        : null;
+      const deskHasCustomOverride = Boolean(
+        deskInfo && [...(deskInfo.primaryDesk || []), ...(deskInfo.intlDesk || [])].some((c) => c?.isOverridden),
+      );
+      const casterStatusBannerHtml = deskInfo
+        ? `<div class="mc-export-caster-status">
+            <div class="mc-export-caster-status-main">
+              <span>🎙️ 当前生效席位：<strong>${escapeHtml(deskInfo.deskLabel)}</strong></span>
+              ${deskInfo.usedPreferredDesk ? '<span class="mc-casters-star-pill">已应用偏好</span>' : ''}
+              ${deskHasCustomOverride ? '<span class="mc-casters-custom-pill">已应用自定义人设</span>' : ''}
+              ${!deskInfo.usedPreferredDesk && !deskHasCustomOverride ? '<span class="mc-casters-mini-tag">默认当期合法席位</span>' : ''}
+            </div>
+            ${this.onOpenCasterArchive ? '<button type="button" id="mc-export-open-casters" class="mc-tool-btn">🎙️ 打开解说档案</button>' : ''}
+            ${deskInfo.preferredFallbackReason ? `<small class="mc-export-caster-fallback">⚠️ ${escapeHtml(deskInfo.preferredFallbackReason)}</small>` : ''}
+          </div>`
+        : '';
 
       const stepTabsHtml = `
         <div class="mc-export-steps" role="tablist" aria-label="BP 与开局前解说两段正文指令" style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
@@ -1450,6 +1493,7 @@ export class LoLClientBPApp {
             <input id="mc-export-commentary-note" class="mc-input" type="text" placeholder="例如：先点出关键对位，再为决胜局埋下悬念..." value="${escapeHtml(this.exportCommentaryNote)}" />
             <small style="color:#94a3b8;font-size:11.5px;">当前第一步收尾：${this.exportBpEndingMode === 'TRANSITION_TO_GAME_START' ? '已切入开局。本段会自动承接，不会倒回握手' : '停在教练握手退场。本段会紧接握手退场' }。两段收尾设置相互独立，均可预览后修改。</small>
           </div>
+          ${casterStatusBannerHtml}
         `;
 
       const footHtml = !isCommentaryStep
@@ -1697,6 +1741,15 @@ export class LoLClientBPApp {
       this.exportCommentaryVariant = (Number(this.exportCommentaryVariant) || 0) + 1;
       this.exportCommentaryDraft = null;
       this.render();
+    });
+    root.querySelector('#mc-export-open-casters')?.addEventListener('click', () => {
+      if (!confirmOverwriteActiveDraft()) return;
+      // 解说偏好可能改变当前席位；关闭弹窗后如再返回，必须按新偏好重新生成解说草稿。
+      this.exportCommentaryDraft = null;
+      this.activeModal = null;
+      if (this.pureStage) this.hide?.();
+      else this.close?.();
+      this.onOpenCasterArchive?.();
     });
     root.querySelector('#mc-export-note')?.addEventListener('input', (e) => {
       this.exportBpNote = e.target.value;

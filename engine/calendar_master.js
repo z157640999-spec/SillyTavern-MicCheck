@@ -1,4 +1,15 @@
 import {
+  getHiddenFutureSeasons,
+  resolveFutureStageByDate,
+} from './future_calendar.js';
+import {
+  ALL_CASTER_MILESTONES,
+  getCasterCalendarEventsForDate,
+  getHiddenBucketForDate,
+  getHiddenCasterCalendarEvents,
+  normalizeCustomCasterMilestones,
+} from './caster_calendar.js';
+import {
   CHAMPION_TIMELINE_EVENTS,
   LOCKED_TOURNAMENT_PATCH_WINDOWS,
   PATCH_REALMS,
@@ -161,7 +172,59 @@ export function createCalendarMaster(timeline, presets, data = {}, champions) {
     });
     return { currentDate: date, stage, patchCovered: Boolean(patchWindow), stageDated: Boolean(starts[snapshot.id] && selected.activeFrom <= date), rosterCovered, activeLpl, available, profiles };
   }
-  return { resolve, dateForStage, ineligiblePlayers };
+  /**
+   * 主控日历统一隐藏开关：
+   * - S10–S16 未开放赛季默认全部隐藏，仅在显式传 { includeHidden: true } 时返回；
+   * - 解说个人首秀/告别/里程碑因信息繁杂，不在主日历 UI 显示，统一挂载在此隐藏层作为总控底座。
+   */
+  const getHiddenSeasons = ({ includeHidden = false } = {}) => (
+    includeHidden ? getHiddenFutureSeasons({ includeHidden: true }) : []
+  );
+  const resolveHiddenDate = (date, { includeHidden = false } = {}) => (
+    includeHidden ? resolveFutureStageByDate(date, { includeHidden: true }) : null
+  );
+  const getHiddenAnnotationsForDate = (date, { includeHidden = false, customMilestones = [] } = {}) => {
+    if (!includeHidden) return [];
+    const casterEvents = getCasterCalendarEventsForDate(date, { includeHidden: true, customMilestones });
+    const futureStage = resolveFutureStageByDate(date, { includeHidden: true });
+    return casterEvents.map((ev) => ({
+      ...ev,
+      hidden: true,
+      hiddenCalendarBucket: ev.hiddenCalendarBucket ?? getHiddenBucketForDate(ev.date) ?? 'MAIN_HIDDEN',
+      futureStageId: futureStage?.id ?? null,
+    }));
+  };
+  const getAllHiddenAnnotations = ({ includeHidden = false, bucket = null, casterId = null, customMilestones = [] } = {}) => {
+    if (!includeHidden) return [];
+    const cleanCustom = normalizeCustomCasterMilestones(customMilestones);
+    const merged = [
+      ...ALL_CASTER_MILESTONES.map((ev) => ({
+        ...ev,
+        hidden: true,
+        hiddenCalendarBucket: ev.hiddenCalendarBucket ?? 'MAIN_HIDDEN',
+      })),
+      ...cleanCustom.map((ev) => ({
+        ...ev,
+        hidden: true,
+        hiddenCalendarBucket: ev.hiddenCalendarBucket ?? 'MAIN_HIDDEN',
+      })),
+    ];
+    return merged.filter((ev) => {
+      if (bucket && ev.hiddenCalendarBucket !== bucket) return false;
+      if (casterId && ev.casterId !== casterId) return false;
+      return true;
+    }).sort((a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)));
+  };
+  return {
+    resolve,
+    dateForStage,
+    ineligiblePlayers,
+    getHiddenSeasons,
+    resolveHiddenDate,
+    getHiddenAnnotationsForDate,
+    getAllHiddenAnnotations,
+    getHiddenCasterCalendarEvents: (opts = {}) => (opts.includeHidden ? getHiddenCasterCalendarEvents(opts) : []),
+  };
 }
 
 

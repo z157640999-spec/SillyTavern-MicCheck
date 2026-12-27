@@ -107,6 +107,30 @@ test('power: optional integration, invalid snapshots remain retryable and no pri
   assert.doesNotMatch(JSON.stringify(game.run()), /fixture_rune|spentGold|ultReady|applied|profile/);
 });
 
+test('power: no profiles still validates combat time, credits purchases and excludes unspent gold', () => {
+  const bp = fixture();
+  const moves = { BLUE: 'AU', RED: 'AU' };
+  const first = createMatch(bp), before = first.snapshot();
+  for (const invalid of [{ atSec: 180 }, { A: { Top: { spentGold: 501 } } }, { B: { Mid: { ultReady: 1 } } }]) {
+    assert.throws(() => first.step(before.next.turnKey, moves, invalid));
+    assert.deepEqual(first.snapshot(), before);
+  }
+  const roster = spentGold => Object.fromEntries(ROLES.map(role => [role, { spentGold }]));
+  let flips = 0;
+  for (let seed = 1; seed <= 50; seed++) {
+    const play = spent => {
+      const game = createMatch(bp, { seed, mistakes: false });
+      return game.step(game.snapshot().next.turnKey, moves, { A: roster(spent), B: roster(500) }).winner;
+    };
+    const poor = play(0), equipped = play(500);
+    if (poor !== equipped) {
+      assert.equal(equipped, 'BLUE');
+      flips++;
+    }
+  }
+  assert.ok(flips > 0, '缺少档案不应使装备快照失效');
+});
+
 test('power: a matched BP keystone reaches resolution, while unrelated profiles do not change the seed', () => {
   const bp = fixture();
   const resolve = (seed, keystoneId) => {

@@ -1,4 +1,4 @@
-import { ALL, ROLES, clamp, openLedger, power } from './economy.js';
+import { ALL, ROLES, clamp, openLedger } from './economy.js';
 import { draw, participants } from './tactics.js';
 import { claim, push } from './objectives.js';
 import { encounterPower } from './power_model.js';
@@ -20,14 +20,13 @@ function matchup(a, b, final) {
   return { kind: 'COUNTER', attacker, edge: attacker === 'A' ? -0.20 : 0.20 };
 }
 
-function clash(teams, frame, actions, pairing, settings, group, projected) {
+function clash(teams, frame, actions, pairing, settings, group, strength) {
   const { kind, edge } = pairing;
   const race = kind === 'RACE';
   const risk = frame.final ? 1.5 : race ? 1 : 1.25;
-  const strength = {}, performers = {};
+  const performers = {};
   for (const k of KEYS) {
     const team = teams[k];
-    strength[k] = projected?.[k] ?? power(team, group, frame);
     const eligible = race ? participants(actions[k].zone) : group;
     const special = !race && actions[k].actor !== undefined;
     const index = special ? actions[k].actor : eligible[Math.floor(draw(settings.seed, frame.turn, 10, k) * eligible.length)];

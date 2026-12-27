@@ -1,4 +1,5 @@
 import { ROLES, ROLE_LABELS_CN } from './bp_board_state.js';
+import { applyStageSignaturesToTeam } from './stage_team_profile.js';
 import { LPL_SEASON_MILESTONES, resolveScheduledMatch, resultForMatch } from './tournament_draw_scripts.js';
 
 const clone = (value) => structuredClone(value);
@@ -207,10 +208,11 @@ export function normalizeTeamProfile(team) {
   return copy;
 }
 
-export function resolveEffectiveTeam(preset, teamOverrides = {}) {
+export function resolveEffectiveTeam(preset, teamOverrides = {}, stageId = '') {
   if (!preset) return null;
   const overridden = preset.preset_id && teamOverrides?.[preset.preset_id];
-  return normalizeTeamProfile(overridden ?? preset);
+  const base = overridden ?? (stageId ? applyStageSignaturesToTeam(preset, stageId) : preset);
+  return normalizeTeamProfile(base);
 }
 
 export function syncSeatedTeams(saved, updatedById) {

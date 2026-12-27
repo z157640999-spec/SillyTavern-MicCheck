@@ -267,7 +267,7 @@ export class CalendarTab {
     this.lastStageId = stage.id;
   }
 
-  renderSystemCalendar(stage, teamOverrides = {}, syncedDate = null, drawOverrides = {}, matchResults = {}, careerMode = null, careerView = null) {
+  renderSystemCalendar(stage, teamOverrides = {}, syncedDate = null, drawOverrides = {}, matchResults = {}, careerMode = null, careerView = null, customCasterMilestones = this.renderedCustomCasterMilestones || []) {
     const dateStage = careerView?.stage ?? stage;
     const displayDate = careerView?.date ?? syncedDate;
     const readOnlyPreview = Boolean(careerView && displayDate !== syncedDate);
@@ -415,7 +415,7 @@ export class CalendarTab {
         sysHint,
         transferHint,
         matchHint ? `LPL 赛程：${matchHint}` : '',
-        visibleMilestone ? milestone : '',
+        filters.transfer && milestone ? milestone : '',
         !matchHint && !visibleMilestone && !transferHint && !champHint && !sysHint && !realmHint && cellStage ? `${cellStage.stage_name} (客户端 ${clientPatch(key)})` : '',
       ].filter(Boolean);
       const hasWorlds = visibleMatch && dayMatches.some((m) => m.category === 'WORLDS');
@@ -1316,6 +1316,7 @@ export class CalendarTab {
           const milestoneHtml = selectedMilestone
             ? `<div class="mc-cal-milestone-pill"><span class="mc-milestone-dot" aria-hidden="true">◆</span><span>历史里程碑：${esc(selectedMilestone)}</span></div>`
             : '';
+          // 个人解说首秀/告别/里程碑已统一归入主控日历隐藏层，不在主日历前台界面展示。
           const compactItems = `${anthemBarHtml}${milestoneHtml}${selectedChampHtml}${selectedSystemHtml}`;
           return compactItems ? `<div class="mc-cal-compact-meta">${compactItems}</div>` : '';
         })()}
@@ -2604,10 +2605,11 @@ export class CalendarTab {
     return `${overviewHtml}${heroTierCardHtml}${chronicleCardHtml}`;
   }
 
-  render(stage, stagePool, teamOverrides = {}, currentDate = null, drawOverrides = {}, matchResults = {}, careerMode = null, dateControlHtml = '', careerView = null, { lazyPanels = false, displayFilters = undefined } = {}) {
+  render(stage, stagePool, teamOverrides = {}, currentDate = null, drawOverrides = {}, matchResults = {}, careerMode = null, dateControlHtml = '', careerView = null, { lazyPanels = false, displayFilters = undefined, customCasterMilestones = [] } = {}) {
     if (displayFilters !== undefined) {
       this.displayFilters = normalizeCalendarDisplayFilters(displayFilters);
     }
+    this.renderedCustomCasterMilestones = Array.isArray(customCasterMilestones) ? customCasterMilestones : [];
     const phase = stage.id.slice(3);
     const previewing = Boolean(careerView && careerView.date !== currentDate);
     this.renderedStage = stage;
@@ -2616,7 +2618,7 @@ export class CalendarTab {
     this.renderedDate = currentDate || this.selectedDate || '';
     this.renderedDateControlHtml = dateControlHtml;
     this.renderedCareerView = careerView;
-    this.renderedOptions = { lazyPanels };
+    this.renderedOptions = { lazyPanels, customCasterMilestones: this.renderedCustomCasterMilestones };
     this.careerMode = careerMode;
     this.viewingCareerDate = previewing;
     const active = !previewing && ['calendar', 'points', 'meta', 'draw'].includes(this.subTab) ? this.subTab : 'calendar';
@@ -2628,7 +2630,7 @@ export class CalendarTab {
     const hist = this.history || {};
     this.lastDrawOverrides = drawOverrides || {};
     this.lastMatchResults = matchResults || {};
-    const calHtml = renderCalendarPanel ? this.renderSystemCalendar(stage, teamOverrides, currentDate, drawOverrides, matchResults, careerMode, careerView) : '';
+    const calHtml = renderCalendarPanel ? this.renderSystemCalendar(stage, teamOverrides, currentDate, drawOverrides, matchResults, careerMode, careerView, this.renderedCustomCasterMilestones) : '';
     const effectiveDate = currentDate || this.selectedDate || '';
     const pointsHub = renderPointsPanel ? this.renderPointsHub(stage, hist, effectiveDate, matchResults) : '';
     const standalonePointsHtml = renderPointsPanel
@@ -2866,7 +2868,7 @@ export class CalendarTab {
           <div class="mc-draw-action-bar">${action('quarters', '摇签 · 八强同组半区分离')}</div>${error('quarters')}${draft.quarters ? renderMatches(bracketMatches(draft.quarters), draft.winners, true, draft.projectedEntries, this.renderedDate) : ''}`}</div>`;
   }
 
-  bind(root, { onStage, onDate, onGoTeams, onLoadMatch, onOpenMatch, onDrawOverride, onResetDrawOverride, onSkipMatch, onResetMatchResult, onSetBracketBoard, onSetWorldsGroups, onBracketWinner, onAnthemNext, onAnthemStop, onCalendarDisplayFiltersChange, onRefresh }) {
+  bind(root, { onStage, onDate, onGoTeams, onOpenCasterArchive, onLoadMatch, onOpenMatch, onDrawOverride, onResetDrawOverride, onSkipMatch, onResetMatchResult, onSetBracketBoard, onSetWorldsGroups, onBracketWinner, onAnthemNext, onAnthemStop, onCalendarDisplayFiltersChange, onRefresh }) {
     const stage = this.renderedStage;
     if (!stage) return;
     const applyDisplayFilters = (next) => {
@@ -2890,7 +2892,7 @@ export class CalendarTab {
             this.renderedCareerView,
             this.renderedOptions,
           );
-          this.bind(container, { onStage, onDate, onGoTeams, onLoadMatch, onOpenMatch, onDrawOverride, onResetDrawOverride, onSkipMatch, onResetMatchResult, onSetBracketBoard, onSetWorldsGroups, onBracketWinner, onAnthemNext, onAnthemStop, onCalendarDisplayFiltersChange, onRefresh });
+          this.bind(container, { onStage, onDate, onGoTeams, onOpenCasterArchive, onLoadMatch, onOpenMatch, onDrawOverride, onResetDrawOverride, onSkipMatch, onResetMatchResult, onSetBracketBoard, onSetWorldsGroups, onBracketWinner, onAnthemNext, onAnthemStop, onCalendarDisplayFiltersChange, onRefresh });
         }
       }
     };
@@ -3345,6 +3347,10 @@ export class CalendarTab {
           onRefresh();
         }
       }
+    }));
+    root.querySelectorAll('[data-open-caster-archive]').forEach((button) => button.addEventListener('click', () => {
+      const casterId = button.dataset.openCasterArchive || '';
+      if (onOpenCasterArchive) onOpenCasterArchive(casterId);
     }));
     if (this.viewingCareerDate) return; // Preview binds presentation navigation, never match commands.
     const draft = this.getDraft(stage);

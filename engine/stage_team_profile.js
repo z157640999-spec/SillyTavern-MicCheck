@@ -1,3 +1,39 @@
+export function getSignaturePoolCap(ovr) {
+  const score = Number(ovr);
+  if (!Number.isFinite(score)) return 3;
+  if (score >= 95) return 7;
+  return Math.max(1, 7 - Math.ceil((95 - score) / 5));
+}
+
+/**
+ * 若战队预设附带 stage_signatures[stageId]，则返回套用当期精修英雄池的浅克隆对象；
+ * 不修改原始对象，确保切日/切赛段可逆、自定义覆写不被破坏。
+ */
+export function applyStageSignaturesToTeam(team, stageId) {
+  if (!team || typeof team !== 'object' || !stageId) return team;
+  const pack = team.stage_signatures?.[stageId];
+  if (!pack || typeof pack !== 'object') return team;
+  const nextPlayers = team.players && typeof team.players === 'object'
+    ? Object.fromEntries(
+        Object.entries(team.players).map(([role, pl]) => {
+          const stageSigs = pack.players?.[role];
+          if (!pl || !Array.isArray(stageSigs) || !stageSigs.length) return [role, pl];
+          return [role, { ...pl, signatures: [...stageSigs] }];
+        }),
+      )
+    : team.players;
+  const nextBench = Array.isArray(team.bench)
+    ? team.bench.map((b) => {
+        if (!b || !b.ign) return b;
+        const stageSigs = pack.bench?.[b.ign]
+          ?? Object.entries(pack.bench || {}).find(([k]) => k.toLowerCase() === String(b.ign).toLowerCase())?.[1];
+        if (!Array.isArray(stageSigs) || !stageSigs.length) return b;
+        return { ...b, signatures: [...stageSigs] };
+      })
+    : team.bench;
+  return { ...team, players: nextPlayers, bench: nextBench };
+}
+
 export function getStageSignatures(stagePool, signatures) {
   const byId = stagePool?.byId ?? {};
   return Array.isArray(signatures)

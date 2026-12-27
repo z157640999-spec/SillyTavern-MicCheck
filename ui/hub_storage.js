@@ -39,6 +39,64 @@ const apiPresetList = (value) => {
     .filter((item) => item && typeof item.id === 'string' && item.id && typeof item.name === 'string' && item.name && typeof item.baseUrl === 'string' && item.baseUrl)
     .slice(0, 24);
 };
+const casterOverrideEntry = shape({
+  nickname: string,
+  styleSummary: string,
+  draftLens: string,
+  innovationReaction: string,
+  catchphrases: stringList,
+});
+const casterOverridesField = (value) => {
+  if (!isObject(value)) return undefined;
+  const out = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (blockedKey(key)) continue;
+    const cleaned = casterOverrideEntry(entry);
+    if (cleaned) out[key] = cleaned;
+  }
+  return out;
+};
+const customMilestoneItem = shape({
+  id: string,
+  casterId: string,
+  date: string,
+  type: string,
+  label: string,
+  detail: string,
+  visibleInMainCalendar: boolean,
+  hiddenCalendarBucket: (value) => (value === 'PRE_S6' || value === 'FUTURE_S10_PLUS' || value === null ? value : undefined),
+  approx: boolean,
+  isCustom: boolean,
+});
+const customMilestonesList = (value) => {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .map(customMilestoneItem)
+    .filter((item) => item && item.casterId && !blockedKey(item.casterId) && item.date && item.label)
+    .slice(0, 200);
+};
+const casterPreferencesField = (value) => {
+  if (!isObject(value)) return undefined;
+  const result = {};
+  if (Object.hasOwn(value, 'casterOverrides')) {
+    const cleaned = casterOverridesField(value.casterOverrides);
+    if (cleaned !== undefined) result.casterOverrides = cleaned;
+  }
+  if (Object.hasOwn(value, 'preferredPairingId') && isString(value.preferredPairingId)) {
+    result.preferredPairingId = blockedKey(value.preferredPairingId) ? '' : value.preferredPairingId;
+  }
+  if (Object.hasOwn(value, 'preferredCasterIds')) {
+    const cleaned = stringList(value.preferredCasterIds);
+    if (cleaned !== undefined) {
+      result.preferredCasterIds = cleaned.filter((id) => id && !blockedKey(id)).slice(0, 3);
+    }
+  }
+  if (Object.hasOwn(value, 'customMilestones')) {
+    const cleaned = customMilestonesList(value.customMilestones);
+    if (cleaned !== undefined) result.customMilestones = cleaned;
+  }
+  return Object.keys(result).length ? result : undefined;
+};
 const preferenceFields = {
   controllers: shape({ BLUE: string, RED: string }),
   showCrossEraPresets: boolean,
@@ -80,6 +138,7 @@ const preferenceFields = {
     realmKR: boolean,
     hotfix: boolean,
   }),
+  casterPreferences: casterPreferencesField,
 };
 
 function readRaw(storage, key) {

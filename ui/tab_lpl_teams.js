@@ -14,6 +14,7 @@ import {
   swapStartersWithinTeam,
   syncSeatedTeams,
 } from '../engine/roster_manager.js';
+import { getSignaturePoolCap } from '../engine/stage_team_profile.js';
 import { groupWorldbookPresets } from '../engine/worldbook_presets.js';
 import {
   ARCHETYPE_LABELS_CN,
@@ -30,6 +31,8 @@ import {
   renderPlayerRadarSvg,
   renderRoleCrestSvg,
 } from './player_profiles_db.js';
+import { CastersTab } from './tab_casters.js';
+import { TalentMarketTab } from './tab_talent_market.js';
 import { renderTeamLogo } from './team_logo.js';
 
 const clone = (value) => structuredClone(value);
@@ -93,6 +96,9 @@ function preserveRosterDraft(root, redraw, { keepProfile = false, committed = []
 }
 
 export class TeamsTab {
+  subTab = 'teams'; // 'teams' | 'casters' | 'talent'
+  castersTab = new CastersTab();
+  talentTab = new TalentMarketTab();
   region = 'ALL';
   selected = '';
   editSide = null;
@@ -111,6 +117,19 @@ export class TeamsTab {
   newBenchDraft = { ign: '', role: 'Mid', ovr: 85, residency: '', signatures: [] };
   profileModal = null; // { kind: 'STARTER', role: 'Top' } | { kind: 'BENCH', index: 0 }
   champPicker = new ChampionPoolPicker();
+
+  openCaster(casterId) {
+    this.subTab = 'casters';
+    this.castersTab.selectCaster(casterId);
+  }
+
+  openTeamPreset(presetId) {
+    this.subTab = 'teams';
+    this.editSide = null;
+    this.region = 'ALL';
+    this.searchQuery = '';
+    this.selected = presetId || '';
+  }
 
   #matchesTeamSearch(preset, profile) {
     const q = this.searchQuery.trim().toLowerCase();
@@ -369,8 +388,25 @@ export class TeamsTab {
     </div>`;
   }
 
-  render({ stage, stagePool, saved, presets, allPresets, champions }) {
+  render(options) {
+    const { stage, stagePool, saved, presets, allPresets, champions, casterPreferences } = options;
+    const subNavHtml = `<nav class="mc-personnel-subnav" role="tablist" aria-label="相关人员子板块">
+      <button type="button" role="tab" class="mc-personnel-subtab ${this.subTab === 'teams' ? 'is-active' : ''}" data-personnel-subtab="teams" aria-selected="${this.subTab === 'teams'}">🛡️ 战队</button>
+      <button type="button" role="tab" class="mc-personnel-subtab ${this.subTab === 'casters' ? 'is-active' : ''}" data-personnel-subtab="casters" aria-selected="${this.subTab === 'casters'}">🎙️ 解说档案</button>
+      <button type="button" role="tab" class="mc-personnel-subtab ${this.subTab === 'talent' ? 'is-active' : ''}" data-personnel-subtab="talent" aria-selected="${this.subTab === 'talent'}">🌐 人才市场</button>
+    </nav>`;
+    if (this.subTab === 'casters') {
+      return `<div class="mc-personnel-shell">${subNavHtml}${this.castersTab.render({ casterPreferences: casterPreferences ?? saved?.casterPreferences, stage, currentDate: saved?.currentDate })}</div>`;
+    }
     const fullPresets = Array.isArray(allPresets) && allPresets.length ? allPresets : presets;
+    if (this.subTab === 'talent') {
+      return `<div class="mc-personnel-shell">${subNavHtml}${this.talentTab.render({
+        presets: fullPresets,
+        allPresets: fullPresets,
+        stagePresets: presets,
+        saved,
+      })}</div>`;
+    }
     const champsDict = champions || stagePool?.byId || {};
     const groups = groupWorldbookPresets(presets, stage, saved.showCrossEraPresets, saved.currentDate);
     const regionFiltered = groups.filter((g) => {
@@ -392,7 +428,9 @@ export class TeamsTab {
       ?? allStagePresets.find((p) => p.preset_id === this.selected)
       ?? available[0];
     const selected = this.editSide ? (this.editSide === 'BLUE' ? saved.blueTeam : saved.redTeam) : picked;
-    const team = selected && normalizeTeamProfile(this.editSide ? selected : saved.teamOverrides[selected.preset_id] ?? selected);
+    const team = selected && (this.editSide
+      ? normalizeTeamProfile(selected)
+      : resolveEffectiveTeam(selected, saved.teamOverrides, stage?.id));
 
     if (!allStagePresets.some((p) => p.preset_id === this.tradeTeamA)) this.tradeTeamA = allStagePresets[0]?.preset_id || '';
     if (!allStagePresets.some((p) => p.preset_id === this.tradeTeamB) || this.tradeTeamB === this.tradeTeamA) {
@@ -428,7 +466,7 @@ export class TeamsTab {
         stagePool,
         champions: champsDict,
         pickerKey: `STARTER:${role}`,
-        pickerLabel: '🎯 英雄池',
+        pickerLabel: `🎯 英雄池 ${player.signatures.length}/${getSignaturePoolCap(player.ovr)}`,
         emptyText: '点击右侧按头像分类选英雄池',
       });
 
@@ -506,7 +544,7 @@ export class TeamsTab {
             stagePool,
             champions: champsDict,
             pickerKey: `BENCH:${idx}`,
-            pickerLabel: '🎯 英雄池',
+            pickerLabel: `🎯 英雄池 ${sub.signatures.length}/${getSignaturePoolCap(sub.ovr)}`,
             emptyText: '无当期招牌 · 点击选英雄池',
           })}
         </div>
@@ -587,7 +625,7 @@ export class TeamsTab {
       maxVisible: 5,
     });
 
-    return `<div class="mc-teams-workspace">
+    return `<div class="mc-personnel-shell">${subNavHtml}<div class="mc-teams-workspace">
       <div class="mc-cal-topbar mc-teams-topbar">
         <div class="mc-cal-subtabs" role="tablist" aria-label="赛区筛选">
           <button type="button" class="mc-cal-subtab ${this.region === 'ALL' ? 'is-active' : ''}" data-team-region="ALL">全部赛区</button>
@@ -733,10 +771,45 @@ export class TeamsTab {
 
       ${team ? this.renderPlayerProfileModal({ team, stagePool, champions: champsDict, allPresets: fullPresets, currentDate: saved.currentDate }) : ''}
       <div data-team-picker-host hidden></div>
-    </div>`;
+    </div></div>`;
   }
 
-  bind(root, { saved, stage, stagePool, timeline = [], presets, allPresets, champions, setDate, refresh, notify, persist, setTeam }) {
+  bind(root, options) {
+    const { saved, stage, stagePool, timeline = [], presets, allPresets, champions, setDate, refresh, notify, persist, setTeam, casterPreferences, onSaveCasterPreferences, onJumpToDate, onOpenTeam, onSignTalentPlayer } = options;
+    for (const btn of root?.querySelectorAll?.('[data-personnel-subtab]') || []) {
+      btn.onclick = () => {
+        const raw = btn.dataset.personnelSubtab;
+        const next = raw === 'casters' ? 'casters' : (raw === 'talent' ? 'talent' : 'teams');
+        if (this.subTab === next) return;
+        this.subTab = next;
+        refresh?.();
+      };
+    }
+    if (this.subTab === 'casters') {
+      this.castersTab.bind(root, {
+        casterPreferences: casterPreferences ?? saved?.casterPreferences,
+        onSaveCasterPreferences,
+        onJumpToDate,
+        refresh,
+        notify,
+      });
+      return;
+    }
+    if (this.subTab === 'talent') {
+      const fullPresets = Array.isArray(allPresets) && allPresets.length ? allPresets : presets;
+      this.talentTab.bind(root, {
+        refresh,
+        presets: fullPresets,
+        allPresets: fullPresets,
+        saved,
+        onOpenTeam: onOpenTeam || ((presetId) => {
+          this.openTeamPreset(presetId);
+          refresh?.();
+        }),
+        onSignTalentPlayer,
+      });
+      return;
+    }
     const seasonPresets = Array.isArray(allPresets) && allPresets.length ? allPresets : presets;
     const champsDict = champions || stagePool?.byId || {};
 
@@ -761,7 +834,7 @@ export class TeamsTab {
       if (this.editSide) return normalizeTeamProfile(this.editSide === 'BLUE' ? saved.blueTeam : saved.redTeam);
       const id = root.querySelector('[data-team-form]')?.dataset.teamForm;
       const base = presets.find((p) => p.preset_id === id) ?? seasonPresets.find((p) => p.preset_id === id);
-      return base ? resolveEffectiveTeam(base, saved.teamOverrides) : null;
+      return base ? resolveEffectiveTeam(base, saved.teamOverrides, stage?.id) : null;
     };
 
     const syncNewBenchDraftFromDom = () => {
@@ -1118,7 +1191,7 @@ export class TeamsTab {
       const id = form.dataset.teamForm;
       const base = this.editSide
         ? normalizeTeamProfile(this.editSide === 'BLUE' ? saved.blueTeam : saved.redTeam)
-        : resolveEffectiveTeam(presets.find((p) => p.preset_id === id), saved.teamOverrides);
+        : resolveEffectiveTeam(presets.find((p) => p.preset_id === id), saved.teamOverrides, stage?.id);
       if (!base) return;
       const playerRows = ROLES.map((role) => {
         const prev = base.players?.[role];

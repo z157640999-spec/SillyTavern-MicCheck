@@ -20,6 +20,8 @@ export class PureBPStage extends LoLClientBPApp {
     super(options);
     this.pureStage = true;
     this.onReturn = options.onReturn;
+    this.getCasterPreferences = options.getCasterPreferences ?? this.getCasterPreferences;
+    this.onOpenCasterArchive = options.onOpenCasterArchive ?? this.onOpenCasterArchive;
     this.onToggleTacticalBoard = options.onToggleTacticalBoard;
     this.onVisibilityChange = options.onVisibilityChange;
     this.onMatchLifecycleChange = options.onMatchLifecycleChange;

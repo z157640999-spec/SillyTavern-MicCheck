@@ -70,7 +70,8 @@ export function createMatch(board, options = {}) {
     throw new Error('双方须各绑定一个 A/B 身份');
   }
   const color = key => key === null ? null : key === sides.BLUE ? 'BLUE' : 'RED';
-  const teams = {}, map = createMap(patch), used = new Set();
+  let teams = {}, map = createMap(patch);
+  const used = new Set();
   const profileFor = compilePowerProfiles(options.powerProfiles ?? [], patch, stage.currentDate);
   for (const side of SIDES) teams[sides[side]] = readLineup(board, side, sides[side], options, patch, used, profileFor);
   const timeline = [];
@@ -78,29 +79,32 @@ export function createMatch(board, options = {}) {
   const checkSide = side => { if (!SIDES.includes(side)) throw new Error('阵营无效'); };
   const checkLive = () => { if (winningSide) throw new Error('小局已经结束'); };
 
-  function prepare() {
-    const phase = phaseAt(minute);
-    const leader = pressure(lastLeader, teamValue(teams.A) - teamValue(teams.B), phase);
-    const windows = objectiveWindows(map, phase);
-    const keyTurn = phase.final ? 'FINAL' : !minute ? 'OPENING'
-      : !map.firstHeraldSeen && windows.some(o => o.kind === 'HERALD') ? 'HERALD' : null;
-    const frame = { ...phase, leader, windows, keyTurn, turn, turnKey: `${runId}:${turn}:${revision}` };
+  function prepare(roster, world, start, number, previousLeader) {
+    const phase = phaseAt(start);
+    const leader = pressure(previousLeader, teamValue(roster.A) - teamValue(roster.B), phase);
+    const windows = objectiveWindows(world, phase);
+    const keyTurn = phase.final ? 'FINAL' : !start ? 'OPENING'
+      : !world.firstHeraldSeen && windows.some(o => o.kind === 'HERALD') ? 'HERALD' : null;
+    const frame = { ...phase, leader, windows, keyTurn, turn: number, turnKey: `${runId}:${number}:${revision}` };
     const offers = {
-      A: makeOptions(teams.A, teams.B, frame, seed, spotlights),
-      B: makeOptions(teams.B, teams.A, frame, seed, spotlights),
+      A: makeOptions(roster.A, roster.B, frame, seed, spotlights),
+      B: makeOptions(roster.B, roster.A, frame, seed, spotlights),
     };
     return { frame, offers };
   }
-  let ready = prepare();
+  let ready = prepare(teams, map, minute, turn, lastLeader);
 
-  function snapshot() {
-    const f = ready?.frame;
+  function publicView(roster, time, completedTurns, winner, f) {
     return {
-      patch: version, minute, completedTurns: timeline.length, winningSide,
-      teams: both(side => scoreboard(teams[sides[side]])),
-      next: !f ? null : { turn, turnKey: f.turnKey, end: f.end, phase: f.phase,
+      patch: version, minute: time, completedTurns, winningSide: winner,
+      teams: both(side => scoreboard(roster[sides[side]])),
+      next: !f ? null : { turn: f.turn, turnKey: f.turnKey, end: f.end, phase: f.phase,
         keyTurn: f.keyTurn, attacker: color(f.leader), windows: f.windows.map(o => ({ ...o })) },
     };
+  }
+
+  function snapshot() {
+    return publicView(teams, minute, timeline.length, winningSide, ready?.frame);
   }
 
   function choices(side) {
@@ -116,18 +120,21 @@ export function createMatch(board, options = {}) {
     team.plan = normalizePlan(plan, patch);
     team.routeCut = false;
     revision++;
-    ready = prepare();
+    ready = prepare(teams, map, minute, turn, lastLeader);
     return choices(side);
   }
 
-  function step(turnKey, decisions, combatState) {
+  // beforeCommit 仅供可信导演同步准备装备、战报等派生状态；任一环节失败都丢弃草稿。
+  function step(turnKey, decisions, combatState, beforeCommit) {
     checkLive();
     const { frame, offers } = ready;
     if (turnKey !== frame.turnKey) throw new Error('过期或重复的回合');
     const actions = {};
     // 两侧动作全部验证完成才入账，不向先提交的一方揭示另一方意图。
     for (const side of SIDES) actions[sides[side]] = selectAction(offers[sides[side]], decisions?.[side]);
-    const outcome = settle(teams, map, frame, actions, offers, { seed, mistakes, combatState });
+    const nextTeams = structuredClone(teams);
+    const nextMap = { ...map };
+    const outcome = settle(nextTeams, nextMap, frame, actions, offers, { seed, mistakes, combatState });
     const event = {
       turn, start: minute, end: frame.end, phase: frame.phase, keyTurn: frame.keyTurn, kind: outcome.kind,
       attacker: color(frame.leader), winner: color(outcome.winner), progress: outcome.progress,
@@ -137,18 +144,27 @@ export function createMatch(board, options = {}) {
         return {
           action: actions[k].base ?? actions[k].id, performer: outcome.performers[k] ?? null,
           spotlight: outcome.spotlights[k] ?? null, transfer: outcome.transfers[k] ?? null,
-          gold: visibleGold(teams[k]),
+          gold: visibleGold(nextTeams[k]),
         };
       }),
     };
+    if (frame.keyTurn === 'HERALD') nextMap.firstHeraldSeen = true;
+    const winner = outcome.winner && nextTeams[outcome.winner].progress === 6 ? color(outcome.winner) : null;
+    const nextReady = winner ? null : prepare(nextTeams, nextMap, frame.end, turn + 1, frame.leader);
+    const published = structuredClone(event);
+    if (beforeCommit) {
+      beforeCommit(published, publicView(nextTeams, frame.end, turn, winner, nextReady?.frame));
+    }
+    if (ready?.frame !== frame) throw new Error('过期或重复的回合');
     timeline.push(event);
-    if (frame.keyTurn === 'HERALD') map.firstHeraldSeen = true;
+    teams = nextTeams;
+    map = nextMap;
     lastLeader = frame.leader;
     minute = frame.end;
     turn++;
-    if (outcome.winner && teams[outcome.winner].progress === 6) winningSide = color(outcome.winner);
-    ready = winningSide ? null : prepare();
-    return structuredClone(event);
+    winningSide = winner;
+    ready = nextReady;
+    return published;
   }
 
   function result() {
