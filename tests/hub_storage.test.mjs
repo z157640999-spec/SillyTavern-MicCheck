@@ -264,3 +264,62 @@ test('旧页迁移不覆盖外部已存在的 V4，也不因 V3 冲突单独种�
   assert.equal(storage.records.get(V4), external);
   assert.deepEqual(storage.sets, [V3]);
 });
+
+test('saveLinked 任一 lane 基线冲突时两条都不写', () => {
+  const initial = {
+    ...defaults(),
+    blueTeam: { team_tag: 'X' }, redTeam: { team_tag: 'Y' },
+    controllers: { BLUE: 'HUMAN', RED: 'LOCAL_SMART' },
+    povConfig: { enabled: true, side: 'BLUE' },
+    soundEnabled: true,
+  };
+  const storage = store();
+  const a = createHubStorage(storage, initial);
+  const b = createHubStorage(storage, initial);
+  assert.deepEqual(a.save({ ...initial, soundEnabled: false }, { preferencesOnly: true }), prefsSaved);
+  const beforeV3 = storage.records.get(V3);
+  const beforeV4 = storage.records.get(V4);
+  const next = {
+    ...initial,
+    blueTeam: { team_tag: 'Y' }, redTeam: { team_tag: 'X' },
+    controllers: { BLUE: 'LOCAL_SMART', RED: 'HUMAN' },
+    povConfig: { enabled: true, side: 'RED' },
+  };
+  assert.deepEqual(b.saveLinked(next), { status: 'conflict', preferences: 'conflict', campaign: 'unchanged' });
+  assert.equal(storage.records.get(V3), beforeV3);
+  assert.equal(storage.records.get(V4), beforeV4);
+  assert.deepEqual(readHubPreferences(storage).controllers, { BLUE: 'HUMAN', RED: 'LOCAL_SMART' });
+});
+
+test('saveLinked 正常时同时保存两条 lane；第二条写失败会回滚第一条', () => {
+  const initial = {
+    ...defaults(),
+    blueTeam: { team_tag: 'X' }, redTeam: { team_tag: 'Y' },
+    controllers: { BLUE: 'HUMAN', RED: 'LOCAL_SMART' },
+    povConfig: { enabled: true, side: 'BLUE' },
+    soundEnabled: true,
+  };
+  const next = {
+    ...initial,
+    blueTeam: { team_tag: 'Y' }, redTeam: { team_tag: 'X' },
+    controllers: { BLUE: 'LOCAL_SMART', RED: 'HUMAN' },
+    povConfig: { enabled: true, side: 'RED' },
+  };
+  const storage = store();
+  const hub = createHubStorage(storage, initial);
+  assert.deepEqual(hub.saveLinked(next), { status: 'saved', preferences: 'saved', campaign: 'saved' });
+  assert.deepEqual(storage.value(V3).blueTeam, next.blueTeam);
+  assert.deepEqual(storage.value(V4).controllers, next.controllers);
+  assert.equal(storage.value(V4).povConfig.side, 'RED');
+
+  const failing = store({ [V4]: { soundEnabled: true }, [V3]: { currentDate: '2017-01-01' } });
+  const failingHub = createHubStorage(failing, initial);
+  const beforeV4 = failing.records.get(V4);
+  const beforeV3 = failing.records.get(V3);
+  failing.writeErrors.add(V3);
+  assert.deepEqual(failingHub.saveLinked(next), {
+    status: 'unavailable', preferences: 'unavailable', campaign: 'unavailable',
+  });
+  assert.equal(failing.records.get(V4), beforeV4);
+  assert.equal(failing.records.get(V3), beforeV3);
+});

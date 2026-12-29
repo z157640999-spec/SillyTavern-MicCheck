@@ -277,5 +277,54 @@ export function createHubStorage(storage, initialConfig) {
         .find((state) => preferences === state || campaign === state);
       return { status, preferences, campaign };
     },
+    /**
+     * 关联更新（如换边）同时涉及偏好层和生涯层。先检查两条 lane 的基线，
+     * 任一冲突或不可用时都不写；成功写入两条，失败时尽力回滚已写的那条。
+     */
+    saveLinked(config) {
+      const unavailable = { status: 'unavailable', preferences: 'unavailable', campaign: 'unavailable' };
+      const nextPreferences = snapshot(config, true);
+      const nextCampaign = snapshot(config, false);
+      if (nextPreferences === UNREAD || nextCampaign === UNREAD) return unavailable;
+      const preferencesRaw = readRaw(storage, PREFERENCES);
+      const campaignRaw = readRaw(storage, CAMPAIGN);
+      if (preferencesRaw === UNREAD || campaignRaw === UNREAD) return unavailable;
+      const preferencesConflict = preferencesRaw !== prefs.raw && preferencesRaw !== nextPreferences;
+      const campaignConflict = campaignRaw !== career.raw && campaignRaw !== nextCampaign;
+      if (preferencesConflict || campaignConflict) {
+        return {
+          status: 'conflict',
+          preferences: preferencesConflict ? 'conflict' : 'unchanged',
+          campaign: campaignConflict ? 'conflict' : 'unchanged',
+        };
+      }
+      const writePreferences = preferencesRaw !== nextPreferences
+        && (nextPreferences !== prefs.snapshot || legacy === true);
+      const writeCampaign = campaignRaw !== nextCampaign && nextCampaign !== career.snapshot;
+      if (writePreferences) {
+        try { storage.setItem(PREFERENCES, nextPreferences); }
+        catch { return unavailable; }
+      }
+      if (writeCampaign) {
+        try { storage.setItem(CAMPAIGN, nextCampaign); }
+        catch {
+          if (writePreferences) {
+            try {
+              if (preferencesRaw === null) storage.removeItem?.(PREFERENCES);
+              else storage.setItem(PREFERENCES, preferencesRaw);
+            } catch { /* best-effort rollback */ }
+          }
+          return unavailable;
+        }
+      }
+      committed(prefs, nextPreferences, writePreferences ? nextPreferences : preferencesRaw);
+      committed(career, nextCampaign, writeCampaign ? nextCampaign : campaignRaw);
+      if (writePreferences || writeCampaign) legacy = false;
+      return {
+        status: writePreferences || writeCampaign ? 'saved' : 'unchanged',
+        preferences: writePreferences ? 'saved' : 'unchanged',
+        campaign: writeCampaign ? 'saved' : 'unchanged',
+      };
+    },
   };
 }

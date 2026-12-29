@@ -178,6 +178,7 @@ export class AppShell {
     setGlobalSoundEnabled(this.config.soundEnabled !== false);
     this.selection = this.calendar.resolve(this.config.currentDate);
     this.config.stageId = this.selection.stage.id;
+    this.syncSeatProfilesToStage();
     this.tab = options.startSessionOpponent ? 'settings' : 'calendar';
     this.notice = options.startSessionOpponent && !this.bridgeAvailable ? '本机回合桥未启用；可改用本地模拟棋手。' : '';
     this.preMatch = null;
@@ -266,6 +267,20 @@ export class AppShell {
   get board() { return this.pure.board; }
   get stage() { return this.selection.stage; }
   get profiles() { return this.selection.profiles(this.config.showCrossEraPresets); }
+
+  /** 所有进入场上的阵容入口都经此处，按当前赛段解析招牌英雄池并尊重手动覆写。 */
+  resolveSeatProfile(profile) {
+    if (!profile) return profile;
+    if (profile.preset_id) {
+      return resolveEffectiveTeam(profile, this.config.teamOverrides, this.selection.stage?.id);
+    }
+    return normalizeTeamProfile(profile);
+  }
+
+  syncSeatProfilesToStage() {
+    this.config.blueTeam = this.resolveSeatProfile(this.config.blueTeam);
+    this.config.redTeam = this.resolveSeatProfile(this.config.redTeam);
+  }
   get careerSchedule() { return this.tabs.calendar.lplSchedule; }
 
   get careerInspection() {
@@ -385,9 +400,9 @@ export class AppShell {
 
   get saveWarning() { return [this.tabs.calendar.bracketError, ...Object.values(this.saveWarnings)].filter(Boolean).join(' '); }
 
-  persist({ preferencesOnly = false } = {}) {
+  persist({ preferencesOnly = false, linked = false } = {}) {
     if (!preferencesOnly) this.reconcileCalendar();
-    const receipt = this.hubStorage.save(this.config, { preferencesOnly });
+    const receipt = linked ? this.hubStorage.saveLinked(this.config) : this.hubStorage.save(this.config, { preferencesOnly });
     const warn = (label, status) => status === 'conflict'
       ? `${label}已在另一页面更改，本页没有覆盖。请记录本页的改动，再刷新以加载新版本。`
       : status === 'unavailable'
@@ -752,6 +767,21 @@ export class AppShell {
     return Boolean(phase && ['COIN_TOSS', 'SIDE_SELECT', 'IN_GAME'].includes(phase));
   }
 
+  hasUnfinishedActiveMatch() {
+    if (!this.pure?.hasActiveMatch?.()) return false;
+    if (this.isSeriesInProgress()) return true;
+    const phase = this.pure?.board?.phase;
+    return Boolean(phase && phase !== 'COMPLETE');
+  }
+
+  resumeActiveMatchIfNeeded() {
+    if (!this.hasUnfinishedActiveMatch()) return false;
+    this.notify('当前有未完成对局，已返回当前对局；完成或关闭后再开始新比赛。');
+    this.close();
+    this.pure.resume?.();
+    return true;
+  }
+
   saveCasterPreferences(nextPrefs) {
     this.config.casterPreferences = normalizeCasterPreferences(nextPrefs);
     this.persist({ preferencesOnly: true });
@@ -819,14 +849,23 @@ export class AppShell {
     if (this.isSeriesInProgress()) {
       return this.notify('当前系列赛进行中，蓝红阵容与执子方已锁定；请先完成或退出系列赛。');
     }
-    const issues = this.seatDateIssues(profile, side);
+    const resolvedProfile = this.resolveSeatProfile(profile);
+    const issues = this.seatDateIssues(resolvedProfile, side);
     if (issues.length) return this.notify(issues.join(' '));
     const otherSide = side === 'BLUE' ? 'RED' : 'BLUE';
+    const before = {
+      blueTeam: this.config.blueTeam,
+      redTeam: this.config.redTeam,
+      controllers: { ...this.config.controllers },
+      povConfig: this.config.povConfig ? { ...this.config.povConfig } : this.config.povConfig,
+    };
     const currentTeam = this.config[key(side)];
     const otherTeam = this.config[key(otherSide)];
-    if (currentTeam && sameSelectedTeam(profile, otherTeam) && !sameSelectedTeam(profile, currentTeam)) {
+    let autoSwapped = false;
+    if (currentTeam && sameSelectedTeam(resolvedProfile, otherTeam) && !sameSelectedTeam(resolvedProfile, currentTeam)) {
       // 在设置页把一侧阵容选成另一侧正在使用的队伍，等价于互换蓝红席位；
       // 控制器和叙事视角必须跟着队伍走，不能因为换了边就换了玩家操作的队伍。
+      autoSwapped = true;
       this.config[key(side)] = clone(otherTeam);
       this.config[key(otherSide)] = clone(currentTeam);
       [this.config.controllers.BLUE, this.config.controllers.RED] = [this.config.controllers.RED, this.config.controllers.BLUE];
@@ -834,9 +873,20 @@ export class AppShell {
         this.config.povConfig.side = this.config.povConfig.side === 'BLUE' ? 'RED' : 'BLUE';
       }
     } else {
-      this.config[key(side)] = clone(profile);
+      this.config[key(side)] = clone(resolvedProfile);
     }
-    this.persist();
+    const linked = autoSwapped && (
+      JSON.stringify(before.controllers) !== JSON.stringify(this.config.controllers)
+      || JSON.stringify(before.povConfig) !== JSON.stringify(this.config.povConfig)
+    );
+    const receipt = this.persist({ linked });
+    if (linked && receipt && !['saved', 'unchanged'].includes(receipt.status)) {
+      this.config.blueTeam = before.blueTeam;
+      this.config.redTeam = before.redTeam;
+      this.config.controllers = before.controllers;
+      this.config.povConfig = before.povConfig;
+      this.notify('换边未保存：另一页面已更改设置，本页未覆盖并已恢复原席位，请刷新后重试。');
+    }
     this.render();
   }
 
@@ -852,11 +902,13 @@ export class AppShell {
       (field) => JSON.stringify(this.config[field]) !== JSON.stringify(next[field])
     );
     if (!changed) return;
-    this.config.blueTeam = clone(next.blueTeam);
-    this.config.redTeam = clone(next.redTeam);
+    const sidePreferencesChanged = JSON.stringify(this.config.controllers) !== JSON.stringify(next.controllers)
+      || JSON.stringify(this.config.povConfig) !== JSON.stringify(next.povConfig);
+    this.config.blueTeam = clone(this.resolveSeatProfile(next.blueTeam));
+    this.config.redTeam = clone(this.resolveSeatProfile(next.redTeam));
     this.config.controllers = clone(next.controllers);
     this.config.povConfig = clone(next.povConfig);
-    this.persist();
+    this.persist({ linked: sidePreferencesChanged });
     if (this.overlay && !this.overlay.classList?.contains?.('mc-hidden')) this.render();
   }
 
@@ -887,8 +939,9 @@ export class AppShell {
       const oldLineage = previous.activeLpl.find((row) => row.rosterRef === team.preset_id)?.slotLineageId;
       const next = this.selection.activeLpl.find((row) => oldLineage && row.slotLineageId === oldLineage)?.rosterRef;
       const replacement = active.find((p) => p.preset_id === team.preset_id) ?? active.find((p) => p.preset_id === next) ?? active.find((p) => p.team_tag === team.team_tag && p.region === team.region);
-      if (replacement) this.config[key(side)] = clone(this.config.teamOverrides[replacement.preset_id] ?? replacement);
+      if (replacement) this.config[key(side)] = this.resolveSeatProfile(replacement);
     }
+    this.syncSeatProfilesToStage();
     if (calibration.calibrated) {
       this.notice = calibration.message;
     } else if (stageId && stageId !== this.selection.stage.id && this.timeline.some((s) => s.id === stageId)) {
@@ -931,6 +984,7 @@ export class AppShell {
   }
 
   loadMatch(blue, red, seriesOptions = null) {
+    if (this.resumeActiveMatchIfNeeded()) return;
     const select = this.selection.profiles(false);
     const resolve = (tag) => select.find((p) => p.team_tag.toLowerCase() === String(tag ?? '').toLowerCase());
     const b = resolve(blue), r = resolve(red);
@@ -955,6 +1009,7 @@ export class AppShell {
   }
 
   openPreMatch(match) {
+    if (this.resumeActiveMatchIfNeeded()) return;
     if (!match || match.pending || !matchPairKey(match)) return;
     this.tabs.calendar.reconcileSchedule(this.config);
     const effective = this.calendarMatch(match.id);
@@ -1174,6 +1229,7 @@ export class AppShell {
   }
 
   startPreMatchBP() {
+    if (this.resumeActiveMatchIfNeeded()) return;
     if (!this.preMatch) return;
     const match = this.preMatch.match;
     this.tabs.calendar.reconcileSchedule(this.config);
@@ -1372,12 +1428,14 @@ export class AppShell {
   }
 
   launch(seriesOptions = null) {
+    if (this.resumeActiveMatchIfNeeded()) return false;
     for (const sideKey of ['blueTeam', 'redTeam']) {
       const pid = this.config[sideKey]?.preset_id;
       if (pid && this.config.teamOverrides?.[pid]) {
         this.config[sideKey] = clone(this.config.teamOverrides[pid]);
       }
     }
+    this.syncSeatProfilesToStage();
     const pending = this.pendingCalendarLaunch;
     if (pending && !seriesOptions) {
       this.tabs.calendar.reconcileSchedule(this.config);
@@ -1417,6 +1475,9 @@ export class AppShell {
     const stagePool = buildStageChampionPool(this.champions, stage);
     const options = {
       stage, stagePool, champions: this.champions, saved: this.config, presets: this.profiles, allPresets: this.presets, bridgeAvailable: this.bridgeAvailable,
+      activeMatch: this.hasUnfinishedActiveMatch(),
+      resume: () => { this.close(); this.pure.resume(); },
+      persistLinked: () => this.persist({ linked: true }),
       seatDateIssues: (team, side) => this.seatDateIssues(team, side), profilesResolved: true,
       ineligiblePlayers: (team) => this.calendar.ineligiblePlayers(team, this.selection.currentDate),
       careerScheduleReady: Array.isArray(this.careerSchedule),

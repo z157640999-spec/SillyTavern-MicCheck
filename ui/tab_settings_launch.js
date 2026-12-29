@@ -120,7 +120,7 @@ export class SettingsTab {
     this.audioImportTask = null;
   }
 
-  render({ saved, stage, stagePool = null, champions = null, presets, bridgeAvailable, seatDateIssues, profilesResolved, careerScheduleReady = true, seriesInProgress = false }) {
+  render({ saved, stage, stagePool = null, champions = null, presets, bridgeAvailable, seatDateIssues, profilesResolved, careerScheduleReady = true, seriesInProgress = false, activeMatch = false }) {
     const champsDict = champions || stagePool?.byId || {};
     const groups = groupWorldbookPresets(presets, stage, profilesResolved || saved.showCrossEraPresets, saved.currentDate);
     const seatsLocked = Boolean(seriesInProgress);
@@ -445,12 +445,12 @@ export class SettingsTab {
         </div>
       </div>
 
-      <div class="mc-hub-launch"><p data-launch-issues role="status">${esc(errors.join(' '))}</p><button class="mc-lock-btn is-gold-cta" data-hub-launch ${errors.length ? 'disabled' : ''}>⚔️ 启动 BP 模拟器</button></div>
+      <div class="mc-hub-launch"><p data-launch-issues role="status">${esc(errors.join(' '))}</p><button class="mc-lock-btn is-gold-cta" data-hub-launch ${errors.length && !activeMatch ? 'disabled' : ''}>${activeMatch ? '▶ 返回当前对局' : '⚔️ 启动 BP 模拟器'}</button></div>
       ${this.champPicker.renderModal({ stagePool, champions: champsDict })}
     </section>`;
   }
 
-  bind(root, { saved, stage, stagePool = null, timeline = [], schedule = null, presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, persistPreferences = persist, notify, updateSummary, setTeam, customize, launch, resetCalendarProgress, seriesInProgress = false }) {
+  bind(root, { saved, stage, stagePool = null, timeline = [], schedule = null, presets, allPresets, champions, bridgeAvailable, seatDateIssues, refresh, persist, persistPreferences = persist, persistLinked = persist, notify, updateSummary, setTeam, customize, launch, resume = null, activeMatch = false, resetCalendarProgress, seriesInProgress = false }) {
     const seasonPresets = Array.isArray(allPresets) && allPresets.length ? allPresets : presets;
     const champsDict = champions || stagePool?.byId || {};
     const warnings = root.querySelector('[data-launch-issues]');
@@ -776,7 +776,7 @@ export class SettingsTab {
     };
     const validate = () => {
       const issues = launchIssues(saved, stage, presets, bridgeAvailable, seatDateIssues);
-      launchButton.disabled = Boolean(issues.length);
+      launchButton.disabled = Boolean(issues.length) && !(activeMatch && resume);
       warnings.textContent = issues.join(' ');
       return !issues.length;
     };
@@ -805,12 +805,27 @@ export class SettingsTab {
     };
     root.querySelector('[data-swap-seats]')?.addEventListener('click', () => {
       if (seriesInProgress) return;
+      const before = {
+        blueTeam: saved.blueTeam,
+        redTeam: saved.redTeam,
+        controllers: { ...saved.controllers },
+        povConfig: saved.povConfig ? { ...saved.povConfig } : saved.povConfig,
+      };
       [saved.blueTeam, saved.redTeam] = [saved.redTeam, saved.blueTeam];
       [saved.controllers.BLUE, saved.controllers.RED] = [saved.controllers.RED, saved.controllers.BLUE];
       if (saved.povConfig?.enabled && ['BLUE', 'RED'].includes(saved.povConfig.side)) {
         saved.povConfig.side = saved.povConfig.side === 'BLUE' ? 'RED' : 'BLUE';
       }
-      (persist || persistPreferences)?.();
+      const linked = JSON.stringify(before.controllers) !== JSON.stringify(saved.controllers)
+        || JSON.stringify(before.povConfig) !== JSON.stringify(saved.povConfig);
+      const receipt = (linked ? persistLinked : (persist || persistPreferences))?.();
+      if (linked && receipt && !['saved', 'unchanged'].includes(receipt.status)) {
+        saved.blueTeam = before.blueTeam;
+        saved.redTeam = before.redTeam;
+        saved.controllers = before.controllers;
+        saved.povConfig = before.povConfig;
+        notify?.('换边未保存：另一页面已更改设置，本页未覆盖并已恢复原席位，请刷新后重试。');
+      }
       updateSummary?.();
       refresh?.();
     });
@@ -991,14 +1006,28 @@ export class SettingsTab {
       const baseUrl = ch.baseUrl.trim();
       const temperature = Math.max(0, Math.min(2, Number(ch.temperature ?? 0.6)));
       const wantRemember = Boolean(root.querySelector(`[data-remember-api-key="${id}"]`)?.checked || this.isKeyRemembered(id, ch, activePresetFor(id)));
+      const previousActivePresetId = saved.activeApiPresetIds[id];
       saved.apiPresets.push({ id: presetId, name, baseUrl, model, temperature });
       saved.activeApiPresetIds[id] = presetId;
+      const receipt = persistPreferences?.();
+      const preferenceStatus = receipt?.preferences ?? receipt?.status;
+      if (receipt && preferenceStatus && !['saved', 'unchanged'].includes(preferenceStatus)) {
+        const index = saved.apiPresets.findIndex((preset) => preset.id === presetId);
+        if (index >= 0) saved.apiPresets.splice(index, 1);
+        if (previousActivePresetId === undefined) delete saved.activeApiPresetIds[id];
+        else saved.activeApiPresetIds[id] = previousActivePresetId;
+        notify?.('API 预设未保存：另一页面已更改设置，本页未覆盖；可刷新后重试。');
+        refresh?.();
+        return;
+      }
+      let keyWarning = '';
       if (ch.apiKey) {
         this.apiKeyStore?.setSessionPreset?.(presetId, baseUrl, ch.apiKey);
-        if (wantRemember) this.apiKeyStore?.rememberPreset?.(presetId, baseUrl, ch.apiKey);
+        if (wantRemember && !this.apiKeyStore?.rememberPreset?.(presetId, baseUrl, ch.apiKey)) {
+          keyWarning = '浏览器未能记住 Key。';
+        }
       }
-      persistPreferences?.();
-      notify?.(`已保存 API 预设「${name}」，可在主设置或通道栏随时切换。`);
+      notify?.(`已保存 API 预设「${name}」，可在主设置或通道栏随时切换。${keyWarning}`);
       refresh?.();
     };
     for (const button of root.querySelectorAll('[data-api-preset-update]')) button.onclick = () => {
@@ -1016,11 +1045,20 @@ export class SettingsTab {
       const nameInput = root.querySelector(`[data-api-preset-name="${id}"]`);
       const rawName = String(nameInput?.value || '').trim();
       const wantRemember = Boolean(root.querySelector(`[data-remember-api-key="${id}"]`)?.checked || this.isKeyRemembered(id, ch, preset));
+      const previous = { name: preset.name, baseUrl: preset.baseUrl, model: preset.model, temperature: preset.temperature };
       const previousUrl = preset.baseUrl;
       preset.name = (rawName || preset.name).slice(0, 48);
       preset.baseUrl = ch.baseUrl.trim();
       preset.model = String(ch.model || 'gpt-4o-mini').trim() || 'gpt-4o-mini';
       preset.temperature = Math.max(0, Math.min(2, Number(ch.temperature ?? 0.6)));
+      const receipt = persistPreferences?.();
+      const preferenceStatus = receipt?.preferences ?? receipt?.status;
+      if (receipt && preferenceStatus && !['saved', 'unchanged'].includes(preferenceStatus)) {
+        Object.assign(preset, previous);
+        notify?.('API 预设未更新：另一页面已更改设置，本页未覆盖；可刷新后重试。');
+        refresh?.();
+        return;
+      }
       let warning = '';
       if (ch.apiKey && wantRemember && apiKeyEndpoint(preset.baseUrl)) {
         if (!this.apiKeyStore?.rememberPreset?.(preset.id, preset.baseUrl, ch.apiKey)) warning = '浏览器未能保存 Key。';
@@ -1028,7 +1066,6 @@ export class SettingsTab {
         if (forgetKeyCopy(id, previousUrl, preset.id) === 'failed') warning = '未能移除预设的旧 Key 副本。';
         if (ch.apiKey) this.apiKeyStore?.setSessionPreset?.(preset.id, preset.baseUrl, ch.apiKey);
       }
-      persistPreferences?.();
       notify?.(`已更新 API 预设「${preset.name}」。${warning}`);
       refresh?.();
     };
@@ -1039,17 +1076,31 @@ export class SettingsTab {
       const presetId = saved.activeApiPresetIds[id];
       const idx = saved.apiPresets.findIndex((p) => p.id === presetId);
       if (idx < 0) return;
+      const previousActive = { ...saved.activeApiPresetIds };
       const [removed] = saved.apiPresets.splice(idx, 1);
       for (const channelId of ['A', 'B']) {
-        if (saved.activeApiPresetIds[channelId] !== presetId) continue;
-        saved.activeApiPresetIds[channelId] = '';
+        if (saved.activeApiPresetIds[channelId] === presetId) saved.activeApiPresetIds[channelId] = '';
+      }
+      const receipt = persistPreferences?.();
+      const preferenceStatus = receipt?.preferences ?? receipt?.status;
+      if (receipt && preferenceStatus && !['saved', 'unchanged'].includes(preferenceStatus)) {
+        saved.apiPresets.splice(idx, 0, removed);
+        for (const channelId of ['A', 'B']) {
+          if (Object.hasOwn(previousActive, channelId)) saved.activeApiPresetIds[channelId] = previousActive[channelId];
+          else delete saved.activeApiPresetIds[channelId];
+        }
+        notify?.('API 预设未删除：另一页面已更改设置，本页未覆盖；可刷新后重试。');
+        refresh?.();
+        return;
+      }
+      for (const channelId of ['A', 'B']) {
+        if (previousActive[channelId] !== presetId) continue;
         const channel = saved.apiChannels[channelId];
         if (apiPresetKeyId(removed, channel.baseUrl)) channel.apiKey = this.apiKeyStore?.load(channelId, channel.baseUrl) || '';
         delete this.keyFeedback[channelId];
         resetApiFeedback(channelId);
       }
       const result = forgetKeyCopy(id, removed.baseUrl, presetId);
-      persistPreferences?.();
       notify?.(`已删除 API 预设「${removed.name}」。${result === 'failed' ? '未能移除预设的 Key 副本。' : ''}`);
       refresh?.();
     };
@@ -1159,6 +1210,9 @@ export class SettingsTab {
         notify?.(`已移除自定义主角（含首发/替补与已入座阵容）。${res.warning}`);
       }
     });
-    launchButton.onclick = () => { if (validate()) launch(); };
+    launchButton.onclick = () => {
+      if (activeMatch && resume) { resume(); return; }
+      if (validate()) launch();
+    };
   }
 }

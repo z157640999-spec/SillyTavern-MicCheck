@@ -172,3 +172,30 @@ test('进行中比赛且存在 pendingCalendarLaunch 时安全保留日历启动
     assert.equal(quickStartEl.textContent, '继续日历比赛');
   });
 });
+
+test('未完成对局时大厅各入口都先恢复原局，不启动新棋盘', () => {
+  let resumed = 0;
+  let closed = 0;
+  let started = 0;
+  const messages = [];
+  const shell = Object.assign(Object.create(AppShell.prototype), {
+    pure: {
+      hasActiveMatch: () => true,
+      series: { phase: 'IN_GAME', currentGame: 2 },
+      board: { phase: 'DRAFTING' },
+      resume: () => { resumed += 1; },
+      start: () => { started += 1; },
+    },
+    notify: (message) => { messages.push(message); },
+    close: () => { closed += 1; },
+  });
+
+  assert.equal(shell.launch(), false);
+  shell.loadMatch('IG', 'FPX');
+  shell.openPreMatch({ id: 'm1', pending: false });
+  shell.startPreMatchBP();
+  assert.equal(resumed, 4);
+  assert.equal(closed, 4);
+  assert.equal(started, 0);
+  assert.ok(messages.every((message) => /未完成对局/.test(message)));
+});

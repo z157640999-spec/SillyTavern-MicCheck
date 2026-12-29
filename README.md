@@ -1,6 +1,18 @@
-# ⚔️ 传奇永不灭 · SillyTavern-MicCheck v4.3.13
+# ⚔️ 传奇永不灭 · SillyTavern-MicCheck v4.3.14
 
 S6–S9（2016–2019）《英雄联盟》职业赛场 BP 模拟器。可在 SillyTavern（酒馆）中运行，也可独立预览。**赛前及终局指令只复制，由你手动粘贴；插件不读取、不写入、不发送酒馆聊天草稿。**
+
+## v4.3.14 更新
+
+**升级前建议备份酒馆站点数据，尤其是生涯存档 `st_miccheck_v3_config`。** 本次不改变现有生涯存档结构。
+
+- **换边存档一致性**：蓝红队伍、执子方与叙事视角的关联更新改为双存档事务；另一页面有设置冲突时整次换边不落盘，界面恢复原席位，避免刷新后操控队伍改变。
+- **进行中对局保护**：大厅启动、日历载入、赛前弹窗和赛前开始入口遇到未完成对局时，先恢复当前对局，不再无确认替换棋盘；设置页对应按钮改为“返回当前对局”。
+- **统一赛段英雄池**：设置选队、换日、启动和日历载入统一按当前赛段解析招牌英雄池，手动覆写仍优先。
+- **API 预设与密钥顺序**：新建、更新、删除预设先提交偏好元数据，失败时回滚且不提前写入或删除 Key。
+- **测试**：自动化测试由 580 项增加到 **587 项**，新增换边存档事务、启动保护、赛段英雄池和预设冲突回归。
+
+完整记录见 [更新说明](<CHANGELOG.md>)，可直接发布的版本介绍见 [v4.3.14 更新公告](<更新公告-v4.3.14.md>)。
 
 ## v4.3.13 更新
 
@@ -96,7 +108,7 @@ v4.3.9 已知问题（已在 v4.3.10 修复）：设置页通过两个“阵容�
 需要 **SillyTavern 1.13.2 或更新版本**。两种方式任选其一，不要重复安装：
 
 - **GitHub 安装**：在酒馆「扩展 → 安装扩展」里粘贴 [GitHub 仓库链接](https://github.com/z157640999-spec/SillyTavern-MicCheck)。仓库根目录必须直接有 [manifest.json](<manifest.json>)。
-- **源码 ZIP 手动安装**：从 [v4.3.13 发布页](https://github.com/z157640999-spec/SillyTavern-MicCheck/releases/tag/v4.3.13) 下载 `SillyTavern-MicCheck-v4.3.13.zip`。解压，把直接包含清单的目录重命名为 `SillyTavern-MicCheck`，放进酒馆的 `data/<用户目录>/extensions/`。若要让所有用户可用，可放进 `public/scripts/extensions/third-party/`。升级前先备份旧扩展和站点数据。
+- **源码 ZIP 手动安装**：从 [v4.3.14 发布页](https://github.com/z157640999-spec/SillyTavern-MicCheck/releases/tag/v4.3.14) 下载 `SillyTavern-MicCheck-v4.3.14.zip`。解压，把直接包含清单的目录重命名为 `SillyTavern-MicCheck`，放进酒馆的 `data/<用户目录>/extensions/`。若要让所有用户可用，可放进 `public/scripts/extensions/third-party/`。升级前先备份旧扩展和站点数据。
 
 刷新网页，从右下角悬浮球、扩展菜单或 `/bp` 打开。酒馆内使用不需要额外的 Node 服务，也不需要 npm 安装依赖。
 

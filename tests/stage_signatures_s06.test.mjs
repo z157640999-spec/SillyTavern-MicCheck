@@ -5,6 +5,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { resolveEffectiveTeam } from '../engine/roster_manager.js';
+import { AppShell } from '../ui/app_shell.js';
 import { applyStageSignaturesToTeam, getSignaturePoolCap } from '../engine/stage_team_profile.js';
 import { buildStageChampionPool } from '../engine/timeline_rules.js';
 
@@ -115,4 +116,40 @@ test('S6 经典跨版本英雄池切换与手动覆写保护校验', () => {
   customOverride.players.Mid.signatures = ['Ahri', 'Zed'];
   const kept = resolveEffectiveTeam(byId.get('S6_SKT'), { S6_SKT: customOverride }, 'S6_MSI');
   assert.deepEqual(kept.players.Mid.signatures, ['Ahri', 'Zed']);
+});
+
+test('设置页选队、换日和舞台启动统一按当前赛段解析招牌英雄池', () => {
+  const presets = loadJson('data/worldbook_presets.json');
+  const timeline = loadJson('data/timeline_meta.json');
+  const spring = timeline.find((stage) => stage.id === 'S6_SPRING_REG');
+  const worlds = timeline.find((stage) => stage.id === 'S6_WORLDS');
+  const blue = presets.find((preset) => preset.preset_id === 'S6_SKT');
+  const red = presets.find((preset) => preset.preset_id === 'S6_ROX');
+  const shell = Object.assign(Object.create(AppShell.prototype), {
+    presets,
+    selection: { stage: spring, currentDate: '2016-03-10' },
+    config: {
+      teamOverrides: {}, blueTeam: null, redTeam: null,
+      controllers: { BLUE: 'HUMAN', RED: 'LOCAL_SMART' },
+      povConfig: { enabled: true, side: 'BLUE' },
+    },
+    isSeriesInProgress: () => false,
+    seatDateIssues: () => [],
+    persist: () => {},
+    render: () => {},
+    notify: () => {},
+  });
+
+  shell.setTeam('BLUE', blue);
+  shell.setTeam('RED', red);
+  const expectedSpring = resolveEffectiveTeam(blue, {}, spring.id);
+  assert.deepEqual(shell.config.blueTeam.players.Mid.signatures, expectedSpring.players.Mid.signatures);
+  assert.deepEqual(shell.config.blueTeam.players.Mid.signatures.slice(0, 3), ['Lulu', 'Ryze', 'Corki']);
+
+  shell.selection = { stage: worlds, currentDate: '2016-10-21' };
+  shell.config.blueTeam = structuredClone(blue);
+  shell.syncSeatProfilesToStage();
+  const expectedWorlds = resolveEffectiveTeam(blue, {}, worlds.id);
+  assert.deepEqual(shell.config.blueTeam.players.Mid.signatures, expectedWorlds.players.Mid.signatures);
+  assert.ok(shell.config.blueTeam.players.Mid.signatures.includes('Syndra'));
 });
